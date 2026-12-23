@@ -84,4 +84,29 @@ describe('runMigrations', () => {
     writeMigrations([CREATE, 'insert into steps values (99);', 'insert into steps values (2);']);
     await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0001_step');
   });
+
+  it('fails when a skipped migration has the same SQL as an applied one', async () => {
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', INSERT], [1_000, 2_000, 3_000, 2_500]);
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0003_step');
+  });
+
+  it('fails when a skipped migration has the same SQL and time as an applied one', async () => {
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', INSERT], [1_000, 2_000, 3_000, 2_000]);
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0003_step');
+  });
+
+  it('warns about applied migrations the folder does not have, so an older version can still be deployed', async () => {
+    writeMigrations([CREATE, INSERT]);
+    const capture = captureLogs('migrate');
+    await runMigrations(ownerUrl, capture.logger, folder);
+    expect(capture.lines().filter(line => line.level === 40)).toMatchObject([{ msg: 'The database has applied migrations that this folder does not contain', unknown: 1 }]);
+    expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 3 });
+  });
+
+  it('gives no warning when the database and the folder match', async () => {
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);']);
+    const capture = captureLogs('migrate');
+    await runMigrations(ownerUrl, capture.logger, folder);
+    expect(capture.lines().filter(line => Number(line.level) >= 40)).toEqual([]);
+  });
 });

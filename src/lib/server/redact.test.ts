@@ -2,8 +2,8 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { isSecretKey, REDACTED, scrub } from './redact.js';
 
-const secretKeys = ['password', 'Password', 'apiKey', 'api_key', 'x-api-key', 'token', 'accessToken', 'authorization', 'Authorization', 'cookie', 'set-cookie', 'clientSecret', 'privateKey', 'credentials'];
-const safeKeys = ['inputTokens', 'outputTokens', 'tokenCount', 'url', 'status', 'message', 'query', 'maxTokens'];
+const secretKeys = ['password', 'Password', 'apiKey', 'api_key', 'x-api-key', 'token', 'accessToken', 'authorization', 'Authorization', 'cookie', 'set-cookie', 'clientSecret', 'privateKey', 'private_key', 'private-key', 'secretKey', 'secret_key', 'SECRET-KEY', 'accessKey', 'encryption_key', 'credentials'];
+const safeKeys = ['inputTokens', 'outputTokens', 'tokenCount', 'url', 'status', 'message', 'query', 'maxTokens', 'publicKey', 'key', 'keyboard'];
 
 function nest(depth: number, key: string, value: unknown): unknown {
   let current: unknown = { [key]: value };
@@ -81,6 +81,22 @@ describe('scrub', () => {
     expect(JSON.stringify(scrub(nest(7, 'x', 1)))).not.toContain('[truncated]');
   });
 
+  it('writes a value logged twice in full both times', () => {
+    const shared = { id: 1 };
+    expect(scrub({ a: shared, b: shared, list: [shared, shared] })).toEqual({ a: shared, b: shared, list: [shared, shared] });
+    const repeated = [1, 2];
+    expect(scrub([repeated, repeated])).toEqual([repeated, repeated]);
+  });
+
+  it('marks a cycle that runs through an array or an error', () => {
+    const list: unknown[] = [];
+    list.push(list);
+    expect(scrub(list)).toEqual(['[circular]']);
+    const error = new Error('outer');
+    error.cause = error;
+    expect(scrub(error)).toMatchObject({ message: 'outer', cause: '[circular]' });
+  });
+
   it('keeps eight levels of nested objects and truncates the ninth', () => {
     const objects = (depth: number): unknown => (depth === 0 ? 1 : { x: objects(depth - 1) });
     expect(JSON.stringify(scrub(objects(8)))).not.toContain('[truncated]');
@@ -109,6 +125,43 @@ describe('scrub', () => {
         expect(String(scrub(`failed: ${url.href}`))).toBe('failed: postgres://app:[redacted]@db/cs');
       })
     );
+  });
+
+  it('never lets the value of a credential written as name=value or name: value through', async () => {
+    const quoted = fc.string({ minLength: 1 }).map(text => JSON.stringify(`SECRET-${text}`));
+    const bare = fc.string({ minLength: 1 }).filter(text => !/[\s\\]/.test(text)).map(text => `SECRET-${text}`);
+    await fc.assert(
+      fc.property(fc.constantFrom(...secretKeys), fc.constantFrom('=', ' = ', ':', ': '), fc.oneof(quoted, bare), (key, separator, secret) => {
+        expect(scrub(`login failed for ${key}${separator}${secret}`)).toBe(`login failed for ${key}${separator}${REDACTED}`);
+      })
+    );
+  });
+
+  it('masks only the value of a credential inside a string and keeps the text around it', () => {
+    expect(scrub('host=db password=hunter2 user=app')).toBe('host=db password=[redacted] user=app');
+    expect(scrub("password='two words' user=app")).toBe('password=[redacted] user=app');
+    expect(scrub(String.raw`password=two\ words user=app`)).toBe('password=[redacted] user=app');
+    expect(scrub(String.raw`{"password":"a \"b\" c","user":"app"}`)).toBe('{"password":[redacted],"user":"app"}');
+    expect(scrub('body cut off: {"password":"two wor')).toBe('body cut off: {"password":[redacted]');
+    expect(scrub('Key (token)=(abc) already exists.')).toBe('Key (token)=[redacted] already exists.');
+  });
+
+  it('masks a whole cookie or authorization header line, whatever its parts', () => {
+    expect(scrub('Cookie: a=1; b=2\nHost: x')).toBe('Cookie: [redacted]\nHost: x');
+    expect(scrub('Authorization: Token abc def\nHost: x')).toBe('Authorization: [redacted]\nHost: x');
+    expect(scrub('{"authorization":"Token abc def","user":"app"}')).toBe('{"authorization":[redacted],"user":"app"}');
+  });
+
+  it('keeps text that names a credential without giving its value', () => {
+    for (const text of ['must name the role and its password', 'Unexpected token } in JSON', 'must not set password; only sslmode', 'inputTokens=5 tokenCount: 7', 'password=', 'password:\nnext line']) {
+      expect(scrub(text)).toBe(text);
+    }
+  });
+
+  it('masks credentials in the message and stack of an error', () => {
+    const out = JSON.stringify(scrub(new Error('refused password=hunter2')));
+    expect(out).toContain('refused password=[redacted]');
+    expect(out).not.toContain('hunter2');
   });
 
   it('passes primitives through', () => {

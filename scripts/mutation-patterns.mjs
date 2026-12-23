@@ -6,8 +6,9 @@ import { matchesGlob } from 'node:path';
  * @param {string} file
  */
 export function patternFor(file) {
-  const pattern = file.replace(/[[\]]/g, '[$&]');
+  const pattern = file.replace(/[[\]*?]/g, '[$&]');
   if (!matchesGlob(file, pattern)) throw new Error(`No pattern matches ${file}, so Stryker would skip it`);
+  if (file.includes(',')) throw new Error(`${file} has a comma in its name, which Stryker reads as two patterns; rename it`);
   return pattern;
 }
 

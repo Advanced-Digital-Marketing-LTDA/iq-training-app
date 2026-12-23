@@ -20,6 +20,18 @@ describe('patternFor', () => {
     );
   });
 
+  it('matches a name holding * or ? and none of the files a wildcard would match', () => {
+    for (const [file, other] of [['src/lib/a*b.ts', 'src/lib/axb.ts'], ['src/lib/a?b.ts', 'src/lib/axb.ts']] as const) {
+      const pattern = patternFor(file);
+      expect(matchesGlob(file, pattern)).toBe(true);
+      expect(matchesGlob(other, pattern)).toBe(false);
+    }
+  });
+
+  it('refuses a name with a comma, which Stryker would read as two patterns', () => {
+    expect(() => patternFor('src/lib/a,b.ts')).toThrow('src/lib/a,b.ts has a comma in its name, which Stryker reads as two patterns; rename it');
+  });
+
   it('refuses a path no pattern can match, instead of leaving the file out', () => {
     expect(() => patternFor('src/lib/{a,b}.ts')).toThrow('No pattern matches src/lib/{a,b}.ts, so Stryker would skip it');
   });

@@ -71,7 +71,11 @@ jobs:
       - run: npx --no-install svelte-kit sync
       - name: Mutation test changed files (at least 80%)
         if: github.event_name == 'pull_request'
-        run: node scripts/mutate-changed.mjs origin/${{ github.base_ref }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff --name-only -z --diff-filter=AMR "origin/$BASE_REF...HEAD" -- src > "$RUNNER_TEMP/changed-files"
+          node scripts/mutate-changed.mjs < "$RUNNER_TEMP/changed-files"
       - name: Mutation test all files
         if: github.event_name == 'push'
         run: npm run test:mutation
@@ -138,8 +142,8 @@ jobs:
           timeout 30 docker run --rm --network host -e HOST=127.0.0.1 -e PORT=4331 -e ORIGIN -e "DATABASE_URL=postgres://iqtraining_app:${password}@127.0.0.1:1/iqtraining?sslmode=disable" iq-training-app > startup.log 2>&1
           status=$?
           cat startup.log
-          if [ "$status" -eq 0 ] || [ "$status" -eq 124 ]; then echo "The server did not exit with an error (status $status)"; exit 1; fi
-          grep -q '"msg":"Database did not answer at startup"' startup.log || { echo 'No startup failure was logged'; exit 1; }
+          if [ "$status" -eq 0 ] || [ "$status" -eq 124 ]; then echo "The server did not exit with an error (status $status)" >&2; exit 1; fi
+          grep -q '"msg":"Database did not answer at startup"' startup.log || { echo 'No startup failure was logged' >&2; exit 1; }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24.19.0
