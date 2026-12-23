@@ -12,6 +12,9 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** The only query settings a database URL may carry; any other would let the driver override the checked host, role or TLS. */
 const DATABASE_QUERY_KEYS = new Set(['sslmode', 'sslrootcert']);
 
+/** Settings of the driver and libpq that an error may name. Any other key may be part of a password, so it is never repeated. */
+const REFUSED_QUERY_KEYS = new Set(['host', 'hostaddr', 'port', 'user', 'password', 'dbname', 'options', 'uselibpqcompat', 'ssl', 'sslcert', 'sslkey', 'sslnegotiation']);
+
 /** Whether the driver can decode a URL part: a bare % or an escape that is not UTF-8, such as %FF, cannot be. */
 function decodes(part: string): boolean {
   try {
@@ -24,10 +27,10 @@ function decodes(part: string): boolean {
 
 export const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/, abort: true }).superRefine((value, context) => {
   const url = new URL(value);
-  // An unescaped ? in the password pushes the rest of the URL into the query, so an odd key may hold the password: never repeat it.
+  // An unescaped ? in the password pushes the rest of the URL into the query, so an unknown key may hold the password.
   for (const key of new Set(url.searchParams.keys())) {
-    if (!/^[a-z]+$/i.test(key)) context.addIssue('must percent-encode ? in the role and password as %3F, and set only sslmode and sslrootcert');
-    else if (!DATABASE_QUERY_KEYS.has(key)) context.addIssue(`must not set ${key}; only sslmode and sslrootcert are allowed`);
+    if (REFUSED_QUERY_KEYS.has(key)) context.addIssue(`must not set ${key}; only sslmode and sslrootcert are allowed`);
+    else if (!DATABASE_QUERY_KEYS.has(key)) context.addIssue('must percent-encode ? in the role and password as %3F, and set only sslmode and sslrootcert');
     else if (url.searchParams.getAll(key).length > 1) context.addIssue(`must set ${key} only once`);
   }
   const mode = url.searchParams.get('sslmode');

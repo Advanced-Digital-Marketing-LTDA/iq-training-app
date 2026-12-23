@@ -133,14 +133,16 @@ describe('database URLs', () => {
   });
 
   it('never repeats part of a password that an unescaped ? pushed into the query', () => {
-    let message = '';
-    try {
-      web('postgres://app:50?hunter2@db.example/iq')();
-    } catch (error) {
-      message = (error as Error).message;
+    for (const rest of ['hunter2@db.example/iq', 'hunter=2@db.example/iq', 'hunter&x@db.example/iq']) {
+      let message = '';
+      try {
+        web(`postgres://app:50?${rest}`)();
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain('DATABASE_URL: must percent-encode ? in the role and password as %3F');
+      expect(message).not.toContain('hunter');
     }
-    expect(message).toContain('DATABASE_URL: must percent-encode ? in the role and password as %3F');
-    expect(message).not.toContain('hunter2');
   });
 
   it('refuses a URL without a database name', () => {
