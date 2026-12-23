@@ -24,8 +24,10 @@ function decodes(part: string): boolean {
 
 export const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/, abort: true }).superRefine((value, context) => {
   const url = new URL(value);
+  // An unescaped ? in the password pushes the rest of the URL into the query, so an odd key may hold the password: never repeat it.
   for (const key of new Set(url.searchParams.keys())) {
-    if (!DATABASE_QUERY_KEYS.has(key)) context.addIssue(`must not set ${key}; only sslmode and sslrootcert are allowed`);
+    if (!/^[a-z]+$/i.test(key)) context.addIssue('must percent-encode ? in the role and password as %3F, and set only sslmode and sslrootcert');
+    else if (!DATABASE_QUERY_KEYS.has(key)) context.addIssue(`must not set ${key}; only sslmode and sslrootcert are allowed`);
     else if (url.searchParams.getAll(key).length > 1) context.addIssue(`must set ${key} only once`);
   }
   const mode = url.searchParams.get('sslmode');
@@ -44,8 +46,8 @@ const coreSchema = z.object({
 });
 
 const webSchema = coreSchema.extend({ DATABASE_URL: databaseUrl });
-const migrationSchema = z.object({ MIGRATION_DATABASE_URL: databaseUrl });
-const setupSchema = z.object({ DATABASE_SETUP_URL: databaseUrl, MIGRATION_DATABASE_URL: databaseUrl, DATABASE_URL: databaseUrl });
+const migrationSchema = z.object({ LOG_LEVEL: coreSchema.shape.LOG_LEVEL, MIGRATION_DATABASE_URL: databaseUrl });
+const setupSchema = z.object({ LOG_LEVEL: coreSchema.shape.LOG_LEVEL, DATABASE_SETUP_URL: databaseUrl, MIGRATION_DATABASE_URL: databaseUrl, DATABASE_URL: databaseUrl });
 
 export type WebEnv = z.infer<typeof webSchema>;
 export type LogLevel = (typeof logLevels)[number];

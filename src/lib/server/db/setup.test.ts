@@ -102,7 +102,7 @@ describe('setupDatabase', () => {
       'grant future tables',
       'grant future sequences'
     ]);
-    expect(capture.lines().filter(line => line.msg !== 'Database setup step')).toMatchObject([
+    expect(capture.lines().filter(line => line.msg !== 'Database setup step' && line.msg !== 'Connecting to the database')).toMatchObject([
       { level: 30, role: names.owner, msg: 'Database role created' },
       { level: 30, role: names.app, msg: 'Database role created' },
       { level: 30, database: names.database, owner: names.owner, msg: 'Database created' },
@@ -139,7 +139,7 @@ describe('setupDatabase', () => {
     await withClient(setupUrl, quiet, admin => admin.query(`alter database ${names.database} owner to ${new URL(setupUrl).username}`));
     const capture = captureLogs('setup');
     await setupDatabase({ setupUrl, migrationUrl: ownerUrl('secondOwner000000000000000'), appUrl: urlFor(setupUrl, names.secondApp, 'secondAppRole0000000000000', names.database), logger: capture.logger });
-    expect(capture.lines().filter(line => line.msg !== 'Database setup step')).toMatchObject([
+    expect(capture.lines().filter(line => line.msg !== 'Database setup step' && line.msg !== 'Connecting to the database')).toMatchObject([
       { level: 30, role: names.owner, msg: 'Database role updated' },
       { level: 30, role: names.secondApp, msg: 'Database role created' },
       { level: 20, database: names.database, msg: 'Database exists' },
@@ -165,14 +165,16 @@ describe('setupDatabase', () => {
     expect(privileges.rows).toEqual([{ connect: false, usage: false, create: false }]);
   });
 
-  it('gives roles no superuser, database or role creation rights', async () => {
+  it('takes superuser, database and role creation rights and inheritance away from roles that had them', async () => {
     const admin = new pg.Client({ connectionString: setupUrl });
     await admin.connect();
     try {
-      const { rows } = await admin.query('select rolname, rolsuper, rolcreatedb, rolcreaterole, rolcanlogin from pg_roles where rolname = any($1) order by rolname', [[names.owner, names.app]]);
+      for (const role of [names.owner, names.app]) await admin.query(`alter role ${role} superuser createdb createrole inherit`);
+      await setupDatabase({ setupUrl, migrationUrl: ownerUrl('secondOwner000000000000000'), appUrl: appUrl('secondApp00000000000000000'), logger: quiet });
+      const { rows } = await admin.query('select rolname, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolcanlogin from pg_roles where rolname = any($1) order by rolname', [[names.owner, names.app]]);
       expect(rows).toEqual([
-        { rolname: names.app, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolcanlogin: true },
-        { rolname: names.owner, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolcanlogin: true }
+        { rolname: names.app, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolinherit: false, rolcanlogin: true },
+        { rolname: names.owner, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolinherit: false, rolcanlogin: true }
       ]);
     } finally {
       await admin.end();
@@ -180,7 +182,8 @@ describe('setupDatabase', () => {
   });
 
   it('refuses names that are not plain lower-case identifiers before running any SQL', async () => {
-    const logger = captureLogs('setup').logger;
+    const capture = captureLogs('setup');
+    const { logger } = capture;
     await expect(setupDatabase({ setupUrl, migrationUrl: urlFor(setupUrl, 'Owner-1', 'Password0000000000000000', names.database), appUrl: appUrl('Password0000000000000000'), logger })).rejects.toThrow(
       'MIGRATION_DATABASE_URL: the role name must be lower-case letters, digits and underscores, starting with a letter or underscore'
     );
@@ -188,13 +191,17 @@ describe('setupDatabase', () => {
       'DATABASE_URL: the database name must be lower-case letters, digits and underscores, starting with a letter or underscore'
     );
     await expect(setupDatabase({ setupUrl, migrationUrl: urlFor(setupUrl, 'a'.repeat(64), 'Password0000000000000000', names.database), appUrl: appUrl('Password0000000000000000'), logger })).rejects.toThrow(/role name/);
+    expect(capture.lines()).toEqual([]);
+    expect(await canConnect(ownerUrl('secondOwner000000000000000'))).toBe(true);
   });
 
   it('refuses a password shorter than 24 characters or with anything but letters and digits', async () => {
-    const logger = captureLogs('setup').logger;
+    const capture = captureLogs('setup');
+    const { logger } = capture;
     for (const password of ['Short0000000000000000000'.slice(0, 23), 'Password-000000000000000', 'Password%2500000000000000']) {
       await expect(setupDatabase({ setupUrl, migrationUrl: ownerUrl(password), appUrl: appUrl('Password0000000000000000'), logger })).rejects.toThrow('MIGRATION_DATABASE_URL: the password must be at least 24 letters and digits');
     }
+    expect(capture.lines()).toEqual([]);
   });
 
   it('stores role passwords only as SCRAM verifiers', async () => {
@@ -204,8 +211,10 @@ describe('setupDatabase', () => {
   });
 
   it('refuses two roles that are the same or two different databases', async () => {
-    const logger = captureLogs('setup').logger;
+    const capture = captureLogs('setup');
+    const { logger } = capture;
     await expect(setupDatabase({ setupUrl, migrationUrl: ownerUrl('Password0000000000000000'), appUrl: urlFor(setupUrl, names.owner, 'Password0000000000000000', names.database), logger })).rejects.toThrow('MIGRATION_DATABASE_URL and DATABASE_URL must use different roles');
     await expect(setupDatabase({ setupUrl, migrationUrl: ownerUrl('Password0000000000000000'), appUrl: urlFor(setupUrl, names.app, 'Password0000000000000000', `${names.database}_other`), logger })).rejects.toThrow('MIGRATION_DATABASE_URL and DATABASE_URL must name the same database');
+    expect(capture.lines()).toEqual([]);
   });
 });

@@ -35,6 +35,8 @@ export function scrub(value: unknown, depth = 0, seen: WeakSet<object> = new Wea
 function errorFields(error: Error): Record<string, unknown> {
   const fields: Record<string, unknown> = { type: error.constructor.name, message: error.message, stack: error.stack };
   for (const [key, inner] of Object.entries(error)) fields[key] = inner;
+  // Node throws one when every address of a host fails; its errors are not enumerable.
+  if (error instanceof AggregateError) fields.errors = error.errors;
   if (error.cause !== undefined) fields.cause = error.cause;
   return fields;
 }

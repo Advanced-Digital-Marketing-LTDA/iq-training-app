@@ -58,10 +58,14 @@ describe('connect', () => {
     await new Promise<void>(resolve => silent.listen(0, '127.0.0.1', resolve));
     const address = silent.address();
     if (address === null || typeof address === 'string') throw new Error('test server has no port');
-    const { pool } = connect(`postgres://app:secret@127.0.0.1:${address.port}/cs?sslmode=disable`, captureLogs().logger, { applicationName: 'iqtraining-client-test' });
+    const url = `postgres://app:secret@127.0.0.1:${address.port}/iq?sslmode=disable`;
+    const { pool } = connect(url, captureLogs().logger, { applicationName: 'iqtraining-client-test' });
+    const capture = captureLogs();
     const started = Date.now();
     try {
-      await expect(checkDatabase(pool)).rejects.toThrow(/timeout/i);
+      const results = await Promise.allSettled([checkDatabase(pool), withClient(url, capture.logger, async () => 'connected')]);
+      for (const result of results) expect(result).toMatchObject({ status: 'rejected', reason: { message: expect.stringMatching(/timeout/i) } });
+      expect(capture.lines()).toMatchObject([{ level: 20, msg: 'Connecting to the database', host: `127.0.0.1:${address.port}`, database: 'iq', role: 'app' }]);
       expect(Date.now() - started).toBeGreaterThanOrEqual(4_900);
       expect(Date.now() - started).toBeLessThan(8_000);
     } finally {

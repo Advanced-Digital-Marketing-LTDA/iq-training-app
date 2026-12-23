@@ -9,6 +9,9 @@ export interface Connection {
   db: Database;
 }
 
+/** Bounds on every connection. Postgres cancels a statement after 15 seconds; the longer query timeout covers a server that never answers. */
+const timeouts = { connectionTimeoutMillis: 5_000, statement_timeout: 15_000, query_timeout: 20_000 };
+
 export interface PoolOptions {
   /** Shown in pg_stat_activity, so a database admin can tell the web server and migrations apart. */
   applicationName: string;
@@ -23,12 +26,10 @@ export interface PoolOptions {
 export function connect(url: string, logger: Logger, { applicationName, max = 10 }: PoolOptions): Connection {
   const pool = new pg.Pool({
     ...connectionConfig(url),
+    ...timeouts,
     application_name: applicationName,
     max,
-    connectionTimeoutMillis: 5_000,
-    idleTimeoutMillis: 30_000,
-    statement_timeout: 15_000,
-    query_timeout: 20_000
+    idleTimeoutMillis: 30_000
   });
   pool.on('connect', () => logger.debug({ applicationName }, 'Database connection opened'));
   pool.on('error', err => logger.error({ err, applicationName }, 'Idle database connection failed and was discarded'));
@@ -58,7 +59,8 @@ export async function closeAfterFailure(url: string, logger: Logger, close: () =
 
 /** Runs work on a single connection and always closes it. */
 export async function withClient<T>(url: string, logger: Logger, work: (client: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client(connectionConfig(url));
+  logger.debug(describeTarget(url), 'Connecting to the database');
+  const client = new pg.Client({ ...connectionConfig(url), ...timeouts });
   await client.connect();
   return closingAfter(url, logger, () => work(client), () => client.end());
 }
