@@ -2,15 +2,12 @@
 // Reads the changed files under src from stdin, as `git diff --name-only -z` prints them: without -z, git quotes unusual names.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { matchesGlob } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { unmutated } from '../stryker.config.mjs';
-import { checkEveryFileRead, patternFor } from './mutation-patterns.mjs';
+import { checkEveryFileRead, patternFor, sortChanged } from './mutation-patterns.mjs';
 
-const changed = (await text(process.stdin)).split('\0').filter(Boolean);
-const isSkipped = file => unmutated.some(pattern => matchesGlob(file, pattern));
-const files = changed.filter(file => file.endsWith('.ts') && !isSkipped(file));
-const notMutated = changed.filter(file => !files.includes(file) && !file.endsWith('.test.ts'));
+if (process.argv.length > 2) throw new Error('Pass the changed files on stdin, not as arguments');
+const { files, notMutated } = sortChanged(await text(process.stdin), unmutated);
 if (notMutated.length > 0) {
   console.warn(`WARNING: ${notMutated.length} changed file(s) are not mutation tested; the E2E suite or the container job must cover them:\n${notMutated.join('\n')}`);
 }

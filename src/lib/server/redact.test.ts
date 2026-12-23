@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { isSecretKey, REDACTED, scrub } from './redact.js';
 
-const secretKeys = ['password', 'Password', 'apiKey', 'api_key', 'x-api-key', 'token', 'accessToken', 'authorization', 'Authorization', 'cookie', 'set-cookie', 'clientSecret', 'privateKey', 'private_key', 'private-key', 'secretKey', 'secret_key', 'SECRET-KEY', 'accessKey', 'encryption_key', 'credentials'];
+const secretKeys = ['password', 'Password', 'apiKey', 'api_key', 'x-api-key', 'token', 'accessToken', 'authorization', 'Authorization', 'cookie', 'set-cookie', 'clientSecret', 'privateKey', 'private_key', 'private-key', 'secretKey', 'secret_key', 'SECRET-KEY', 'accessKey', 'encryption_key', 'signingKey', 'passwd', 'credential', 'credentials'];
 const safeKeys = ['inputTokens', 'outputTokens', 'tokenCount', 'url', 'status', 'message', 'query', 'maxTokens', 'publicKey', 'key', 'keyboard'];
 
 function nest(depth: number, key: string, value: unknown): unknown {
@@ -146,8 +146,52 @@ describe('scrub', () => {
     expect(scrub('Key (token)=(abc) already exists.')).toBe('Key (token)=[redacted] already exists.');
   });
 
+  it('masks a credential inside JSON that was written into another JSON text, at any nesting', async () => {
+    await fc.assert(
+      fc.property(fc.constantFrom('password', 'authorization'), fc.string().map(text => `SECRET ${text} SECRET`), fc.integer({ min: 1, max: 3 }), (key, secret, nesting) => {
+        const wrap = (value: string): string => {
+          let text = JSON.stringify({ [key]: value, user: 'app' });
+          for (let level = 1; level < nesting; level += 1) text = JSON.stringify({ body: text });
+          return text;
+        };
+        const out = String(scrub(wrap(secret)));
+        expect(out).not.toContain('SECRET');
+        expect(out).toContain('app');
+      })
+    );
+  });
+
+  it('masks every value Postgres repeats from a key with a credential column, and no other key', () => {
+    expect(scrub('Key (token, user_id)=(abc, 5) already exists.')).toBe('Key (token, user_id)=[redacted] already exists.');
+    expect(scrub('Key (email, token)=(a@b.c, two words) already exists.')).toBe('Key (email, token)=[redacted] already exists.');
+    expect(scrub('Key (token)=(two (or) three words')).toBe('Key (token)=[redacted]');
+    expect(scrub('Key (email, user_id)=(a@b.c, 5) already exists.')).toBe('Key (email, user_id)=(a@b.c, 5) already exists.');
+  });
+
+  it('masks a whole password after a URL with a port, even one holding an @', () => {
+    expect(scrub('{"url":"http://db:80","password":"p@ss word"}')).toBe('{"url":"http://db:80","password":[redacted]}');
+  });
+
+  it('scrubs long hostile text without slowing down', () => {
+    for (const piece of ['a.', 'password', 'password=\\"', 'Key (', 'Key (a)=(', 'a://b:', 'cookie:"', 'Bearer ']) {
+      const text = piece.repeat(Math.ceil(100_000 / piece.length));
+      const started = performance.now();
+      scrub(text);
+      expect(performance.now() - started, piece).toBeLessThan(500);
+    }
+  });
+
+  it('stops expanding objects that all link to each other, and says so', () => {
+    const linked: Record<string, unknown>[] = Array.from({ length: 12 }, () => ({}));
+    for (const from of linked) for (const [index, to] of linked.entries()) from[`link${index}`] = to;
+    const out = JSON.stringify(scrub(linked));
+    expect(out).toContain('[truncated]');
+    expect(out.length).toBeLessThan(5_000_000);
+  });
+
   it('masks a whole cookie or authorization header line, whatever its parts', () => {
     expect(scrub('Cookie: a=1; b=2\nHost: x')).toBe('Cookie: [redacted]\nHost: x');
+    expect(scrub('Cookie: "a"; sid=abc')).toBe('Cookie: [redacted]');
     expect(scrub('Authorization: Token abc def\nHost: x')).toBe('Authorization: [redacted]\nHost: x');
     expect(scrub('{"authorization":"Token abc def","user":"app"}')).toBe('{"authorization":[redacted],"user":"app"}');
   });

@@ -4,19 +4,25 @@ const SECRET_HEADER = 'authorization|cookie';
 const SECRET_NAME = 'password|passwd|secret|token|credentials?|(?:api|private|secret|access|signing|encryption)[-_]?key';
 /** Keys whose values are secret, matched case-insensitively at any depth. */
 const SECRET_KEY = new RegExp(`(?:${SECRET_NAME}|${SECRET_HEADER})$`, 'i');
-/** What stands between a name and its value in name=value, "name": "value" and Key (name)=(value). */
-const SEPARATOR = String.raw`["')]?[ \t]*[=:][ \t]*`;
-/** A quoted value, up to the end of the text when it was cut off before the closing quote. */
-const QUOTED = String.raw`"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?`;
+/** What stands between a name and its value in name=value, "name": "value" and \"name\":\"value\". */
+const SEPARATOR = String.raw`[\\"')]*[ \t]*[=:][ \t]*`;
+/** A quoted value, up to the end of the text when it was cut off before the closing quote. `after` is what must follow that quote. */
+const quoted = (after = '') => String.raw`"(?:\\[\s\S]|[^"\\])*(?:"${after}|$)|'(?:\\[\s\S]|[^'\\])*(?:'${after}|$)`;
+/** A quoted value in JSON that was itself written into JSON, so that its quotes are escaped. Longer escapes inside it belong to the value. */
+const NESTED = String.raw`(?<escape>\\+)"[\s\S]*?(?:(?<!\\)\k<escape>"|$)`;
 /** A credential written inside text. A bare value ends at a space that is not escaped, and a header's at the end of its line. */
-const NAMED_SECRET = new RegExp(String.raw`((?:${SECRET_NAME})${SEPARATOR})(?:${QUOTED}|(?:\\.|[^\s\\])+)`, 'gi');
-const NAMED_HEADER = new RegExp(String.raw`((?:${SECRET_HEADER})${SEPARATOR})(?:${QUOTED}|[^\r\n]+)`, 'gi');
+const NAMED_SECRET = new RegExp(String.raw`((?:${SECRET_NAME})${SEPARATOR})(?:${NESTED}|${quoted()}|(?:\\.|[^\s\\])+)`, 'gi');
+const NAMED_HEADER = new RegExp(String.raw`((?:${SECRET_HEADER})${SEPARATOR})(?:${NESTED}|${quoted(String.raw`(?=[ \t]*(?:[,}\]]|$))`)}|[^\r\n]+)`, 'gi');
+/** The columns and values of the row in a Postgres constraint error, such as Key (email)=(a@b.c) already exists. Without the words that end one, the text was cut off and the rest of the line is values. */
+const POSTGRES_KEY = /(Key \(([^()]*)\)=)\((?:.*\)(?= (?:already exists|is not present|is still referenced|conflicts with))|.*)/g;
 /** Parts of HTTP client errors that carry request headers and bodies. */
 const TRANSPORT_KEYS = new Set(['config', 'request', 'response']);
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/g;
 /** The password in a URL's user info, such as postgres://role:password@host, up to the last @ before the host. */
-const URL_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s/]*@/gi;
+const URL_PASSWORD = /(:\/\/[^\s:/@]*:)[^\s/]*@/g;
 const MAX_DEPTH = 8;
+/** Objects one log line may hold. Objects that all link to each other would otherwise be written again along every path. */
+const MAX_OBJECTS = 10_000;
 
 export const REDACTED = '[redacted]';
 
@@ -26,27 +32,34 @@ export function isSecretKey(key: string): boolean {
 
 function scrubText(text: string): string {
   return text
+    .replace(POSTGRES_KEY, (match: string, start: string, columns: string) => (columns.split(',').some(isSecretKey) ? `${start}${REDACTED}` : match))
     .replace(BEARER, `$1 ${REDACTED}`)
-    .replace(URL_PASSWORD, `$1${REDACTED}@`)
     .replace(NAMED_HEADER, `$1${REDACTED}`)
-    .replace(NAMED_SECRET, `$1${REDACTED}`);
+    .replace(NAMED_SECRET, `$1${REDACTED}`)
+    // Last, because it reads up to an @ that may be in the next value.
+    .replace(URL_PASSWORD, `$1${REDACTED}@`);
 }
 
-/** Returns a copy safe to log: secret-named keys and credentials inside text are replaced, cycles and depth are bounded. */
-export function scrub(value: unknown, depth = 0, parents: readonly object[] = []): unknown {
+/** Returns a copy safe to log: secret-named keys and credentials inside text are replaced, cycles, depth and size are bounded. */
+export function scrub(value: unknown): unknown {
+  return scrubWithin(value, [], { objects: MAX_OBJECTS });
+}
+
+function scrubWithin(value: unknown, parents: readonly object[], left: { objects: number }): unknown {
   if (typeof value === 'string') return scrubText(value);
   if (value === null || typeof value !== 'object') return value;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString();
   if (parents.includes(value)) return '[circular]';
-  if (depth >= MAX_DEPTH) return '[truncated]';
+  if (parents.length >= MAX_DEPTH || left.objects === 0) return '[truncated]';
+  left.objects -= 1;
   const path = [...parents, value];
-  if (Array.isArray(value)) return value.map(item => scrub(item, depth + 1, path));
+  if (Array.isArray(value)) return value.map(item => scrubWithin(item, path, left));
   const source = value instanceof Error ? errorFields(value) : (value as Record<string, unknown>);
   const out: Record<string, unknown> = {};
   for (const [key, inner] of Object.entries(source)) {
     if (isSecretKey(key)) out[key] = REDACTED;
     else if (value instanceof Error && TRANSPORT_KEYS.has(key)) out[key] = REDACTED;
-    else out[key] = scrub(inner, depth + 1, path);
+    else out[key] = scrubWithin(inner, path, left);
   }
   return out;
 }

@@ -13,6 +13,18 @@ export function patternFor(file) {
 }
 
 /**
+ * Splits the changed files into those to mutate and those only other tests cover. Test files are in neither.
+ * @param {string} list the output of git diff --name-only -z
+ * @param {readonly string[]} unmutated
+ */
+export function sortChanged(list, unmutated) {
+  if (list !== '' && !list.endsWith('\0')) throw new Error('The list of changed files must come from git diff --name-only -z');
+  const changed = list.split('\0').filter(Boolean);
+  const files = changed.filter(file => file.endsWith('.ts') && !unmutated.some(pattern => matchesGlob(file, pattern)));
+  return { files, notMutated: changed.filter(file => !files.includes(file) && !file.endsWith('.test.ts')) };
+}
+
+/**
  * Fails unless Stryker's log says it read as many files as it was given: it only warns about a file it cannot find.
  * @param {string} output
  * @param {number} expected

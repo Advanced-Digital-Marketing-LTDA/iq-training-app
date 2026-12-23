@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rateLimiter } from './rate-limit.js';
 
 /** A limiter on a clock the test sets. */
@@ -9,6 +9,20 @@ function limiterAt(limits: { perClient: number; total: number; windowMs: number 
 }
 
 describe('rateLimiter', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('starts a new window by the real clock when it is given none', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const allow = rateLimiter({ perClient: 1, total: 100, windowMs: 60_000 });
+    expect([allow('a'), allow('a')]).toEqual([true, false]);
+    vi.advanceTimersByTime(59_999);
+    expect(allow('a')).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(allow('a')).toBe(true);
+  });
+
   it('allows each client its limit, then refuses it until the window ends', () => {
     const { clock, allow } = limiterAt({ perClient: 2, total: 100, windowMs: 1_000 });
     expect([allow('a'), allow('a'), allow('a'), allow('b')]).toEqual([true, true, false, true]);
