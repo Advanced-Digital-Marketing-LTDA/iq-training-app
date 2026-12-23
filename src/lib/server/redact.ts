@@ -10,9 +10,11 @@ const SEPARATOR = String.raw`[\\"')]*[ \t]*[=:][ \t]*`;
 const quoted = (after = '') => String.raw`"(?:\\[\s\S]|[^"\\])*(?:"${after}|$)|'(?:\\[\s\S]|[^'\\])*(?:'${after}|$)`;
 /** A quoted value in JSON that was itself written into JSON, so that its quotes are escaped. Longer escapes inside it belong to the value. */
 const NESTED = String.raw`(?<escape>\\+)"[\s\S]*?(?:(?<!\\)\k<escape>"|$)`;
+/** A quoted value that is all of its field, unlike a cookie whose first part alone is quoted. */
+const WHOLE_QUOTED = quoted(String.raw`(?=[ \t]*(?:[,}\]]|$))`);
 /** A credential written inside text. A bare value ends at a space that is not escaped, and a header's at the end of its line. */
 const NAMED_SECRET = new RegExp(String.raw`((?:${SECRET_NAME})${SEPARATOR})(?:${NESTED}|${quoted()}|(?:\\.|[^\s\\])+)`, 'gi');
-const NAMED_HEADER = new RegExp(String.raw`((?:${SECRET_HEADER})${SEPARATOR})(?:${NESTED}|${quoted(String.raw`(?=[ \t]*(?:[,}\]]|$))`)}|[^\r\n]+)`, 'gi');
+const NAMED_HEADER = new RegExp(String.raw`((?:${SECRET_HEADER})${SEPARATOR})(?:${NESTED}|${WHOLE_QUOTED}|[^\r\n]+)`, 'gi');
 /** The columns and values of the row in a Postgres constraint error, such as Key (email)=(a@b.c) already exists. Without the words that end one, the text was cut off and the rest of the line is values. */
 const POSTGRES_KEY = /(Key \(([^()]*)\)=)\((?:.*\)(?= (?:already exists|is not present|is still referenced|conflicts with))|.*)/g;
 /** Parts of HTTP client errors that carry request headers and bodies. */

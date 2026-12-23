@@ -54,7 +54,7 @@ describe('rateLimiter', () => {
         const { allow } = limiterAt({ perClient, total, windowMs: 1_000 });
         const allowed = clients.filter(client => allow(client));
         const wanted = ['a', 'b', 'c', 'd', 'e'].map(name => Math.min(perClient, clients.filter(client => client === name).length));
-        expect(allowed.length).toBe(Math.min(total, wanted.reduce((sum, count) => sum + count, 0)));
+        expect(allowed).toHaveLength(Math.min(total, wanted.reduce((sum, count) => sum + count, 0)));
         for (const name of ['a', 'b', 'c', 'd', 'e']) expect(allowed.filter(client => client === name).length).toBeLessThanOrEqual(perClient);
       })
     );
