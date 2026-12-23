@@ -1,0 +1,75 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { dropDatabase, urlFor } from '../testing/global-setup.js';
+import { captureLogs } from '../testing/log-capture.js';
+import { withClient } from './client.js';
+import { runMigrations } from './migrate.js';
+import { setupDatabase } from './setup.js';
+
+const quiet = captureLogs('setup').logger;
+const setupUrl = inject('setupDatabaseUrl');
+const id = randomBytes(4).toString('hex');
+const database = `iq_migrate_${id}`;
+const owner = `iq_migrate_owner_${id}`;
+const app = `iq_migrate_app_${id}`;
+const ownerUrl = urlFor(setupUrl, owner, 'ownerPassword00000000000000', database);
+const folder = mkdtempSync(join(tmpdir(), 'iq-migrations-'));
+
+/** Writes a migrations folder as drizzle-kit does, one migration for each SQL text, in order. */
+function writeMigrations(...statements: string[]): void {
+  const entries = statements.map((sql, idx) => {
+    const tag = `000${idx}_step`;
+    writeFileSync(join(folder, `${tag}.sql`), sql);
+    return { idx, version: '7', when: 1_000 + idx, tag, breakpoints: true };
+  });
+  writeFileSync(join(folder, 'meta', '_journal.json'), JSON.stringify({ version: '7', dialect: 'postgresql', entries }));
+}
+
+const asOwner = async (sql: string) => (await withClient(ownerUrl, quiet, client => client.query(sql))).rows;
+
+const CREATE = 'create table steps (id integer primary key);';
+const INSERT = 'insert into steps values (1);';
+
+beforeAll(async () => {
+  mkdirSync(join(folder, 'meta'));
+  await setupDatabase({ setupUrl, migrationUrl: ownerUrl, appUrl: urlFor(setupUrl, app, 'appPassword0000000000000000', database), logger: quiet });
+});
+afterAll(async () => {
+  rmSync(folder, { recursive: true });
+  await dropDatabase(setupUrl, database, [app, owner]);
+});
+
+describe('runMigrations', () => {
+  it('applies pending migrations in order, once each, and says how many are applied', async () => {
+    writeMigrations(CREATE);
+    const first = captureLogs('migrate');
+    await runMigrations(ownerUrl, first.logger, folder);
+    expect(first.lines().filter(line => line.level === 30)).toMatchObject([
+      { msg: 'Applying migrations', migrationsFolder: folder },
+      { msg: 'Migrations up to date', applied: 1 }
+    ]);
+
+    writeMigrations(CREATE, INSERT);
+    for (const attempt of [1, 2]) {
+      const again = captureLogs('migrate');
+      await runMigrations(ownerUrl, again.logger, folder);
+      expect(again.lines().at(-1), `run ${attempt}`).toMatchObject({ msg: 'Migrations up to date', applied: 2 });
+      expect(await asOwner('select id from steps')).toEqual([{ id: 1 }]);
+    }
+  });
+
+  it('fails loudly when the migrations folder is missing', async () => {
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, 'no-such-folder')).rejects.toThrow("Can't find meta/_journal.json file");
+  });
+
+  it('rolls back a migration that fails part way, and closes its connection', async () => {
+    writeMigrations(CREATE, INSERT, 'create table rollback_probe (id integer);\n--> statement-breakpoint\nselect 1 / 0;');
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow(/^Failed query: \nselect 1 \/ 0;/);
+    expect(await asOwner("select to_regclass('public.rollback_probe') as probe")).toEqual([{ probe: null }]);
+    expect(await asOwner('select count(*)::int as count from drizzle.__drizzle_migrations')).toEqual([{ count: 2 }]);
+    expect(await asOwner("select count(*)::int as count from pg_stat_activity where application_name = 'iqtraining-migrate' and datname = current_database()")).toEqual([{ count: 0 }]);
+  });
+});

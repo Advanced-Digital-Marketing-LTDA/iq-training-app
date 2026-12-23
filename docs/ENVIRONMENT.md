@@ -1,0 +1,34 @@
+# Environment variables
+
+Set these in Coolify for the app. Secrets are read at runtime only and never reach the browser. The server refuses to start when a required value is missing or invalid, and the log line names every bad variable.
+
+## Core
+
+| Variable | Required | What it does |
+| --- | --- | --- |
+| `ORIGIN` | Yes | Public HTTPS origin, such as `https://iq.example.com`. |
+| `HOST` | Yes in Coolify | `0.0.0.0` in the container. |
+| `PORT` | Yes in Coolify | `3000`. |
+| `LOG_LEVEL` | No | `fatal`, `error`, `warn`, `info`, `debug` or `trace`. Unset means `debug`, so every request and error is logged. |
+| `SOURCE_COMMIT` | Yes | Full Git commit SHA the build came from, or `local` on a developer machine. A build argument of the Docker image, which sets it at runtime too; Coolify supplies it. Shown at `/build.json` and in the startup log. |
+
+## Database
+
+See [DATABASE.md](DATABASE.md) for the format each URL must have.
+
+| Variable | Required | What it does |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | The web server's connection, as the app role. |
+| `MIGRATION_DATABASE_URL` | Yes for `db:setup` and `db:migrate` | The owner role's connection. The web server never reads it. |
+| `DATABASE_SETUP_URL` | Yes for `db:setup` | A superuser connection. Remove it once setup has run. |
+
+## Tests
+
+These are read only by the test tooling, never by the app.
+
+| Variable | Required | What it does |
+| --- | --- | --- |
+| `TEST_DATABASE_SETUP_URL` | Yes for `npm test` | A superuser connection to a test Postgres. Each run creates its own database and roles there and drops them afterwards. |
+| `APP_URL` | Yes for `npm run test:e2e` | Address of the running app the Playwright suite tests, such as `http://127.0.0.1:4330`. |
+| `EXPECTED_COMMIT` | Yes for `npm run test:e2e` | Commit the image was built from; the suite checks `/build.json` against it. |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | No | Path to a Chromium binary to use instead of the one Playwright installs. |
