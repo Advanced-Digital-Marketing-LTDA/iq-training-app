@@ -56,7 +56,11 @@ export async function currentQuestion(db: Database, logger: Logger, userId: stri
   return db.transaction(async tx => {
     // One user's requests wait for each other here, so two at once get the same question.
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
-    if (!user) throw new Error(`No user ${userId} to ask a practice question`);
+    if (!user) {
+      const err = new Error(`No user ${userId} to ask a practice question`);
+      logger.error({ userId, err }, 'Practice question asked for an unknown user');
+      throw err;
+    }
     return (await resume(tx, logger, userId)) ?? askNew(tx, logger, userId);
   });
 }
@@ -64,7 +68,7 @@ export async function currentQuestion(db: Database, logger: Logger, userId: stri
 async function resume(db: Transaction, logger: Logger, userId: string): Promise<ShownQuestion | null> {
   const [row] = await db
     .update(practiceQuestions)
-    .set({ shownAt: sql`now()`, timesShown: sql`${practiceQuestions.timesShown} + 1` })
+    .set({ shownAt: sql`clock_timestamp()`, timesShown: sql`${practiceQuestions.timesShown} + 1` })
     .where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.answeredAt)))
     .returning();
   if (!row) return null;
@@ -101,6 +105,7 @@ async function nextStep(db: Transaction, userId: string, type: PracticeType): Pr
 }
 
 async function ownQuestion(db: Database, logger: Logger, userId: string, questionId: number): Promise<Row> {
+  if (!Number.isSafeInteger(questionId)) refuse(logger, userId, questionId, 'not-found');
   const [row] = await db
     .select()
     .from(practiceQuestions)
@@ -110,14 +115,25 @@ async function ownQuestion(db: Database, logger: Logger, userId: string, questio
 
 const explain = (question: Question, choice: number): Explanation => ({ isRight: choice === question.answer, choice, answer: question.answer, missed: missedRules(question, choice) });
 
+/** What the user was told when they answered. Throws when the stored result says something else, which means that the generator changed. */
+function explainAnswered(logger: Logger, { userId, id, isRight }: Row, question: Question, choice: number): Explanation {
+  const explanation = explain(question, choice);
+  if (explanation.isRight !== isRight) {
+    const err = new Error(`Practice question ${id} no longer gives the stored result`);
+    logger.error({ userId, questionId: id, stored: isRight, now: explanation.isRight, err }, 'Practice question changed after it was answered');
+    throw err;
+  }
+  return explanation;
+}
+
 /** Records the user's answer. It can't be changed, but sending the same one again gives the same result. */
 export async function answerQuestion(db: Database, logger: Logger, userId: string, questionId: number, choice: number): Promise<Explanation> {
   const question = questionOf(logger, await ownQuestion(db, logger, userId, questionId));
-  if (question.options[choice] === undefined) refuse(logger, userId, questionId, 'no-such-option');
+  if (!Number.isInteger(choice) || question.options[choice] === undefined) refuse(logger, userId, questionId, 'no-such-option');
   const result = explain(question, choice);
   const [saved] = await db
     .update(practiceQuestions)
-    .set({ choice, isRight: result.isRight, answeredAt: sql`now()`, timeTakenMs: sql`round(extract(epoch from now() - ${practiceQuestions.shownAt}) * 1000)` })
+    .set({ choice, isRight: result.isRight, answeredAt: sql`clock_timestamp()`, timeTakenMs: sql`round(extract(epoch from clock_timestamp() - ${practiceQuestions.shownAt}) * 1000)` })
     .where(and(eq(practiceQuestions.id, questionId), eq(practiceQuestions.userId, userId), isNull(practiceQuestions.answeredAt)))
     .returning();
   if (saved) {
@@ -127,7 +143,7 @@ export async function answerQuestion(db: Database, logger: Logger, userId: strin
   const kept = await ownQuestion(db, logger, userId, questionId);
   if (kept.choice !== choice) refuse(logger, userId, questionId, 'already-answered');
   logger.debug({ userId, questionId, choice }, 'Practice answer sent again');
-  return result;
+  return explainAnswered(logger, kept, question, choice);
 }
 
 /** Explains a question the user has answered. Refused before that, so nobody gets help first. */
@@ -135,5 +151,5 @@ export async function explainQuestion(db: Database, logger: Logger, userId: stri
   const row = await ownQuestion(db, logger, userId, questionId);
   if (row.choice === null) refuse(logger, userId, questionId, 'not-answered');
   logger.debug({ userId, questionId }, 'Practice question explained');
-  return explain(questionOf(logger, row), row.choice);
+  return explainAnswered(logger, row, questionOf(logger, row), row.choice);
 }

@@ -44,4 +44,8 @@ describe('the next question type', () => {
     expect(new Set(starts)).toEqual(new Set(['patterns', 'numbers', 'spatial', 'logic']));
     expect(new Set(practise(8, () => 0))).toEqual(new Set(PRACTICE_TYPES));
   });
+
+  it('refuses a stored type that belongs to no area', () => {
+    expect(() => areaOf('cube-net' as PracticeType)).toThrow('No practice area for "cube-net"');
+  });
 });

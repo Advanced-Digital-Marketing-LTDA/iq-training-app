@@ -18,7 +18,9 @@ export const RECENT = 2 * AREA_NAMES.length;
 const typesOf = (area: AreaName): readonly PracticeType[] => AREAS[area];
 
 export function areaOf(type: PracticeType): AreaName {
-  return AREA_NAMES.find(area => typesOf(area).includes(type))!;
+  const area = AREA_NAMES.find(name => typesOf(name).includes(type));
+  if (!area) throw new Error(`No practice area for "${type}"`);
+  return area;
 }
 
 /**

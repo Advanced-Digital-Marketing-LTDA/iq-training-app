@@ -33,6 +33,12 @@ async function answerCurrent(userId: string, isRight: boolean) {
   return { id, choice, result: await answerQuestion(db, log, userId, id, choice) };
 }
 
+/** Resolves once a query like this waits for a lock. Watched from outside, since a transaction keeps seeing the activity as it first found it. */
+const watcher = appConnection();
+afterAll(() => watcher.pool.end());
+const untilWaiting = (query: string) =>
+  expect.poll(() => watcher.db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like ${query}`).then(({ rowCount }) => rowCount)).toBe(1);
+
 let user: string;
 beforeAll(async () => {
   user = await newUser();
@@ -85,9 +91,35 @@ describe('the current question', () => {
     expect(steps.size).toBe(7);
   });
 
+  it('waits while another request of the same user asks', async () => {
+    const userId = await newUser();
+    let isAsked = false;
+    const { waiting } = await db.transaction(async tx => {
+      await tx.select().from(users).where(eq(users.id, userId)).for('update');
+      const waiting = currentQuestion(db, log, userId).then(() => {
+        isAsked = true;
+      });
+      await untilWaiting('%from "users"%for update%');
+      expect(isAsked).toBe(false);
+      return { waiting };
+    });
+    await waiting;
+    expect(isAsked).toBe(true);
+  });
+
+  it('starts with any area, and is drawn from seeds that hardly ever repeat', async () => {
+    const ids: number[] = [];
+    for (let i = 0; i < 40; i++) ids.push((await currentQuestion(db, log, await newUser())).id);
+    const rows = await Promise.all(ids.map(stored));
+    expect(new Set(rows.map(({ type }) => areaOf(type as PracticeType))).size).toBe(4);
+    expect(new Set(rows.map(({ seed }) => seed)).size).toBeGreaterThan(38);
+    expect(Math.max(...rows.map(({ seed }) => seed))).toBeGreaterThan(2 ** 31);
+  });
+
   it('needs a user', async () => {
     const nobody = '00000000-0000-4000-8000-000000000000';
     await expect(currentQuestion(db, log, nobody)).rejects.toThrow(`No user ${nobody} to ask a practice question`);
+    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId: nobody, msg: 'Practice question asked for an unknown user' });
   });
 
   it('is not another user’s', async () => {
@@ -146,6 +178,33 @@ describe('answering', () => {
     expect((await stored(id)).choice).toBe(kept);
   });
 
+  it('measures the time from the latest look, also when it is sent during one', async () => {
+    const userId = await newUser();
+    const { id } = await currentQuestion(db, log, userId);
+    const { sent } = await db.transaction(async tx => {
+      await tx.select().from(practiceQuestions).where(eq(practiceQuestions.id, id)).for('update');
+      const sent = answerQuestion(db, log, userId, id, 0);
+      await untilWaiting('update "practice_questions"%');
+      await tx.update(practiceQuestions).set({ shownAt: sql`clock_timestamp()` }).where(eq(practiceQuestions.id, id));
+      return { sent };
+    });
+    await sent;
+    expect((await stored(id)).timeTakenMs).toBeLessThan(5_000);
+  });
+
+  it('refuses a choice sent as text, which would be stored as wrong', async () => {
+    const userId = await newUser();
+    const { id } = await currentQuestion(db, log, userId);
+    const choice: unknown = JSON.parse(`"${(await solved(id)).answer}"`);
+    await expect(answerQuestion(db, log, userId, id, choice as number)).rejects.toMatchObject({ reason: 'no-such-option' });
+    expect((await stored(id)).answeredAt).toBeNull();
+  });
+
+  it.each([0.5, Number.NaN, 2 ** 70])('does not find question %s', async id => {
+    await expect(answerQuestion(db, log, user, id, 0)).rejects.toMatchObject({ reason: 'not-found' });
+    await expect(explainQuestion(db, log, user, id)).rejects.toMatchObject({ reason: 'not-found' });
+  });
+
   it.each([-1, 99, 0.5, Number.NaN])('refuses choice %s and leaves the question open', async choice => {
     const userId = await newUser();
     const { id } = await currentQuestion(db, log, userId);
@@ -174,6 +233,16 @@ describe('the explanation', () => {
     expect(await explainQuestion(db, log, userId, id)).toEqual(result);
   });
 
+  it('fails loudly when the question no longer gives the stored result', async () => {
+    const userId = await newUser();
+    const { id, choice } = await answerCurrent(userId, true);
+    await db.update(practiceQuestions).set({ isRight: false }).where(eq(practiceQuestions.id, id));
+    for (const again of [() => explainQuestion(db, log, userId, id), () => answerQuestion(db, log, userId, id, choice)]) {
+      await expect(again()).rejects.toThrow(`Practice question ${id} no longer gives the stored result`);
+      expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: id, stored: false, now: true, msg: 'Practice question changed after it was answered' });
+    }
+  });
+
   it.each([true, false])('of another user’s question is not found, whether answered (%s) or not', async isAnswered => {
     const userId = await newUser();
     const { id } = isAnswered ? await answerCurrent(userId, true) : await currentQuestion(db, log, userId);
@@ -181,21 +250,52 @@ describe('the explanation', () => {
   });
 });
 
+describe('the database', () => {
+  const row = (userId: string) => ({ userId, type: 'ordering', step: 0, level: 1, seed: 0 });
+  const answered = { choice: 0, isRight: true, timeTakenMs: 1, answeredAt: new Date() };
+
+  it('keeps a user to one open question', async () => {
+    const userId = await newUser();
+    await db.insert(practiceQuestions).values([{ ...row(userId), ...answered }, { ...row(userId), ...answered }, row(userId)]);
+    await expect(db.insert(practiceQuestions).values(row(userId))).rejects.toMatchObject({ cause: { constraint: 'practice_questions_one_open' } });
+  });
+
+  it.each(['choice', 'isRight', 'timeTakenMs', 'answeredAt'] as const)('refuses an answer without its %s', async missing => {
+    const userId = await newUser();
+    await expect(db.insert(practiceQuestions).values({ ...row(userId), ...answered, [missing]: null })).rejects.toMatchObject({ cause: { constraint: 'practice_questions_answer_whole' } });
+  });
+
+  it.each([{ step: -1 }, { level: 0 }, { seed: -1 }, { seed: 2 ** 32 }, { timesShown: 0 }, { choice: -1 }, { timeTakenMs: -1 }])('refuses %j', async bad => {
+    const userId = await newUser();
+    await expect(db.insert(practiceQuestions).values({ ...row(userId), ...answered, ...bad })).rejects.toMatchObject({ cause: { constraint: 'practice_questions_ranges' } });
+  });
+
+  it('forgets the questions of a deleted user', async () => {
+    const userId = await newUser();
+    await currentQuestion(db, log, userId);
+    await db.delete(users).where(eq(users.id, userId));
+    expect(await db.$count(practiceQuestions, eq(practiceQuestions.userId, userId))).toBe(0);
+  });
+});
+
 describe('the log', () => {
-  it('tells what was asked and answered, but never the answer', async () => {
+  it('tells what was asked, answered and explained, and nothing more about the answer than whether it was right', async () => {
     const userId = await newUser();
     const own = appConnection();
     const { id } = await currentQuestion(own.db, own.logs.logger, userId);
     await currentQuestion(own.db, own.logs.logger, userId);
-    await answerQuestion(own.db, own.logs.logger, userId, id, 0);
+    for (let i = 0; i < 2; i++) await answerQuestion(own.db, own.logs.logger, userId, id, 0);
+    await explainQuestion(own.db, own.logs.logger, userId, id);
     await own.pool.end();
-    const { type, step, level, seed } = await stored(id);
+    const { type, step, level, seed, isRight, timeTakenMs } = await stored(id);
     const lines = own.logs.lines().filter(line => line.questionId === id);
-    expect(lines).toMatchObject([
-      { level: 20, userId, type, step, questionLevel: level, seed, msg: 'Practice question asked' },
-      { level: 20, userId, timesShown: 2, msg: 'Practice question resumed' },
-      { level: 20, userId, choice: 0, msg: 'Practice question answered' }
+    const same = { level: 20, userId, questionId: id };
+    expect(lines.map(({ time, service, pid, hostname, ...line }) => line)).toStrictEqual([
+      { ...same, type, step, questionLevel: level, seed, msg: 'Practice question asked' },
+      { ...same, timesShown: 2, msg: 'Practice question resumed' },
+      { ...same, choice: 0, isRight, timeTakenMs, msg: 'Practice question answered' },
+      { ...same, choice: 0, msg: 'Practice answer sent again' },
+      { ...same, msg: 'Practice question explained' }
     ]);
-    for (const line of lines) expect(line).not.toHaveProperty('answer');
   });
 });
