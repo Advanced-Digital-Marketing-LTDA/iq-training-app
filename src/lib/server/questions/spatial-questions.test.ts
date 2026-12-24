@@ -271,10 +271,14 @@ describe('cube-net', () => {
       for (let seed = 0; seed < SEEDS; seed++) {
         const { prompt, options, answer, rules } = draw('cube-net', level, seed);
         const possible = views(prompt);
+        const cube = fold(prompt);
         const symbols = ({ top, front, right }: View) => [top.symbol, front.symbol, right.symbol];
         const wrong = options.filter((_, i) => i !== answer).map(option => {
           if (possible.some(view => symbols(view).join() === symbols(option).join())) return 'direction';
-          return possible.some(view => symbols(view).sort().join() === symbols(option).sort().join()) ? 'order' : 'opposite';
+          if (possible.some(view => symbols(view).sort().join() === symbols(option).sort().join())) return 'order';
+          const sides = symbols(option).map(symbol => cube.find(face => face.symbol === symbol)!.out);
+          expect(sides.some(side => sides.some(other => same(side, back(other)))), `level ${level} seed ${seed}: two opposite faces`).toBe(true);
+          return 'opposite';
         });
         const row = Math.max(...prompt.faces.map(({ cell }) => Math.max(prompt.faces.filter(face => face.cell.x === cell.x).length, prompt.faces.filter(face => face.cell.y === cell.y).length)));
         const [width, height] = [Math.max(...prompt.faces.map(({ cell }) => cell.x)) + 1, Math.max(...prompt.faces.map(({ cell }) => cell.y)) + 1];
