@@ -53,11 +53,10 @@ export function drawBalancePuzzle(random: Random, level: number): Draft<'balance
     return copies * last < WRONG_NUMBERS ? null : { scales: drawn.scales, weight: last, times: copies };
   });
   const right = times * weight;
-  // Forgetting to double, or doubling when only one is asked for.
-  const mistakes = [(3 - times) * weight];
   return {
     prompt: { scales: random.shuffle(scales), weigh: repeat(symbols.at(-1)!, times), unit: symbols[0]! },
-    ...placeAnswer(random, right, numbersNear(random, right, mistakes, WRONG_NUMBERS)),
+    // Half or double the answer is not added on purpose, because a pair like that would point to it.
+    ...placeAnswer(random, right, numbersNear(random, right, [], WRONG_NUMBERS)),
     rules: plan.map(({ rule }) => ({ rule }))
   };
 }

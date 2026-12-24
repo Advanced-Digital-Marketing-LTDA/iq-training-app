@@ -1,5 +1,5 @@
-import { allEqual, type Attribute, drawPicture, type FigureRule, stepsOf, valuesOf, wrap } from './figure.js';
-import type { Draft } from './question.js';
+import { allEqual, type Attribute, drawPicture, drawStep, type FigureRule, stepsOf, valuesOf, wrap } from './figure.js';
+import { type Draft, everyOther } from './question.js';
 import type { Random } from './random.js';
 
 const LENGTH = 7;
@@ -17,8 +17,6 @@ const repeating = (rule: string, cost: number, order: readonly number[]): Figure
   holds: values => order.every((place, i) => values[i] === values[order.indexOf(place)])
 });
 
-const everyOther = (values: readonly number[], start: number) => values.filter((_, i) => i % 2 === start);
-const drawStep = (random: Random) => random.pick([-3, -2, -1, 1, 2, 3]);
 const drawLine = (random: Random, attribute: Attribute, distance: (position: number) => number) => {
   const start = random.pick(valuesOf(attribute));
   return positions.map(i => wrap(start + distance(i), attribute));

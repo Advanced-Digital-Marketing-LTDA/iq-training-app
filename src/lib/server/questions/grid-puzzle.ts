@@ -1,7 +1,9 @@
-import { allEqual, type Attribute, drawPicture, type FigureRule, type Reading, stepsOf, valuesOf, wrap } from './figure.js';
+import { allEqual, type Attribute, drawPicture, drawStep, type FigureRule, type Reading, stepsOf, valuesOf, wrap } from './figure.js';
 import { eitherDirection, flip, rowsOf } from './grid.js';
 import type { Draft } from './question.js';
 import type { Random } from './random.js';
+
+const ALL: readonly Attribute[] = ['shape', 'count', 'shade', 'angle', 'marks'];
 
 type Combine = (a: number, b: number) => number;
 
@@ -43,14 +45,14 @@ const cancel: Combine = (a, b) => a ^ b;
 
 const RULES: readonly FigureRule[] = [
   // Every row, or every column, shares one value.
-  lineRule('shared', 1, ['shape', 'count', 'shade', 'angle', 'marks'], (random, attribute) => drawThree(random, attribute).map(value => [value, value, value]), rows => rows.every(allEqual)),
+  lineRule('shared', 1, ALL, (random, attribute) => drawThree(random, attribute).map(value => [value, value, value]), rows => rows.every(allEqual)),
   // The value moves by the same amount from cell to cell; for angles this is a rotation.
   lineRule(
     'step',
     2,
     ['count', 'shade', 'angle'],
     (random, attribute) => {
-      const step = random.pick([-3, -2, -1, 1, 2, 3]);
+      const step = drawStep(random);
       return [0, 1, 2].map(() => {
         const start = random.pick(valuesOf(attribute));
         return [0, 1, 2].map(i => wrap(start + i * step, attribute));
@@ -62,7 +64,7 @@ const RULES: readonly FigureRule[] = [
   lineRule(
     'each-once',
     3,
-    ['shape', 'count', 'shade', 'angle', 'marks'],
+    ALL,
     (random, attribute) => {
       const values = drawThree(random, attribute);
       return random.shuffle([0, 1, 2]).map(shift => [0, 1, 2].map(i => values[(i + shift) % 3]!));
@@ -75,11 +77,23 @@ const RULES: readonly FigureRule[] = [
   combine('cancel', 5, cancel)
 ];
 
-/** Counts in which one figure of every row, always in the same place, has as many as the other two together. */
-const COUNT_SUMS: readonly Reading[] = [0, 1, 2].map(whole => {
-  const holds = (rows: number[][]) => rows.every(row => 2 * row[whole]! === row[0]! + row[1]! + row[2]!);
-  return { cost: 3, attributes: ['count'], holds: cells => holds(rowsOf(cells)) || holds(rowsOf(flip(cells))) };
+/** A way to read every row, or every column, that is never drawn but must not give another answer. */
+const lineReading = (cost: number, attributes: readonly Attribute[], holds: (row: number[]) => boolean): Reading => ({
+  cost,
+  attributes,
+  holds: cells => [cells, flip(cells)].some(grid => rowsOf(grid).every(holds))
 });
+
+const ALSO_READ: readonly Reading[] = [
+  // The third figure repeats the first or the second.
+  lineReading(1, ALL, ([a, , c]) => a === c),
+  lineReading(1, ALL, ([, b, c]) => b === c),
+  // One figure, always in the same place, has as many as the other two together.
+  ...[0, 1, 2].map(whole => lineReading(3, ['count'], row => row.reduce((sum, count) => sum + count, 0) === 2 * row[whole]!)),
+  // The marks of one figure are taken away from the other.
+  lineReading(3, ['marks'], ([a, b, c]) => (a! & ~b!) === c),
+  lineReading(3, ['marks'], ([a, b, c]) => (b! & ~a!) === c)
+];
 
 /** What each way of combining gives for the last row and the last column. */
 function wrongCombinations(marks: readonly number[]): number[] {
@@ -87,5 +101,5 @@ function wrongCombinations(marks: readonly number[]): number[] {
 }
 
 export function drawGridPuzzle(random: Random, level: number): Draft<'grid-puzzle'> {
-  return drawPicture(random, level, RULES, COUNT_SUMS, 9, wrongCombinations);
+  return drawPicture(random, level, RULES, ALSO_READ, 9, wrongCombinations);
 }

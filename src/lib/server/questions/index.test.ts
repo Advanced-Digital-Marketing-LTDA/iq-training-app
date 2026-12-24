@@ -1,6 +1,11 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { CHECK_TYPES, checkQuestion, MAX_LEVEL, MIN_LEVEL, PRACTICE_TYPES, practiceQuestion, type Question } from './index.js';
+import { captureLogs } from '../testing/log-capture.js';
+import { checkQuestion, practiceQuestion } from '../testing/questions.js';
+import * as questions from './index.js';
+import { CHECK_TYPES, MAX_LEVEL, MIN_LEVEL, PRACTICE_TYPES, type Question } from './index.js';
+import { makeQuestion } from './make-question.js';
+import { redrawUntil } from './random.js';
 
 const level = fc.integer({ min: MIN_LEVEL, max: MAX_LEVEL });
 const seed = fc.integer({ min: 0, max: 2 ** 32 - 1 });
@@ -30,11 +35,10 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
     );
   });
 
-  it('differ from seed to seed and from level to level', () => {
-    // The easiest balance puzzles come in only a few forms, so some repeat.
-    const texts = new Set<string>();
-    for (let l = MIN_LEVEL; l <= MAX_LEVEL; l++) for (let s = 0; s < 20; s++) texts.add(JSON.stringify(ask(type, l, s).prompt));
-    expect(texts.size).toBeGreaterThan(170);
+  it('come in at least 15 forms at every level, and hundreds overall', () => {
+    const forms = Array.from({ length: MAX_LEVEL }, (_, i) => new Set(Array.from({ length: 100 }, (_, s) => JSON.stringify(ask(type, MIN_LEVEL + i, s).prompt))));
+    for (const form of forms) expect(form.size, `level ${forms.indexOf(form) + MIN_LEVEL}`).toBeGreaterThanOrEqual(15);
+    expect(new Set(forms.flatMap(form => [...form])).size).toBeGreaterThan(500);
   });
 
   it('put the right answer in every position about equally often', () => {
@@ -60,6 +64,55 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
   });
 });
 
+describe('a stored type, level and seed', () => {
+  /** A figure's shape, count, shade, angle and marks. */
+  const short = (value: unknown): unknown =>
+    typeof value === 'object' && value !== null && 'shape' in value ? Object.values(value) : value;
+
+  // Answers are stored by seed, so a change that draws another question for an old seed would rewrite the user's history.
+  it.each([
+    {
+      type: 'grid-puzzle',
+      prompt: [[3, 6, 3, 0, 0], [4, 6, 3, 7, 0], [1, 6, 3, 2, 0], [3, 6, 4, 7, 0], [4, 6, 4, 2, 0], [1, 6, 4, 0, 0], [3, 6, 0, 2, 0], [4, 6, 0, 0, 0]],
+      right: [1, 6, 0, 7, 0]
+    },
+    {
+      type: 'number-series',
+      prompt: { terms: [37, 6, 47, 4, 57, 6, 67, 12], missing: 2 },
+      right: [77, 22]
+    },
+    {
+      type: 'number-grid',
+      prompt: { cells: [12, 9, 4, 5, 11, 12, 14, 17] },
+      right: 13
+    },
+    {
+      type: 'odd-one-out',
+      prompt: [[4, 1, 3, 5, 63], [1, 2, 3, 2, 3], [4, 1, 3, 6, 3], [1, 2, 3, 4, 63], [4, 2, 3, 1, 3]],
+      right: [4, 2, 3, 1, 3]
+    },
+    {
+      type: 'figure-sequence',
+      prompt: [[3, 1, 0, 5, 0], [3, 1, 1, 2, 0], [3, 1, 3, 5, 0], [3, 1, 0, 6, 0], [3, 1, 1, 5, 0], [3, 1, 3, 2, 0]],
+      right: [3, 1, 0, 5, 0]
+    },
+    {
+      type: 'balance-puzzle',
+      prompt: { scales: [{ left: [1, 2, 2], right: [0] }, { left: [3, 3, 3, 3], right: [4, 4] }, { left: [4, 2, 4, 2], right: [1] }, { left: [3, 3, 3, 4], right: [2] }], weigh: [0, 0], unit: 3 },
+      right: 48
+    },
+    {
+      type: 'missing-operator',
+      prompt: { numbers: [42, 8, 3, 11, 8], result: 358 },
+      right: ['×', '+', '+', '+']
+    }
+  ])('still gives the same $type question', ({ type, prompt, right }) => {
+    const question = kinds.find(kind => kind.type === type)!.ask(type, 5, 7);
+    expect('figures' in question.prompt ? question.prompt.figures.map(short) : question.prompt).toEqual(prompt);
+    expect(short(question.options[question.answer])).toEqual(right);
+  });
+});
+
 describe('practice and check types', () => {
   it.each(['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator'])('keeps %s out of practice', type => {
     expect(() => practiceQuestion(type, 1, 1)).toThrow(`"${type}" is not a practice question type`);
@@ -74,5 +127,31 @@ describe('practice and check types', () => {
   it.each(['', 'toString', '__proto__', 'cube-net'])('refuses the unknown type "%s" everywhere', type => {
     expect(() => practiceQuestion(type, 1, 1)).toThrow(/not a practice question type/);
     expect(() => checkQuestion(type, 1, 1)).toThrow(/not a check question type/);
+  });
+});
+
+describe('question logs', () => {
+  it('say which question was drawn, but not its answer', () => {
+    const { logger, lines } = captureLogs();
+    questions.practiceQuestion(logger, 'number-grid', 4, 17);
+    expect(lines()).toEqual([expect.objectContaining({ level: 20, msg: 'Question drawn', type: 'number-grid', questionLevel: 4, seed: 17 })]);
+    expect(Object.keys(lines()[0]!).sort()).toEqual(['level', 'msg', 'questionLevel', 'seed', 'service', 'time', 'type']);
+  });
+
+  it.each([
+    ['cube-net', 4, 17],
+    ['number-grid', 11, 17],
+    ['number-grid', 4, -1]
+  ])('warn about a refused request for %s at level %s with seed %s', (type, level, seed) => {
+    const { logger, lines } = captureLogs();
+    expect(() => questions.practiceQuestion(logger, type, level, seed)).toThrow(RangeError);
+    expect(lines()).toEqual([expect.objectContaining({ level: 40, type, questionLevel: level, seed, err: expect.objectContaining({ message: expect.stringMatching(/not a/) }) })]);
+  });
+
+  it('record a generator that fails, and pass the error on', () => {
+    const { logger, lines } = captureLogs();
+    const failing = () => makeQuestion(logger, 'number-grid', 4, 17, random => redrawUntil<never>(random, 'a grid', () => null));
+    expect(failing).toThrow(/a grid for number-grid:4:17/);
+    expect(lines()).toEqual([expect.objectContaining({ level: 50, type: 'number-grid', questionLevel: 4, seed: 17, err: expect.objectContaining({ message: expect.stringContaining('a grid') }) })]);
   });
 });

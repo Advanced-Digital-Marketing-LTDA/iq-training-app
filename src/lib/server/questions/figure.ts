@@ -29,6 +29,9 @@ export function wrap(value: number, attribute: Attribute): number {
   return attribute === 'angle' ? ((value % TURNS) + TURNS) % TURNS : value;
 }
 
+/** A step of one to three, forwards or back. */
+export const drawStep = (random: Random): number => random.pick([-1, 1]) * random.int(1, 3);
+
 export const allEqual = (values: readonly unknown[]): boolean => new Set(values).size === 1;
 
 /** How one attribute changes over a picture. */

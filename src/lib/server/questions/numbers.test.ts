@@ -24,6 +24,10 @@ describe('numbersNear', () => {
 });
 
 describe('placeAnswer', () => {
+  it('refuses a right answer that is not a number', () => {
+    expect(() => placeAnswer(createRandom('grid:2:9'), Number.NaN, [1, 2])).toThrow(/grid:2:9/);
+  });
+
   it('refuses options that repeat, and names the question', () => {
     expect(() => placeAnswer(createRandom('grid:2:9'), [1, 2], [[3, 4], [1, 2]])).toThrow(/grid:2:9/);
     expect(() => placeAnswer(createRandom('grid:2:9'), 1, [2, 2])).toThrow(/grid:2:9/);

@@ -3,16 +3,21 @@ import { numbersNear, WRONG_NUMBERS } from './numbers.js';
 import { type Draft, placeAnswer } from './question.js';
 import { type Random, redrawUntil } from './random.js';
 
+const ADDED = 'then-add';
 const MAX_ADDED = 9;
 const MAX_FACTOR = 4;
 
-/** A rule along each row, or down each column, that gives the third number from the first two. */
-interface LineRule {
-  rules: readonly string[];
+/** A way to read the rows, or the columns, of a grid. */
+interface Reading {
   cost: number;
-  drawRows(random: Random): number[][];
   /** Every third number for the last line that the two finished lines support. */
   next(finished: readonly number[][], a: number, b: number): number[];
+}
+
+/** A reading that grids are drawn from. */
+interface LineRule extends Reading {
+  rules: readonly string[];
+  drawRows(random: Random): number[][];
 }
 
 interface Operation {
@@ -55,7 +60,7 @@ function operationRules({ rule, cost, of }: Operation): LineRule[] {
   const factors = Array.from({ length: MAX_FACTOR - 1 }, (_, i) => i + 2);
   return [
     variant([], 0, [0], value => value),
-    variant(['then-add'], 3, added, (value, constant) => value + constant),
+    variant([ADDED], 3, added, (value, constant) => value + constant),
     variant(['then-multiply'], 6, factors, (value, constant) => value * constant)
   ];
 }
@@ -71,7 +76,8 @@ const RULES: readonly LineRule[] = [
         return [start, start + step, start + 2 * step];
       });
     },
-    next: (finished, a, b) => (b !== a && fits(finished, (x, y) => (y - x === b - a ? y + b - a : Number.NaN)) ? [2 * b - a] : [])
+    // Lines with even steps of their own read the same way as lines that share one step.
+    next: (finished, a, b) => (fits(finished, (x, y) => 2 * y - x) ? [2 * b - a] : [])
   },
   ...OPERATIONS.flatMap(operationRules),
   {
@@ -86,7 +92,43 @@ const RULES: readonly LineRule[] = [
   }
 ];
 
-const READINGS = [...RULES, ...ORDERED_DIFFERENCES.flatMap(operationRules)];
+/** The third number depends on only one of the others: that number plus or times the same amount in every line, or two or three times it plus a small amount. */
+const ONE_NUMBER: readonly Reading[] = [0, 1].flatMap((place): Reading[] => [
+  {
+    cost: 1,
+    next: ([first, second], ...last) => {
+      const added = first![2]! - first![place]!;
+      return second![2]! - second![place]! === added ? [last[place]! + added] : [];
+    }
+  },
+  {
+    cost: 2,
+    next: ([first, second], ...last) => {
+      // Compared without dividing, which could round. A line that starts from 0 has no factor.
+      const holds = first![place]! !== 0 && first![2]! * second![place]! === second![2]! * first![place]!;
+      return holds ? [(last[place]! * first![2]!) / first![place]!] : [];
+    }
+  },
+  ...[2, 3].map(factor => ({
+    cost: 5,
+    next: ([first, second]: readonly number[][], ...last: number[]) => {
+      const [added, other] = [first!, second!].map(line => line[2]! - factor * line[place]!);
+      return added === other && Math.abs(added!) <= MAX_ADDED ? [factor * last[place]! + added!] : [];
+    }
+  }))
+]);
+
+/** Every line adds up to the same total. */
+const SAME_TOTAL: Reading = {
+  cost: 3,
+  next: ([first, second], a, b) => {
+    const [total, other] = [first!, second!].map(line => line.reduce((sum, value) => sum + value, 0));
+    return total === other ? [total! - a - b] : [];
+  }
+};
+
+/** All the ways a person might read a grid, drawn from or not. */
+const READINGS: readonly Reading[] = [...RULES, ...ORDERED_DIFFERENCES.flatMap(operationRules), ...ONE_NUMBER, SAME_TOTAL];
 
 /** Every answer some rule supports, read across or down, with the rule's cost. */
 function readings(cells: readonly number[]) {
@@ -105,7 +147,8 @@ export function drawNumberGrid(random: Random, level: number): Draft<'number-gri
     const sound = answer >= WRONG_NUMBERS && all.every(value => value >= 0) && readings(all).every(({ cost, value }) => cost >= level && value === answer);
     return sound ? { cells: all.slice(0, -1), right: answer, lastPair: rows[2]! } : null;
   });
-  // What the last line gives when the final operation is forgotten. With one operation that is the answer, which numbersNear leaves out.
-  const mistakes = OPERATIONS.filter(({ rule }) => rule === used.rules[0]).map(({ of }) => of(lastPair[0]!, lastPair[1]!));
+  // What the last line gives when the constant is forgotten. A forgotten factor is not offered, because the answer would stand
+  // out as a multiple of it.
+  const mistakes = used.rules[1] === ADDED ? OPERATIONS.filter(({ rule }) => rule === used.rules[0]).map(({ of }) => of(lastPair[0]!, lastPair[1]!)) : [];
   return { prompt: { cells }, ...placeAnswer(random, right, numbersNear(random, right, mistakes, WRONG_NUMBERS)), rules: used.rules.map(rule => ({ rule })) };
 }

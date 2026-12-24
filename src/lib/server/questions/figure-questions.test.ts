@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Attribute, Figure } from './figure.js';
-import { checkQuestion, MAX_LEVEL, MIN_LEVEL, practiceQuestion } from './index.js';
+import { checkQuestion, practiceQuestion } from '../testing/questions.js';
+import { MAX_LEVEL, MIN_LEVEL } from './index.js';
 
 // These tests solve each question their own way, from completed grids and lines, and share no rule code with the app.
 const attributes: Attribute[] = ['shape', 'count', 'shade', 'angle', 'marks'];
@@ -32,7 +33,9 @@ const gridRules: Record<string, Spec> = {
   add: { cost: 3, holds: combines((a, b) => a | b) },
   overlap: { cost: 4, holds: combines((a, b) => a & b) },
   cancel: { cost: 5, holds: combines((a, b) => a ^ b) },
-  // Never drawn on purpose, but a person could read counts that add up or subtract this way.
+  // Never drawn on purpose, but a person could read a grid in these ways.
+  repeat: { cost: 1, holds: eitherWay(lines => [0, 1].some(place => lines.every(line => line[2] === line[place]))) },
+  subtract: { cost: 3, holds: (v, attribute) => combines((a, b) => a & ~b)(v, attribute) || combines((a, b) => b & ~a)(v, attribute) },
   arithmetic: { cost: 3, holds: eitherWay((lines, attribute) => attribute === 'count' && [0, 1, 2].some(whole => lines.every(line => 2 * line[whole]! === line[0]! + line[1]! + line[2]!))) }
 };
 
@@ -69,8 +72,9 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
   }
 
   it.each(levels)('has exactly one option that completes every rule at level %i', level => {
-    // Seed 249 once drew counts where both a steady step and adding up fitted.
-    for (const seed of [...Array(SEEDS).keys(), 249]) {
+    // Seed 249 once drew counts where both a steady step and adding up fitted, 281 marks where the third picture was also
+    // the second one, and 337 marks that could also be taken away from each other.
+    for (const seed of [...Array(SEEDS).keys(), 249, 281, 337]) {
       const { prompt, options, answer } = draw(level, seed);
       expect(prompt.figures).toHaveLength(shown);
       const right = options.flatMap((option, i) =>
@@ -98,7 +102,7 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
 
   it('uses every rule', () => {
     const used = new Set(levels.flatMap(level => Array.from({ length: SEEDS }, (_, seed) => draw(level, seed).rules.map(({ rule }) => rule)).flat()));
-    expect([...used].sort()).toEqual(Object.keys(specs).filter(rule => rule !== 'same' && rule !== 'arithmetic').sort());
+    expect([...used].sort()).toEqual(Object.keys(specs).filter(rule => !['same', 'repeat', 'subtract', 'arithmetic'].includes(rule)).sort());
   });
 
   it('offers eight options that give nothing away: each value of a feature appears equally often', () => {
@@ -134,6 +138,36 @@ function expectDrawable({ shape, count, shade, angle, marks }: Figure, marked: b
     expect(value).toBeLessThanOrEqual(max);
   }
 }
+
+describe('figure steps', () => {
+  const sizes = [-3, -2, -1, 1, 2, 3];
+  const signed = (value: number) => (value > 3 ? value - 8 : value);
+  const collect = (type: 'grid-puzzle' | 'figure-sequence', rule: string, level: number, read: (values: number[]) => number[]) => {
+    const seen = new Set<number>();
+    for (let seed = 0; seed < 1500; seed++) {
+      const question = type === 'grid-puzzle' ? practiceQuestion(type, level, seed) : checkQuestion(type, level, seed);
+      if (question.type !== type) throw new Error(`Got a ${question.type} question`);
+      if (!question.rules.some(use => use.rule === rule && use.attribute === 'angle')) continue;
+      for (const value of read(steps(question.prompt.figures.map(({ angle }) => angle), 'angle'))) seen.add(signed(value));
+    }
+    return [...seen].sort((a, b) => a - b);
+  };
+
+  it('turn by every size, both ways', () => {
+    expect(collect('figure-sequence', 'step', 2, turns => turns)).toEqual(sizes);
+    // Along the rows, or down the columns when the first two neighbours in a row differ from the next two.
+    expect(collect('grid-puzzle', 'step', 2, turns => (turns[0] === turns[1] && turns[3] === turns[4] ? [turns[0]!] : []))).toEqual(sizes);
+  });
+
+  it('speed up and slow down by every size', () => {
+    expect(collect('figure-sequence', 'accelerate', 3, turns => [turn(turns[1]! - turns[0]!)])).toEqual(sizes);
+    expect(collect('figure-sequence', 'accelerate', 3, turns => [turns[0]!])).toEqual(expect.arrayContaining(sizes));
+  });
+
+  it('take turns between lines that move by every size', () => {
+    expect(collect('figure-sequence', 'interleave', 4, turns => [turn(turns[0]! + turns[1]!), turn(turns[1]! + turns[2]!)])).toEqual(sizes);
+  });
+});
 
 describe('grid-puzzle combining rules', () => {
   it('offer the picture another way of combining would give, when it differs from the answer', () => {

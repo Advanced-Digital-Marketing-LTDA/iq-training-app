@@ -1,10 +1,11 @@
 import { numbersNear, WRONG_NUMBERS } from './numbers.js';
-import { type Draft, placeAnswer } from './question.js';
+import { type Draft, everyOther, placeAnswer } from './question.js';
 import { type Random, redrawUntil } from './random.js';
 
 /** Two wrong numbers can go below it when two series take turns. */
 const MIN_TERM = 2;
 const MAX_TERM = 999;
+const SMALL_NUMBERS = Array.from({ length: 12 }, (_, i) => i + 1);
 const INTERLEAVE = { rule: 'interleave', cost: 1 };
 
 interface SeriesRule {
@@ -47,7 +48,7 @@ const RULES: readonly SeriesRule[] = [
     least: 3,
     draw: (random, length) => {
       const factor = random.int(2, 3);
-      const rising = extend([random.int(1, 9)], length, terms => terms.at(-1)! * factor);
+      const rising = extend([random.int(1, 40)], length, terms => terms.at(-1)! * factor);
       return random.pick([rising, rising.toReversed()]);
     },
     next: terms => {
@@ -75,7 +76,8 @@ const RULES: readonly SeriesRule[] = [
     rule: 'sum-of-two',
     cost: 4,
     least: 4,
-    draw: (random, length) => extend([random.int(1, 12), random.int(1, 12)], length, terms => terms.at(-1)! + terms.at(-2)!),
+    // Two equal numbers at the start would look like adding the same number each time.
+    draw: (random, length) => extend(random.shuffle(SMALL_NUMBERS).slice(0, 2), length, terms => terms.at(-1)! + terms.at(-2)!),
     next: terms => (terms.slice(2).every((term, i) => term === terms[i]! + terms[i + 1]!) ? terms.at(-1)! + terms.at(-2)! : null)
   },
   {
@@ -109,8 +111,6 @@ function readSingle(terms: readonly number[], count: number): Reading[] {
   }));
 }
 
-const everyOther = (terms: readonly number[], start: number) => terms.filter((_, i) => i % 2 === start);
-
 /** Every way to explain the list: as one series, or as two that take turns. */
 function readings(terms: readonly number[], missing: number): Reading[] {
   const [firsts, seconds] = [0, 1].map(start => readSingle(everyOther(terms, start), 1));
@@ -125,13 +125,15 @@ export function drawNumberSeries(random: Random, level: number): Draft<'number-s
   const missing = used.length;
   const rules = [...(missing === 2 ? [INTERLEAVE] : []), ...used].map(({ rule }) => ({ rule }));
   const { terms, right } = redrawUntil(random, 'terms with one reading', () => {
-    const lists = used.map(rule => rule.draw(random, missing === 2 ? 5 : 7));
+    const lists = used.map(rule => rule.draw(random, missing === 2 ? 5 : 6));
     const all = lists[0]!.flatMap((_, i) => lists.map(list => list[i]!));
     if (all.some(term => term < MIN_TERM || term > MAX_TERM)) return null;
     const shown = all.slice(0, -missing);
     const answer = all.slice(-missing);
     if (missing === 1 && answer[0]! < WRONG_NUMBERS) return null;
-    const sound = readings(shown, missing).every(({ cost, next }) => cost >= level && next.every((number, i) => number === answer[i]));
+    const found = readings(shown, missing);
+    // A series that never changes has no reading at all.
+    const sound = found.some(({ cost }) => cost === level) && found.every(({ cost, next }) => cost >= level && next.every((number, i) => number === answer[i]));
     return sound ? { terms: shown, right: answer } : null;
   });
   // Six options: five wrong numbers, or two values for one series with three for the other.

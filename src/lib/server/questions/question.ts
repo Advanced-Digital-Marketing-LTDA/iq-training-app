@@ -55,7 +55,14 @@ export type Question = { [T in QuestionType]: { type: T; level: number; seed: nu
 export function placeAnswer<T>(random: Random, right: T, wrong: readonly T[]): { options: T[]; answer: number } {
   const options = random.shuffle([right, ...wrong]);
   if (new Set(options.map(option => JSON.stringify(option))).size < options.length) throw new Error(`Repeated options for ${random.key}: ${JSON.stringify(options)}`);
-  return { options, answer: options.indexOf(right) };
+  const answer = options.indexOf(right);
+  if (answer < 0) throw new Error(`No right answer for ${random.key}: ${String(right)}`);
+  return { options, answer };
+}
+
+/** The items at even places, or at odd places when `start` is 1. */
+export function everyOther<T>(items: readonly T[], start: number): T[] {
+  return items.filter((_, i) => i % 2 === start);
 }
 
 /** Every ordered way to use one to `most` of the rules so that their costs add up to the level. */
