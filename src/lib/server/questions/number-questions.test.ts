@@ -338,7 +338,7 @@ describe('balance-puzzle', () => {
         prompt.scales.forEach((_, dropped) => expect(totals(prompt.scales.filter((_, i) => i !== dropped), prompt.weigh, prompt.unit, 100, 2).size, `level ${level} seed ${seed}`).toBeGreaterThan(1));
       }
     }
-  }}, 60_000);
+  }, 60_000);
 
   it('shows each named kind of scale, and the kinds add up to the level', () => {
     const used = new Set<string>();
