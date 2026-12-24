@@ -106,6 +106,7 @@ jobs:
         with:
           base: origin/${{ github.base_ref }}
           tests: src/**/*.test.ts
+          config: stryker.config.js
 
   container:
     runs-on: ubuntu-24.04
