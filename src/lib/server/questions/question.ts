@@ -49,7 +49,9 @@ export interface Draft<T extends QuestionType> {
 
 export type Generator<T extends QuestionType> = (random: Random, level: number) => Draft<T>;
 
-export type Question = { [T in QuestionType]: { type: T; level: number; seed: number } & Draft<T> }[QuestionType];
+export type QuestionOf<T extends QuestionType> = { type: T; level: number; seed: number } & Draft<T>;
+
+export type Question = { [T in QuestionType]: QuestionOf<T> }[QuestionType];
 
 /** Shuffles the right answer in among the wrong ones, and refuses options that repeat. */
 export function placeAnswer<T>(random: Random, right: T, wrong: readonly T[]): { options: T[]; answer: number } {

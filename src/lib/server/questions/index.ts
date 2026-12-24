@@ -7,18 +7,18 @@ import { drawMissingOperator } from './missing-operator.js';
 import { drawNumberGrid } from './number-grid.js';
 import { drawNumberSeries } from './number-series.js';
 import { drawOddOneOut } from './odd-one-out.js';
-import { type Generator, MAX_LEVEL, MIN_LEVEL, type Question, type QuestionType } from './question.js';
+import { type Generator, MAX_LEVEL, MIN_LEVEL, type Question, type QuestionOf, type QuestionType } from './question.js';
 
 export { MAX_LEVEL, MIN_LEVEL, type Question, type QuestionType };
 
 const MAX_SEED = 2 ** 32 - 1;
 
-type Ask = (logger: Logger, level: number, seed: number) => Question;
+type Ask<T extends QuestionType> = (logger: Logger, level: number, seed: number) => QuestionOf<T>;
 
 /** Ties a type to its generator, so that a generator for another type does not compile. */
-const asks = <T extends QuestionType>(type: T, generate: Generator<T>): Ask => (logger, level, seed) => makeQuestion(logger, type, level, seed, generate);
+const asks = <T extends QuestionType>(type: T, generate: Generator<T>): Ask<T> => (logger, level, seed) => makeQuestion(logger, type, level, seed, generate);
 
-const QUESTIONS: Record<QuestionType, Ask> = {
+const QUESTIONS: { [T in QuestionType]: Ask<T> } = {
   'grid-puzzle': asks('grid-puzzle', drawGridPuzzle),
   'number-series': asks('number-series', drawNumberSeries),
   'number-grid': asks('number-grid', drawNumberGrid),
