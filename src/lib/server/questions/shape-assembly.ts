@@ -4,6 +4,8 @@ import { allTurns, cellKey, edgeOf, growShape, mirrorShape, settle, turnKey, tur
 
 const WRONG_OPTIONS = 5;
 const MOST_EXTRA_SQUARES = 3;
+/** Other shapes tried for the wrong options before the pieces are drawn again. */
+const SHAPE_TRIES = 150;
 
 interface PiecesChoice extends Choice {
   /** How many squares each piece has before any are added. */
@@ -64,7 +66,7 @@ export function drawShapeAssembly(random: Random, level: number): Draft<'shape-a
     if (turning === TURNED && fills(made, shown.map(piece => [piece]))) return null;
     const turns = drawn.map(allTurns);
     const others = new Map<string, Cell[]>();
-    for (let tries = 0; tries < 60 && others.size < WRONG_OPTIONS; tries++) {
+    for (let tries = 0; tries < SHAPE_TRIES && others.size < WRONG_OPTIONS; tries++) {
       // Another shape joined the same way, from the same pieces with one flipped or replaced.
       const changed = random.int(0, drawn.length - 1);
       const swap = random.pick([mirrorShape(drawn[changed]!), growShape(random, grown[changed]!)]);

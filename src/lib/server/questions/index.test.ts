@@ -109,18 +109,18 @@ describe('a stored type, level and seed', () => {
     },
     {
       type: 'mental-rotation',
-      prompt: { cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 0, y: 3 }] },
-      right: { cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 0, y: 3 }], turn: 4 }
+      prompt: { cells: [{ x: 2, y: 0 }, { x: 0, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 1, y: 3 }, { x: 2, y: 3 }] },
+      right: { cells: [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 3, y: 2 }, { x: 1, y: 3 }], turn: 2 }
     },
     {
       type: 'paper-folding',
-      prompt: { size: 6, folds: [{ line: 'x+y', at: 3, over: 'less' }], punches: [{ x: 5, y: 5 }, { x: 3, y: 2 }, { x: 3, y: 1 }] },
-      right: [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 5, y: 5 }]
+      prompt: { size: 6, folds: [{ line: 'x', at: 4.5, over: 'more' }, { line: 'y', at: 2.5, over: 'more' }, { line: 'x', at: 3.5, over: 'more' }], punches: [{ x: 3, y: 2 }] },
+      right: [{ x: 3, y: 2 }, { x: 4, y: 2 }, { x: 5, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }]
     },
     {
       type: 'cube-net',
-      prompt: { faces: [{ cell: { x: 0, y: 0 }, symbol: 3, turn: 0 }, { cell: { x: 1, y: 0 }, symbol: 0, turn: 0 }, { cell: { x: 2, y: 0 }, symbol: 4, turn: 0 }, { cell: { x: 2, y: 1 }, symbol: 1, turn: 0 }, { cell: { x: 3, y: 1 }, symbol: 2, turn: 0 }, { cell: { x: 4, y: 1 }, symbol: 5, turn: 0 }], directed: false },
-      right: { top: { symbol: 4, turn: 0 }, front: { symbol: 0, turn: 0 }, right: { symbol: 1, turn: 0 } }
+      prompt: { faces: [{ cell: { x: 1, y: 0 }, symbol: 3, turn: 0 }, { cell: { x: 0, y: 1 }, symbol: 0, turn: 0 }, { cell: { x: 1, y: 1 }, symbol: 4, turn: 0 }, { cell: { x: 2, y: 1 }, symbol: 1, turn: 0 }, { cell: { x: 2, y: 2 }, symbol: 2, turn: 0 }, { cell: { x: 3, y: 2 }, symbol: 5, turn: 0 }], directed: false },
+      right: { top: { symbol: 4, turn: 0 }, front: { symbol: 3, turn: 0 }, right: { symbol: 0, turn: 0 } }
     },
     {
       type: 'shape-assembly',
@@ -139,13 +139,13 @@ describe('a stored type, level and seed', () => {
     },
     {
       type: 'analogy',
-      prompt: { pair: ['toe', 'foot'], word: 'page' },
-      right: 'book'
+      prompt: { pair: ['cow', 'calf'], word: 'cat' },
+      right: 'kitten'
     },
     {
       type: 'rule-testing',
-      prompt: { rule: { form: 'only-if', first: { side: 'letter', traits: [{ trait: 'early', not: false }], join: 'and' }, second: { side: 'number', traits: [{ trait: 'high', not: false }], join: 'and' } }, cards: ['U', 'G', 'E', 22, 30, 94, 40] },
-      right: [1, 2, 3, 4, 6]
+      prompt: { rule: { form: 'only-if', first: { side: 'letter', traits: [{ trait: 'early', not: false }], join: 'and' }, second: { side: 'number', traits: [{ trait: 'high', not: false }], join: 'and' } }, cards: [22, 'E', 'G', 'U', 'J', 40, 98] },
+      right: [0, 1, 2, 4, 5]
     }
   ])('still gives the same $type question', ({ type, prompt, right }) => {
     const question = kinds.find(kind => kind.type === type)!.ask(type, 5, 7);
@@ -162,14 +162,14 @@ describe('a stored type, level and seed', () => {
     ['figure-sequence', '949f7e8ca76571fa'],
     ['balance-puzzle', '3166d18659ffce53'],
     ['missing-operator', '2457296ecffe1033'],
-    ['mental-rotation', '0969d4e76a5a9ba0'],
-    ['paper-folding', 'e015f9b8fb378c50'],
-    ['cube-net', 'ca8ca916eb5e73bb'],
-    ['shape-assembly', '39d2970cc9be10ae'],
-    ['syllogism', '35964c8c561aab02'],
+    ['mental-rotation', 'af2a8df3122ded9a'],
+    ['paper-folding', 'fce4d93015becbee'],
+    ['cube-net', '0a82e818a0397cd7'],
+    ['shape-assembly', '9a35ce7d68eeb067'],
+    ['syllogism', 'cafb424271333f0e'],
     ['ordering', '19434701961c6358'],
-    ['analogy', '9eb365d0d4760e70'],
-    ['rule-testing', '302a94a808edcfc4']
+    ['analogy', '7395171caa9c821e'],
+    ['rule-testing', '0da6ef13417eee8d']
   ])('still gives the same %s questions at every level', (type, digest) => {
     const { ask } = kinds.find(kind => kind.type === type)!;
     const hash = createHash('sha256');

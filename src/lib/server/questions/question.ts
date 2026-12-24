@@ -71,7 +71,7 @@ export interface Trait {
   not: boolean;
 }
 
-/** One trait, or two joined by "and" or "or" (one of them or both). */
+/** One trait, or two joined by "and" or "or" (one of them or both). One trait always has "and". */
 export interface Condition {
   side: 'letter' | 'number';
   traits: Trait[];

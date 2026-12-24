@@ -7,7 +7,7 @@ const MOST_FOLDS = 3;
 const MOST_EXTRA_HOLES = 2;
 const WRONG_OPTIONS = 5;
 /** How many folded sheets to try for the wrong options of one question. */
-const SHEET_TRIES = 40;
+const SHEET_TRIES = 160;
 
 const CELLS: readonly Cell[] = Array.from({ length: SIZE * SIZE }, (_, i) => ({ x: i % SIZE, y: Math.floor(i / SIZE) }));
 
@@ -48,16 +48,23 @@ const POSITIONS: Record<Fold['line'], readonly number[]> = {
 /** What is left lying flat after some folds, with the ways to fold it further that have been worked out so far. */
 interface Paper {
   cells: readonly Cell[];
+  /** The squares that a diagonal fold has left only half of. */
+  halves: ReadonlySet<number>;
   ways: Map<FoldRule, { fold: Fold; folded: Paper }[]>;
 }
 
-const paperOf = (cells: readonly Cell[]): Paper => ({ cells, ways: new Map() });
+const paperOf = (cells: readonly Cell[], halves: ReadonlySet<number>): Paper => ({ cells, halves, ways: new Map() });
 
-/** Every way to make this kind of fold in the paper. Folded paper has to land on paper. */
-function waysToFold({ cells, ways }: Paper, rule: FoldRule) {
+function leftBy(fold: Fold, cells: readonly Cell[], halves: ReadonlySet<number>): Paper {
+  const creased = cells.filter(cell => VALUES[fold.line](cell) === fold.at).map(cellKey);
+  return paperOf(cells.filter(cell => !isMoving(fold, cell)), halves.union(new Set(creased)));
+}
+
+/** Every way to make this kind of fold in the paper. Folded paper has to land on whole squares of paper. */
+function waysToFold({ cells, halves, ways }: Paper, rule: FoldRule) {
   const known = ways.get(rule);
   if (known) return known;
-  const under = new Set(cells.map(cellKey));
+  const under = new Set(cells.map(cellKey).filter(key => !halves.has(key)));
   const found = rule.lines
     .flatMap(line => POSITIONS[line].flatMap(at => [{ line, at, over: 'more' as const }, { line, at, over: 'less' as const }]))
     .filter(fold => {
@@ -69,7 +76,7 @@ function waysToFold({ cells, ways }: Paper, rule: FoldRule) {
       }
       return moving > 0 && rule.suits(moving / cells.length);
     })
-    .map(fold => ({ fold, folded: paperOf(cells.filter(cell => !isMoving(fold, cell))) }));
+    .map(fold => ({ fold, folded: leftBy(fold, cells, halves) }));
   ways.set(rule, found);
   return found;
 }
@@ -127,12 +134,15 @@ const holesKey = (holes: readonly Cell[]) => holes.map(cellKey).join(' ');
 
 /** The level is the cost of the folds plus one for every hole after the first. */
 export function drawPaperFolding(random: Random, level: number): Draft<'paper-folding'> {
+  // Paper folded in half again and again opens to a pattern more regular than any wrong option, so another kind of fold joins in.
   const plans = Array.from({ length: MOST_EXTRA_HOLES + 1 }, (_, extraHoles) =>
     plansCosting(level - extraHoles, FOLDS, MOST_FOLDS)
-      .filter(plan => plan.length > 0)
+      .filter(plan => plan.length === 1 || plan.some(({ rule }) => rule !== 'half'))
       .map(plan => ({ plan, extraHoles }))
   ).flat();
-  const sheet = paperOf(CELLS);
+  /** How many wrong options have no more holes than the right one. The others have no fewer. */
+  const fewer = random.int(0, WRONG_OPTIONS);
+  const sheet = paperOf(CELLS, new Set());
   // The plan is drawn again too, because some can't be folded: a triangle has no half fold between two columns.
   const { plan, extraHoles, folds, punches, right, wrong } = redrawUntil(random, 'a folded sheet', () => {
     const { plan, extraHoles } = random.pick(plans);
@@ -145,8 +155,8 @@ export function drawPaperFolding(random: Random, level: number): Draft<'paper-fo
     // Wrong options are what other sheets, folded as often and punched in the same places, open to. The right one can come anywhere
     // when they are put in order of their holes, so counting them gives nothing away.
     const others = new Map<string, Cell[]>();
-    let withFewer = random.int(0, WRONG_OPTIONS);
-    let withMore = WRONG_OPTIONS - withFewer;
+    let withFewer = fewer;
+    let withMore = WRONG_OPTIONS - fewer;
     for (let tries = 0; tries < SHEET_TRIES && others.size < WRONG_OPTIONS; tries++) {
       const refolded = foldSheet(random, sheet, plan.map(() => random.pick(FOLDS)), punches);
       const opened = refolded && openSheet(refolded, punches);

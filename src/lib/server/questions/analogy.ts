@@ -1,10 +1,17 @@
 import { type Choice, choicesCosting, type Draft, NOTHING, placeAnswer, rulesOf, upTo } from './question.js';
-import { type Random, redrawUntil } from './random.js';
+import type { Random } from './random.js';
 
 const WRONG_OPTIONS = 4;
+/** Fewer than the wrong options of the same sort as the right one, so the right one never stands out. */
+const MOST_NEAR_WORDS = 2;
 
-/** Two words that go together, then four that have to do with both but don't go with either in the same way. */
-type WordPair = readonly [from: string, to: string, ...near: [string, string, string, string]];
+type NearWords = readonly [string, string];
+/**
+ * Two words that go together, then two that have to do with the first and are offered in place of the second.
+ * They go together in another way, and are nouns, verbs or adjectives like the word they stand in for.
+ * The last two stand in for the first word when the relation is turned round. Without them, the others do.
+ */
+type WordPair = readonly [from: string, to: string, near: NearWords, nearReversed?: NearWords];
 
 interface Relation {
   cost: number;
@@ -13,157 +20,162 @@ interface Relation {
   pairs: readonly WordPair[];
 }
 
-/** No second word may go with the first word of another pair in the same relation, since it could be offered as a wrong option there. */
+/** No word may go with a word of another pair in the same relation, since it could be offered as a wrong option there. */
 export const RELATIONS: Readonly<Record<string, Relation>> = {
   opposite: {
     cost: 1,
     twoWay: true,
     pairs: [
-      ['hot', 'cold', 'weather', 'oven', 'summer', 'temperature'],
-      ['early', 'late', 'morning', 'clock', 'train', 'hurry'],
-      ['full', 'empty', 'bottle', 'glass', 'stomach', 'pour'],
-      ['wide', 'narrow', 'road', 'river', 'gap', 'width'],
-      ['heavy', 'light', 'weight', 'lift', 'stone', 'feather'],
-      ['loud', 'quiet', 'music', 'noise', 'voice', 'shout'],
-      ['fast', 'slow', 'speed', 'race', 'car', 'runner'],
-      ['old', 'new', 'age', 'years', 'antique', 'history'],
-      ['wet', 'dry', 'rain', 'towel', 'water', 'umbrella'],
-      ['cheap', 'expensive', 'price', 'sale', 'money', 'shop'],
-      ['rough', 'smooth', 'surface', 'sandpaper', 'skin', 'touch'],
-      ['deep', 'shallow', 'sea', 'hole', 'dive', 'swim']
+      ['hot', 'cold', ['boiling', 'warm']],
+      ['early', 'late', ['prompt', 'ahead']],
+      ['full', 'empty', ['packed', 'whole']],
+      ['wide', 'narrow', ['broad', 'roomy']],
+      ['heavy', 'light', ['bulky', 'solid']],
+      ['loud', 'quiet', ['noisy', 'deafening']],
+      ['fast', 'slow', ['quick', 'rapid']],
+      ['old', 'new', ['ancient', 'aged']],
+      ['wet', 'dry', ['damp', 'soaked']],
+      ['cheap', 'expensive', ['affordable', 'reduced']],
+      ['rough', 'smooth', ['bumpy', 'coarse']],
+      ['deep', 'shallow', ['bottomless', 'sunken']]
     ]
   },
   young: {
     cost: 1,
     twoWay: false,
     pairs: [
-      ['dog', 'puppy', 'bark', 'bone', 'lead', 'tail'],
-      ['cat', 'kitten', 'whiskers', 'purr', 'mouse', 'fur'],
-      ['cow', 'calf', 'milk', 'barn', 'grass', 'horns'],
-      ['horse', 'foal', 'saddle', 'hoof', 'gallop', 'mane'],
-      ['sheep', 'lamb', 'wool', 'shepherd', 'farm', 'field'],
-      ['goose', 'gosling', 'feather', 'honk', 'pond', 'wing'],
-      ['kangaroo', 'joey', 'pouch', 'hop', 'outback', 'tail'],
-      ['swan', 'cygnet', 'lake', 'neck', 'white', 'feather'],
-      ['goat', 'kid', 'beard', 'horns', 'cheese', 'climb'],
-      ['frog', 'tadpole', 'pond', 'jump', 'croak', 'green'],
-      ['deer', 'fawn', 'antlers', 'forest', 'hunter', 'graze'],
-      ['butterfly', 'caterpillar', 'wing', 'leaf', 'garden', 'flutter']
+      ['dog', 'puppy', ['bone', 'lead']],
+      ['cat', 'kitten', ['whiskers', 'mouse']],
+      ['cow', 'calf', ['barn', 'milk']],
+      ['horse', 'foal', ['saddle', 'hoof']],
+      ['sheep', 'lamb', ['shepherd', 'wool']],
+      ['goose', 'gosling', ['feather', 'pond']],
+      ['kangaroo', 'joey', ['pouch', 'tail']],
+      ['swan', 'cygnet', ['lake', 'neck']],
+      ['goat', 'kid', ['beard', 'horn']],
+      ['frog', 'tadpole', ['pond', 'lily']],
+      ['bear', 'cub', ['honey', 'paw']],
+      ['butterfly', 'caterpillar', ['wing', 'net']]
     ]
   },
   home: {
     cost: 2,
     twoWay: false,
     pairs: [
-      ['bee', 'hive', 'honey', 'sting', 'pollen', 'buzz'],
-      ['spider', 'web', 'legs', 'fly', 'silk', 'bite'],
-      ['bird', 'nest', 'egg', 'sing', 'feather', 'worm'],
-      ['dog', 'kennel', 'bark', 'bone', 'lead', 'tail'],
-      ['horse', 'stable', 'saddle', 'hoof', 'gallop', 'mane'],
-      ['lion', 'den', 'roar', 'mane', 'prey', 'paw'],
-      ['rabbit', 'burrow', 'carrot', 'ears', 'hop', 'fur'],
-      ['prisoner', 'jail', 'crime', 'judge', 'escape', 'guard'],
-      ['king', 'palace', 'crown', 'throne', 'queen', 'rule'],
-      ['monk', 'monastery', 'prayer', 'robe', 'silence', 'bell'],
-      ['soldier', 'barracks', 'rifle', 'uniform', 'march', 'war'],
-      ['pig', 'sty', 'mud', 'farm', 'oink', 'bacon']
+      ['bee', 'hive', ['honey', 'sting']],
+      ['spider', 'web', ['fly', 'leg']],
+      ['dog', 'kennel', ['bone', 'lead']],
+      ['horse', 'stable', ['saddle', 'hoof']],
+      ['rabbit', 'warren', ['carrot', 'ear']],
+      ['prisoner', 'jail', ['crime', 'judge']],
+      ['king', 'palace', ['crown', 'sceptre']],
+      ['monk', 'monastery', ['prayer', 'robe']],
+      ['soldier', 'barracks', ['rifle', 'medal']],
+      ['pig', 'sty', ['mud', 'bacon']],
+      ['snail', 'shell', ['trail', 'slime']],
+      ['chicken', 'coop', ['egg', 'feather']],
+      ['patient', 'hospital', ['illness', 'bandage']]
     ]
   },
   tool: {
     cost: 2,
     twoWay: false,
     pairs: [
-      ['painter', 'easel', 'picture', 'colour', 'gallery', 'portrait'],
-      ['carpenter', 'saw', 'wood', 'table', 'workshop', 'plank'],
-      ['photographer', 'camera', 'picture', 'album', 'smile', 'portrait'],
-      ['doctor', 'stethoscope', 'patient', 'hospital', 'illness', 'heartbeat'],
-      ['hairdresser', 'scissors', 'hair', 'salon', 'style', 'fringe'],
-      ['gardener', 'rake', 'lawn', 'flower', 'leaves', 'hedge'],
-      ['fisherman', 'rod', 'boat', 'fish', 'lake', 'river'],
-      ['astronomer', 'telescope', 'star', 'planet', 'night', 'sky'],
-      ['violinist', 'bow', 'concert', 'music', 'orchestra', 'melody'],
-      ['miner', 'pickaxe', 'coal', 'tunnel', 'gold', 'cave'],
-      ['judge', 'gavel', 'court', 'crime', 'law', 'verdict'],
-      ['baker', 'oven', 'bread', 'flour', 'cake', 'dough']
+      ['painter', 'easel', ['gallery', 'portrait']],
+      ['carpenter', 'saw', ['table', 'plank']],
+      ['photographer', 'camera', ['album', 'portrait']],
+      ['doctor', 'stethoscope', ['illness', 'hospital']],
+      ['fisherman', 'rod', ['river', 'trout']],
+      ['astronomer', 'telescope', ['planet', 'star']],
+      ['violinist', 'bow', ['concert', 'melody']],
+      ['miner', 'pickaxe', ['coal', 'tunnel']],
+      ['judge', 'gavel', ['verdict', 'court']],
+      ['baker', 'oven', ['bread', 'cake']],
+      ['soldier', 'rifle', ['battle', 'medal']],
+      ['blacksmith', 'anvil', ['horseshoe', 'metal']],
+      ['referee', 'whistle', ['match', 'goal']]
     ]
   },
   purpose: {
-    cost: 2,
+    cost: 3,
     twoWay: false,
     pairs: [
-      ['knife', 'cut', 'fork', 'kitchen', 'sharp', 'bread'],
-      ['pen', 'write', 'ink', 'paper', 'letter', 'desk'],
-      ['shovel', 'dig', 'garden', 'earth', 'handle', 'sand'],
-      ['broom', 'sweep', 'floor', 'dust', 'handle', 'witch'],
-      ['kettle', 'boil', 'tea', 'steam', 'kitchen', 'water'],
-      ['needle', 'sew', 'thread', 'sharp', 'cloth', 'button'],
-      ['glue', 'stick', 'paper', 'tube', 'model', 'craft'],
-      ['telephone', 'call', 'number', 'voice', 'ring', 'friend'],
-      ['bed', 'sleep', 'pillow', 'blanket', 'night', 'dream'],
-      ['chair', 'sit', 'table', 'wood', 'cushion', 'legs'],
-      ['iron', 'press', 'shirt', 'steam', 'crease', 'laundry'],
-      ['scales', 'weigh', 'gram', 'kitchen', 'balance', 'fish'],
-      ['spoon', 'stir', 'soup', 'fork', 'bowl', 'sugar'],
-      ['soap', 'wash', 'bubble', 'towel', 'bath', 'bar']
+      ['knife', 'cut', ['sharpen', 'polish'], ['bandage', 'wound']],
+      ['pen', 'write', ['refill', 'leak'], ['letter', 'diary']],
+      ['shovel', 'dig', ['rust', 'lean'], ['hole', 'soil']],
+      ['broom', 'sweep', ['store', 'shake'], ['floor', 'dust']],
+      ['kettle', 'boil', ['fill', 'descale'], ['steam', 'water']],
+      ['needle', 'sew', ['lose', 'sharpen'], ['button', 'dress']],
+      ['glue', 'stick', ['squeeze', 'spill'], ['stamp', 'poster']],
+      ['telephone', 'call', ['charge', 'unplug'], ['voice', 'friend']],
+      ['bed', 'sleep', ['make', 'move'], ['dream', 'night']],
+      ['iron', 'press', ['unplug', 'cool'], ['crease', 'shirt']],
+      ['scales', 'weigh', ['adjust', 'calibrate'], ['gram', 'parcel']],
+      ['soap', 'wash', ['melt', 'unwrap'], ['stain', 'dish']],
+      ['ladder', 'climb', ['lean', 'fold'], ['summit', 'mountain']],
+      ['oar', 'row', ['lift', 'varnish'], ['river', 'lake']],
+      ['oven', 'bake', ['clean', 'preheat'], ['cake', 'loaf']],
+      ['cup', 'drink', ['rinse', 'chip'], ['thirst', 'juice']]
     ]
   },
   part: {
-    cost: 3,
+    cost: 4,
     twoWay: false,
     pairs: [
-      ['petal', 'flower', 'garden', 'bee', 'scent', 'vase'],
-      ['page', 'book', 'library', 'author', 'ink', 'story'],
-      ['toe', 'foot', 'shoe', 'sock', 'walk', 'step'],
-      ['finger', 'hand', 'glove', 'ring', 'wave', 'clap'],
-      ['branch', 'tree', 'wood', 'nest', 'shade', 'climb'],
-      ['sail', 'boat', 'wind', 'sea', 'captain', 'harbour'],
-      ['rung', 'ladder', 'climb', 'roof', 'painter', 'height'],
-      ['wing', 'aeroplane', 'pilot', 'sky', 'airport', 'flight'],
-      ['brick', 'wall', 'builder', 'fence', 'paint', 'garden'],
-      ['pupil', 'eye', 'sight', 'glasses', 'tear', 'blink'],
-      ['drawer', 'desk', 'office', 'pencil', 'lamp', 'chair'],
-      ['lace', 'shoe', 'polish', 'walk', 'sock', 'leather'],
-      ['pedal', 'bicycle', 'road', 'race', 'helmet', 'ride']
+      ['petal', 'flower', ['vase', 'gardener']],
+      ['page', 'book', ['library', 'author']],
+      ['toe', 'foot', ['step', 'kick']],
+      ['finger', 'hand', ['wave', 'thimble']],
+      ['branch', 'tree', ['squirrel', 'shade']],
+      ['sail', 'boat', ['wind', 'captain']],
+      ['rung', 'ladder', ['height', 'climber']],
+      ['wing', 'aeroplane', ['pilot', 'runway']],
+      ['brick', 'wall', ['builder', 'trowel']],
+      ['pupil', 'eye', ['tear', 'blink']],
+      ['drawer', 'desk', ['pencil', 'chair']],
+      ['pedal', 'bicycle', ['helmet', 'race']],
+      ['yolk', 'egg', ['chicken', 'nest']],
+      ['crust', 'pie', ['baker', 'fork']]
     ]
   },
   material: {
-    cost: 3,
+    cost: 4,
     twoWay: false,
     pairs: [
-      ['grape', 'wine', 'vineyard', 'bottle', 'red', 'cork'],
-      ['milk', 'cheese', 'cow', 'mouse', 'cracker', 'holes'],
-      ['flour', 'bread', 'baker', 'butter', 'toast', 'slice'],
-      ['wood', 'paper', 'forest', 'pencil', 'axe', 'fire'],
-      ['clay', 'pot', 'potter', 'kiln', 'shape', 'plant'],
-      ['sand', 'glass', 'beach', 'desert', 'drink', 'dune'],
-      ['wool', 'jumper', 'sheep', 'winter', 'knit', 'sleeve'],
-      ['leather', 'belt', 'cow', 'waist', 'buckle', 'trousers'],
-      ['rubber', 'tyre', 'car', 'road', 'puncture', 'air'],
-      ['olive', 'oil', 'salad', 'tree', 'fry', 'green'],
-      ['potato', 'crisp', 'salt', 'farmer', 'peel', 'packet'],
-      ['gold', 'ring', 'jewel', 'finger', 'mine', 'treasure'],
-      ['wax', 'candle', 'flame', 'birthday', 'light', 'holder']
+      ['grape', 'wine', ['vineyard', 'cork']],
+      ['milk', 'cheese', ['dairy', 'mouse']],
+      ['flour', 'bread', ['baker', 'mill']],
+      ['wood', 'paper', ['carpenter', 'woodpecker']],
+      ['clay', 'pot', ['potter', 'kiln']],
+      ['sand', 'glass', ['camel', 'bucket']],
+      ['wool', 'jumper', ['shepherd', 'knitting']],
+      ['leather', 'saddle', ['rider', 'jockey']],
+      ['rubber', 'tyre', ['puncture', 'driver']],
+      ['olive', 'oil', ['salad', 'grove']],
+      ['potato', 'crisp', ['farmer', 'packet']],
+      ['gold', 'coin', ['miner', 'purse']],
+      ['wax', 'candle', ['flame', 'birthday']]
     ]
   },
   stronger: {
     cost: 4,
     twoWay: false,
     pairs: [
-      ['warm', 'boiling', 'scarf', 'sun', 'blanket', 'bath'],
-      ['cool', 'freezing', 'breeze', 'shade', 'autumn', 'drink'],
-      ['tired', 'exhausted', 'sleep', 'bed', 'yawn', 'pillow'],
-      ['hungry', 'starving', 'food', 'lunch', 'stomach', 'plate'],
-      ['happy', 'ecstatic', 'smile', 'laugh', 'party', 'friend'],
-      ['scared', 'terrified', 'ghost', 'dark', 'scream', 'monster'],
-      ['angry', 'furious', 'shout', 'frown', 'argument', 'fist'],
-      ['big', 'enormous', 'size', 'elephant', 'mountain', 'shirt'],
-      ['small', 'tiny', 'size', 'ant', 'child', 'crumb'],
-      ['bad', 'awful', 'mistake', 'villain', 'luck', 'behaviour'],
-      ['good', 'excellent', 'behaviour', 'deed', 'hero', 'news'],
-      ['clever', 'ingenious', 'school', 'book', 'exam', 'fox'],
-      ['surprised', 'astonished', 'gift', 'party', 'gasp', 'secret'],
-      ['pretty', 'gorgeous', 'flower', 'dress', 'mirror', 'face'],
-      ['dirty', 'filthy', 'mud', 'soap', 'hands', 'laundry']
+      ['warm', 'boiling', ['cold', 'chilly']],
+      ['cool', 'freezing', ['hot', 'sunny']],
+      ['tired', 'exhausted', ['lively', 'rested']],
+      ['hungry', 'starving', ['full', 'thirsty']],
+      ['happy', 'ecstatic', ['sad', 'gloomy']],
+      ['scared', 'terrified', ['brave', 'calm']],
+      ['angry', 'furious', ['calm', 'patient']],
+      ['big', 'enormous', ['short', 'thin']],
+      ['small', 'tiny', ['tall', 'wide']],
+      ['bad', 'awful', ['good', 'perfect']],
+      ['loud', 'deafening', ['quiet', 'silent']],
+      ['clever', 'ingenious', ['foolish', 'dull']],
+      ['surprised', 'astonished', ['bored', 'unmoved']],
+      ['pretty', 'gorgeous', ['ugly', 'plain']],
+      ['dirty', 'filthy', ['clean', 'spotless']]
     ]
   }
 };
@@ -177,19 +189,15 @@ const REVERSED: Choice = { rules: ['reversed'], cost: 2 };
 const PLAIN: readonly RelationChoice[] = Object.entries(RELATIONS).map(([name, relation]) => ({ rules: [name], cost: relation.cost, relation }));
 const TURNABLE = PLAIN.filter(({ relation }) => !relation.twoWay);
 
-export function drawAnalogy(random: Random, level: number): Draft<'analogy'> {
-  const near = upTo(WRONG_OPTIONS, 'near-word');
-  const plan = random.pick([...choicesCosting<Choice>(level, [PLAIN, [NOTHING], near]), ...choicesCosting<Choice>(level, [TURNABLE, [REVERSED], near])]);
-  const [{ relation }, turning, { cost: nearWords }] = plan as [RelationChoice, Choice, Choice];
-  const pairs = relation.pairs.map(([from, to, ...words]) => ({ from: turning === REVERSED ? to : from, to: turning === REVERSED ? from : to, near: words }));
-  // A word that comes up elsewhere in the relation says too much or too little, so it is not offered as a near word.
-  const listed = new Set(pairs.flatMap(({ from, to }) => [from, to]));
+/** Words near to the one asked about, at a cost of two each. */
+const NEAR: readonly Choice[] = upTo(MOST_NEAR_WORDS, 'near-word').map(({ rules, cost }) => ({ rules, cost: 2 * cost }));
 
-  return redrawUntil(random, 'words that go together', () => {
-    const [shown, asked, ...others] = random.shuffle(pairs) as [(typeof pairs)[number], (typeof pairs)[number], ...typeof pairs];
-    const closeWords = random.shuffle(asked.near.filter(word => !listed.has(word))).slice(0, nearWords);
-    if (closeWords.length < nearWords) return null;
-    const wrong = [...closeWords, ...others.slice(0, WRONG_OPTIONS - nearWords).map(({ to }) => to)];
-    return { prompt: { pair: [shown.from, shown.to], word: asked.from }, ...placeAnswer(random, asked.to, wrong), rules: rulesOf(plan) };
-  });
+export function drawAnalogy(random: Random, level: number): Draft<'analogy'> {
+  const plan = random.pick([...choicesCosting<Choice>(level, [PLAIN, [NOTHING], NEAR]), ...choicesCosting<Choice>(level, [TURNABLE, [REVERSED], NEAR])]);
+  const [{ relation }, turning, { rules: nearWords }] = plan as [RelationChoice, Choice, Choice];
+  const pairs = relation.pairs.map(([from, to, near, nearReversed = near]) => (turning === REVERSED ? { from: to, to: from, near: nearReversed } : { from, to, near }));
+  const [shown, asked, ...others] = random.shuffle(pairs) as [(typeof pairs)[number], (typeof pairs)[number], ...typeof pairs];
+  const near = random.shuffle(asked.near).slice(0, nearWords.length);
+  const wrong = [...near, ...others.slice(0, WRONG_OPTIONS - near.length).map(({ to }) => to)];
+  return { prompt: { pair: [shown.from, shown.to], word: asked.from }, ...placeAnswer(random, asked.to, wrong), rules: rulesOf(plan) };
 }

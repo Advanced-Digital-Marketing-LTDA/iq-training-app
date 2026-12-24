@@ -98,8 +98,11 @@ describe('syllogism', () => {
   it.each(levels)('cannot be guessed from the options alone at level %i', level => {
     const mentions = ({ subject, object }: Statement, options: Statement[]) => options.flatMap(option => [option.subject, option.object]).filter(group => group === subject || group === object).length;
     const sameForm = ({ form }: Statement, options: Statement[]) => options.filter(option => option.form === form).length;
+    /** Whether both groups come up in one statement only, as the two ends of the chain do. */
+    const joinsEnds = ({ subject, object }: Statement, _: Statement[], { statements }: Prompt<'syllogism'>) =>
+      Number([subject, object].every(group => statements.filter(statement => statement.subject === group || statement.object === group).length === 1));
     const forms = ['all', 'no', 'some', 'some-not'].map(form => [`"${form}"`, (option: Statement) => Number(option.form === form)] as const);
-    cannotBeGuessed('syllogism', level, { ...Object.fromEntries(forms), 'common form': sameForm, 'rare form': (option, options) => -sameForm(option, options), 'common groups': mentions, 'rare groups': (option, options) => -mentions(option, options) }, 0.5);
+    cannotBeGuessed('syllogism', level, { ...Object.fromEntries(forms), 'common form': sameForm, 'rare form': (option, options) => -sameForm(option, options), 'common groups': mentions, 'rare groups': (option, options) => -mentions(option, options), 'joins the ends': joinsEnds }, 0.5);
   }, 60_000);
 });
 
@@ -154,7 +157,7 @@ describe('ordering', () => {
         if (counts[names.indexOf(right)] === count) hits[guess] = (hits[guess] ?? 0) + 1 / counts.filter(other => other === count).length;
       }
     }
-    for (const [guess, right] of Object.entries(hits)) expect(right / SAMPLE, guess).toBeLessThan(guess.startsWith('name') ? 0.36 : 0.65);
+    for (const [guess, right] of Object.entries(hits)) expect(right / SAMPLE, guess).toBeLessThan(guess.startsWith('name') ? 0.36 : level === 1 ? 0.65 : 0.5);
   }, 60_000);
 });
 
@@ -234,26 +237,33 @@ describe('analogy', () => {
   const partners = (word: string, relation: string, reversed: boolean) =>
     RELATIONS[relation]!.pairs.filter(([from, to]) => (reversed ? to : from) === word).map(([from, to]) => (reversed ? from : to));
 
-  it('uses pairs of words that belong to one relation only', () => {
+  /** Words that would be right as well, judged by reading, apart from the app's own list: the word asked about, then the words that also fit. */
+  const ALSO_FITS: Record<string, string[]> = {
+    'home palace': ['queen', 'prince'], 'home bee': ['nest'], 'home nest': ['bee', 'rabbit', 'spider'], 'home rabbit': ['nest', 'den', 'burrow'], 'home pig': ['farm', 'pen', 'barn'], 'home monk': ['cell'], 'home soldier': ['tent'],
+    'material wood': ['pencil', 'ring', 'table'], 'material sand': ['dune', 'beach', 'desert'], 'material leather': ['belt', 'trousers', 'shoe'], 'material rubber': ['belt'], 'material belt': ['rubber'], 'material flour': ['toast', 'cake'], 'material gold': ['ring', 'jewel', 'treasure', 'crown'], 'material milk': ['chocolate', 'butter'],
+    'purpose telephone': ['ring'], 'purpose scales': ['balance', 'measure'], 'purpose weigh': ['balance'], 'purpose stir': ['fork'], 'purpose dig': ['spoon'], 'purpose broom': ['dust'], 'purpose kettle': ['steam', 'heat'], 'purpose iron': ['steam', 'heat'], 'purpose needle': ['thread', 'prick'], 'purpose sew': ['thread'], 'purpose sit': ['cushion', 'bed'], 'purpose bed': ['sit', 'lie'], 'purpose sleep': ['pillow'], 'purpose wash': ['bath', 'towel'], 'purpose cut': ['razor', 'saw'],
+    'tool gardener': ['saw', 'pickaxe', 'scissors'], 'tool saw': ['gardener'], 'tool doctor': ['scissors', 'needle'], 'tool fisherman': ['boat', 'net'], 'tool baker': ['flour'], 'tool painter': ['brush', 'canvas'], 'tool hairdresser': ['brush', 'comb'], 'tool whistle': ['conductor'],
+    'part toe': ['shoe', 'sock'], 'part shoe': ['toe'], 'part finger': ['glove'], 'part book': ['story', 'chapter'], 'part tree': ['wood', 'leaf', 'trunk'], 'part wall': ['cement'], 'part bicycle': ['wheel', 'spoke'], 'part pedal': ['piano'],
+    'young deer': ['calf'], 'young lion': ['cub'],
+    'stronger good': ['gorgeous', 'brilliant'], 'stronger ingenious': ['bright'], 'stronger clever': ['brilliant'],
+    'opposite loud': ['soft'], 'opposite old': ['young'], 'opposite light': ['dark']
+  };
+
+  it('has a list of pairs where no word comes twice in a relation', () => {
     const owners = new Map<string, string>();
     for (const [relation, { pairs }] of relations) {
-      for (const column of [0, 1] as const) expect(new Set(pairs.map(pair => pair[column])).size, `${relation}: repeated words`).toBe(pairs.length);
-      for (const [from, to, ...near] of pairs) {
-        const pair = [from, to].sort().join(' ');
-        expect(owners.get(pair), pair).toBeUndefined();
-        owners.set(pair, relation);
-        expect(new Set([from, to, ...near]).size, `${pair}: near words`).toBe(2 + WRONG_OPTIONS);
-        // A near word that goes with either word in any relation could be a second right answer.
-        for (const word of near) for (const [other, { pairs: listed }] of relations) for (const [a, b] of listed) {
-          expect([a, b].includes(word) && ([a, b].includes(from) || [a, b].includes(to)), `${pair}: ${word} (${other})`).toBe(false);
-        }
+      const words = pairs.flatMap(([from, to]) => [from, to]);
+      expect(words.filter((word, i) => words.indexOf(word) !== i), relation).toEqual([]);
+      for (const [from, to] of pairs) {
+        expect(owners.get(`${from} ${to}`) ?? owners.get(`${to} ${from}`), `${from} ${to}`).toBeUndefined();
+        owners.set(`${from} ${to}`, relation);
       }
     }
   });
 
   it.each(levels)('has one option that goes with the word as the pair goes together, at level %i', level => {
-    const costs: Record<string, number> = { ...Object.fromEntries(relations.map(([relation, { cost }]) => [relation, cost])), reversed: 2, 'near-word': 1 };
-    for (let seed = 0; seed < SEEDS; seed++) {
+    const costs: Record<string, number> = { ...Object.fromEntries(relations.map(([relation, { cost }]) => [relation, cost])), reversed: 2, 'near-word': 2 };
+    for (let seed = 0; seed < 5 * SEEDS; seed++) {
       const { prompt: { pair, word }, options, answer, rules } = draw('analogy', level, seed);
       const name = `level ${level} seed ${seed}`;
       const readings = relations.flatMap(([relation]) => [false, true].filter(reversed => partners(pair[0], relation, reversed).includes(pair[1])).map(reversed => ({ relation, reversed })));
@@ -264,9 +274,12 @@ describe('analogy', () => {
       expect(options.flatMap((option, i) => (right.includes(option) ? [i] : [])), name).toEqual([answer]);
       expect([...pair, word].filter(shown => options.includes(shown)), name).toEqual([]);
       expect(pair, name).not.toContain(word);
+      for (const option of options) expect(option === options[answer] ? [] : ALSO_FITS[`${relation} ${word}`] ?? [], `${name}: also fits`).not.toContain(option);
       // The other wrong options are the same sort of word as the right one.
       const sort = RELATIONS[relation]!.pairs.map(([from, to]) => (reversed ? from : to));
       const near = options.filter(option => !sort.includes(option));
+      // With most options of one sort, the right one doesn't stand out.
+      expect(near.length, name).toBeLessThanOrEqual(2);
       const names = [relation, ...(reversed ? ['reversed'] : []), ...near.map(() => 'near-word')];
       expect(rules.map(({ rule }) => rule), name).toEqual(names);
       expect(total(names, costs), name).toBe(level);

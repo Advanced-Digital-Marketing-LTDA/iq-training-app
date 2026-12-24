@@ -20,16 +20,16 @@ export function draw<T extends questions.QuestionType>(type: T, level: number, s
   return question as Drawn<T>;
 }
 
-type Score<T extends questions.QuestionType> = (option: Drawn<T>['options'][number], options: Drawn<T>['options']) => number;
+type Score<T extends questions.QuestionType> = (option: Drawn<T>['options'][number], options: Drawn<T>['options'], prompt: Drawn<T>['prompt']) => number;
 
-/** Passes when picking the best option by a score that ignores the prompt is right less than `most` of the time. A tie is split evenly. */
+/** Passes when picking the best option by a shortcut is right less than `most` of the time. A tie is split evenly. */
 export function cannotBeGuessed<T extends questions.QuestionType>(type: T, level: number, scores: Record<string, Score<T>>, most: number) {
   const SAMPLE = 300;
   const hits = new Map(Object.keys(scores).map(name => [name, 0]));
   for (let seed = 0; seed < SAMPLE; seed++) {
-    const { options, answer } = draw(type, level, seed);
+    const { prompt, options, answer } = draw(type, level, seed);
     for (const [name, score] of Object.entries(scores)) {
-      const values = (options as unknown[]).map(option => score(option as never, options as never));
+      const values = (options as unknown[]).map(option => score(option as never, options as never, prompt as never));
       const best = Math.max(...values);
       if (values[answer] === best) hits.set(name, hits.get(name)! + 1 / values.filter(value => value === best).length);
     }

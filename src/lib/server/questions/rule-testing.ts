@@ -55,7 +55,7 @@ function drawConditions(random: Random, nots: number, isDouble: boolean): [Condi
   const long = isDouble ? random.pick(sides) : null;
   const drawn = sides.map(side => random.shuffle(TRAITS[side]).slice(0, side === long ? 2 : 1));
   const denied = random.shuffle(drawn.flat()).slice(0, nots);
-  return sides.map((side, i): Condition => ({ side, traits: drawn[i]!.map(trait => ({ trait, not: denied.includes(trait) })), join: random.pick(['and', 'or']) })) as [Condition, Condition];
+  return sides.map((side, i): Condition => ({ side, traits: drawn[i]!.map(trait => ({ trait, not: denied.includes(trait) })), join: side === long ? random.pick(['and', 'or']) : 'and' })) as [Condition, Condition];
 }
 
 export function drawRuleTesting(random: Random, level: number): Draft<'rule-testing'> {

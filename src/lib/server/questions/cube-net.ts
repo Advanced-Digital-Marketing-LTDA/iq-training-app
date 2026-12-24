@@ -112,8 +112,11 @@ function flawOf(view: CubeView, possible: readonly CubeView[]): Flaw | null {
   return possible.some(other => cornerKey(other) === cornerKey(view)) ? 'order' : 'opposite';
 }
 
+/** Views that all go round the wrong way fit one mirrored cube together, so without another flaw the right option would be the odd one out. */
+const canHide = (flaws: readonly Flaw[]) => flaws.some(flaw => flaw !== 'order');
+
 export function drawCubeNet(random: Random, level: number): Draft<'cube-net'> {
-  const plans = NETS.flatMap(net => choicesCosting(level - net.cost, FLAWS).map(flaws => ({ net, flaws }))).filter(({ flaws }) => flaws.some(({ flaw }) => flaw));
+  const plans = NETS.flatMap(net => choicesCosting(level - net.cost, FLAWS).map(flaws => ({ net, flaws }))).filter(({ flaws }) => canHide(flaws.flatMap(({ flaw }) => flaw ?? [])));
   const { net, flaws } = random.pick(plans);
   const wanted = flaws.flatMap(({ flaw }) => flaw ?? []);
   const directed = wanted.includes('direction');

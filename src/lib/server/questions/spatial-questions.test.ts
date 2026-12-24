@@ -33,6 +33,17 @@ describe('mental-rotation', () => {
   const samePlaces = (a: Point[], b: Point[]) => a.length === b.length && a.every(([x, y]) => b.some(([u, v]) => Math.hypot(x - u, y - v) < 1e-6));
   const turnsInto = (cells: Cell[], target: Point[], mirrored = false) => Array.from({ length: 8 }, (_, turn) => turn).filter(turn => samePlaces(placed(cells, turn, mirrored), target));
 
+  /** The most squares two shapes can share when one is laid on the other, turned or flipped as needed. */
+  const common = (a: Cell[], b: Cell[]) => {
+    const turned = [0, 1, 2, 3].flatMap(quarters => [1, -1].map(flip => a.map(({ x, y }) => Array.from({ length: quarters }).reduce<Cell>(cell => ({ x: -cell.y, y: cell.x }), { x: flip * x, y }))));
+    return Math.max(...turned.map(cells => {
+      // How many squares each shift lays on a square of the other shape.
+      const shifts = new Map<string, number>();
+      for (const from of cells) for (const to of b) shifts.set(key({ x: to.x - from.x, y: to.y - from.y }), (shifts.get(key({ x: to.x - from.x, y: to.y - from.y })) ?? 0) + 1);
+      return Math.max(...shifts.values());
+    }));
+  };
+
   it.each(levels)('has one option that is the shape turned, and a mirror image of it that is not accepted, at level %i', level => {
     for (let seed = 0; seed < SEEDS; seed++) {
       const { prompt, options, answer } = draw('mental-rotation', level, seed);
@@ -41,8 +52,10 @@ describe('mental-rotation', () => {
       expect(options, name).toHaveLength(6);
       expect(targets.flatMap((target, i) => (turnsInto(prompt.cells, target).length > 0 ? [i] : [])), name).toEqual([answer]);
       expect(targets.filter(target => turnsInto(prompt.cells, target, true).length > 0), name).toHaveLength(1);
-      // Every option has its own mirror image among the others, so comparing options says nothing.
+      // Every option has its own mirror image among the others.
       for (const option of options) expect(targets.filter(target => turnsInto(option.cells, target, true).length > 0), name).toHaveLength(1);
+      // The browser gets the squares, so the right ones are not listed as they are in the question.
+      expect(options.map(({ cells }) => cells), name).not.toContainEqual(prompt.cells);
       for (const { cells } of options) expect(connected(cells) && cells.length === prompt.cells.length, name).toBe(true);
     }
   }, 60_000);
@@ -54,12 +67,7 @@ describe('mental-rotation', () => {
         const names = rules.map(({ rule }) => rule);
         const turn = turnsInto(prompt.cells, placed(options[answer]!.cells, options[answer]!.turn))[0]!;
         const slanted = turn % 2 === 1;
-        const common = (a: Cell[], b: Cell[]) => Math.max(...[0, 1, 2, 3].flatMap(quarter => [false, true].flatMap(mirrored => {
-          const from = placed(a, 2 * quarter, mirrored);
-          const to = placed(b, 0);
-          return from.flatMap(([x, y]) => to.map(([u, v]) => from.filter(([p, q]) => to.some(([r, s]) => Math.hypot(p - x + u - r, q - y + v - s) < 1e-6)).length));
-        })));
-        const near = options.every(({ cells }) => common(prompt.cells, cells) >= prompt.cells.length - 1);
+        const near = options.every(({ cells }) => common(prompt.cells, cells) >= prompt.cells.length - 2);
         expect(turn, `level ${level} seed ${seed}`).not.toBe(0);
         expect(names.includes('slant')).toBe(slanted);
         expect(names.includes('turn')).toBe(!slanted);
@@ -68,6 +76,11 @@ describe('mental-rotation', () => {
         expect((slanted ? 3 : 1) + (names.includes('near') ? 2 : 0) + prompt.cells.length - 5).toBe(level);
       }
     }
+  }, 60_000);
+
+  it.each([1, 3, 6, 8, 10])('cannot be guessed by picking the shape most like the others at level %i', level => {
+    const alike = ({ cells }: { cells: Cell[] }, options: { cells: Cell[] }[]) => options.filter(other => common(cells, other.cells) >= cells.length - 1).length;
+    cannotBeGuessed('mental-rotation', level, { 'most alike': alike, 'least alike': (option, options) => -alike(option, options) }, 0.32);
   }, 60_000);
 });
 
@@ -124,6 +137,21 @@ describe('paper-folding', () => {
     }
   }, 60_000);
 
+  it.each(levels)('lays paper on paper only, also where a crease leaves half a square, at level %i', level => {
+    /** The middles of the four triangles between a square's diagonals. A crease never cuts one. */
+    const triangles = ({ x, y }: Cell) => ([[0, 1], [1, 0], [0, -1], [-1, 0]] as Point[]).map(([dx, dy]) => ({ x: x + dx / 3, y: y + dy / 3 }));
+    const place = ({ x, y }: Cell) => `${Math.round(3 * x)},${Math.round(3 * y)}`;
+    for (let seed = 0; seed < SEEDS; seed++) {
+      let paper = all.flatMap(triangles);
+      for (const fold of draw('paper-folding', level, seed).prompt.folds) {
+        const staying = paper.filter(point => !moves(point, fold));
+        const under = new Set(staying.map(place));
+        for (const point of paper.filter(point => moves(point, fold))) expect(under.has(place(across(point, fold))), `level ${level} seed ${seed}`).toBe(true);
+        paper = staying;
+      }
+    }
+  }, 60_000);
+
   it('names each fold and extra hole, which add up to the level', () => {
     const costs: Record<string, number> = { half: 1, part: 2, corner: 3, 'extra-hole': 1 };
     const used = new Set<string>();
@@ -147,9 +175,12 @@ describe('paper-folding', () => {
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
   }, 60_000);
 
-  it.each(levels.filter(level => level > 1))('cannot be guessed from the options alone at level %i', level => {
+  it.each(levels)('cannot be guessed from the options alone at level %i', level => {
     const shared = (option: Cell[], options: Cell[][]) => options.flat().filter(cell => option.some(other => key(other) === key(cell))).length / option.length;
-    cannotBeGuessed('paper-folding', level, { 'most holes': option => option.length, 'fewest holes': option => -option.length, 'most common holes': shared, 'rarest holes': (option, options) => -shared(option, options) }, 0.32);
+    const last = SIZE - 1;
+    const mirrors: ((cell: Cell) => Cell)[] = [({ x, y }) => ({ x: last - x, y }), ({ x, y }) => ({ x, y: last - y }), ({ x, y }) => ({ x: y, y: x }), ({ x, y }) => ({ x: last - y, y: last - x })];
+    const symmetry = (option: Cell[]) => mirrors.filter(mirror => option.every(cell => option.some(other => key(other) === key(mirror(cell))))).length;
+    cannotBeGuessed('paper-folding', level, { 'most symmetrical': symmetry, 'least symmetrical': option => -symmetry(option), 'most holes': option => option.length, 'fewest holes': option => -option.length, 'most common holes': shared, 'rarest holes': (option, options) => -shared(option, options) }, 0.32);
   }, 60_000);
 });
 
@@ -216,6 +247,14 @@ describe('cube-net', () => {
   const plain = ({ top, front, right }: View): View => ({ top: { ...top, turn: 0 }, front: { ...front, turn: 0 }, right: { ...right, turn: 0 } });
   const text = ({ top, front, right }: View) => [top, front, right].map(({ symbol, turn }) => `${symbol}/${turn}`).join(' ');
 
+  /** The views, as three symbols, of each of the 30 cubes that six symbols can make. Faces 0 and 5, 1 and 4, and 2 and 3 are opposite. */
+  const CUBES = (() => {
+    const corners = [[0, 1, 2], [0, 2, 4], [0, 4, 3], [0, 3, 1], [5, 2, 1], [5, 4, 2], [5, 3, 4], [5, 1, 3]];
+    const orders = (symbols: number[]): number[][] => (symbols.length === 0 ? [[]] : symbols.flatMap((symbol, i) => orders(symbols.toSpliced(i, 1)).map(rest => [symbol, ...rest])));
+    const cubes = orders([0, 1, 2, 3, 4, 5]).map(symbols => corners.flatMap(([a, b, c]) => [[a, b, c], [b, c, a], [c, a, b]]).map(corner => corner.map(face => symbols[face!]).join()).sort());
+    return [...new Map(cubes.map(views => [views.join(' '), new Set(views)])).values()];
+  })();
+
   it.each(levels)('has one option that the folded net can show, at level %i', level => {
     for (let seed = 0; seed < SEEDS; seed++) {
       const { prompt, options, answer } = draw('cube-net', level, seed);
@@ -261,7 +300,9 @@ describe('cube-net', () => {
     const symbolsOf = ({ top, front, right }: View) => [top.symbol, front.symbol, right.symbol];
     const alike = (option: View, options: View[]) => options.flatMap(symbolsOf).filter(symbol => symbolsOf(option).includes(symbol)).length;
     const threes = (option: View, options: View[]) => options.filter(other => symbolsOf(other).sort().join() === symbolsOf(option).sort().join()).length;
-    cannotBeGuessed('cube-net', level, { 'commonest symbols': alike, 'rarest symbols': (option, options) => -alike(option, options), 'repeated three': threes, 'lone three': (option, options) => -threes(option, options) }, 0.32);
+    /** The most other options that some cube shows without being able to show this one. */
+    const oddOneOut = (option: View, options: View[]) => Math.max(...CUBES.filter(cube => !cube.has(symbolsOf(option).join())).map(cube => options.filter(other => cube.has(symbolsOf(other).join())).length));
+    cannotBeGuessed('cube-net', level, { 'odd one out': oddOneOut, 'fits the others': (option, options) => -oddOneOut(option, options), 'commonest symbols': alike, 'rarest symbols': (option, options) => -alike(option, options), 'repeated three': threes, 'lone three': (option, options) => -threes(option, options) }, 0.32);
   }, 60_000);
 });
 

@@ -2,7 +2,6 @@ import { type Choice, choicesCosting, type Draft, NOTHING, placeAnswer, rulesOf,
 import { type Random, redrawUntil } from './random.js';
 
 const WRONG_OPTIONS = 3;
-const SAME_FORM = 2;
 /** Jobs and pastimes that say nothing about each other, so only the statements can give the answer. */
 const GROUPS = ['actors', 'bakers', 'climbers', 'cyclists', 'dancers', 'drivers', 'farmers', 'gardeners', 'golfers', 'nurses', 'painters', 'pilots', 'plumbers', 'poets', 'runners', 'sailors', 'singers', 'skiers', 'swimmers', 'teachers'];
 
@@ -109,10 +108,14 @@ export function drawSyllogism(random: Random, level: number): Draft<'syllogism'>
     // The chain is broken without any one statement, so what follows about its ends needs them all.
     const right = every.find(claim => joinsEnds(claim) && follows(claim, known));
     if (!right) return null;
+    // One wrong option has the form of the right one but other groups. The rest are about the same ends, in the same form first.
+    // So neither finding the ends of the chain nor knowing the form gives the answer.
     const wrong = random.shuffle(every.filter(claim => !follows(claim, read)));
-    // Up to two wrong options share the form of the right one, and one is any of the rest, so that neither the form nor the groups give much away.
-    const alike = wrong.filter(({ form }) => form === right.form).slice(0, SAME_FORM);
-    const chosen = [...alike, ...wrong.filter(claim => !alike.includes(claim))].slice(0, WRONG_OPTIONS);
+    const sameForm = (claim: Claim) => claim.form === right.form;
+    const elsewhere = wrong.filter(claim => !joinsEnds(claim) && sameForm(claim)).slice(0, 1);
+    const atEnds = wrong.filter(joinsEnds).toSorted((a, b) => Number(sameForm(b)) - Number(sameForm(a)));
+    const chosen = [...elsewhere, ...atEnds].slice(0, WRONG_OPTIONS);
+    if (chosen.length < WRONG_OPTIONS) return null;
     const inOrder = right.subject === 0 ? chain : chain.toReversed();
     if (order === NOTHING) return { claims: inOrder, right, wrong: chosen };
     const claims = random.shuffle(chain);

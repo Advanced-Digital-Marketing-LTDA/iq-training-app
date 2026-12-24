@@ -1,11 +1,12 @@
 import { type Cell, type Choice, choicesCosting, type Draft, NOTHING, placeAnswer, rulesOf, upTo } from './question.js';
 import { type Random, redrawUntil } from './random.js';
-import { edgeOf, growLopsided, isConnected, isLopsided, mirrorShape, settle, turnKey } from './shapes.js';
+import { edgeOf, growLopsided, isConnected, isLopsided, mirrorShape, settle, turnKey, turnShape } from './shapes.js';
 
 const FEWEST_SQUARES = 5;
 const MOST_EXTRA_SQUARES = 5;
 /** The shape asked about and two others, each with its mirror image. */
 const SHAPES = 3;
+const EIGHTHS = 8;
 
 /** How the options are turned, in eighths of a circle. */
 interface Turning extends Choice {
@@ -16,7 +17,7 @@ const TURNINGS: readonly Turning[] = [
   { rules: ['turn'], cost: 1, turns: [2, 4, 6] },
   { rules: ['slant'], cost: 3, turns: [1, 3, 5, 7] }
 ];
-/** The other shapes differ from the one asked about by a single square. */
+/** The shapes differ by a square or two. */
 const NEAR: Choice = { rules: ['near'], cost: 2 };
 
 /** One name for a shape, its turns and its mirror image. */
@@ -36,12 +37,17 @@ export function drawMentalRotation(random: Random, level: number): Draft<'mental
   const [closeness, extra] = rest;
   const squares = FEWEST_SQUARES + extra!.cost;
   const shapes = redrawUntil(random, 'three different shapes', () => {
-    const asked = growLopsided(random, squares);
-    const others = Array.from({ length: SHAPES - 1 }, () => (closeness === NEAR ? moveSquare(random, asked) : growLopsided(random, squares)));
-    const drawn = [asked, ...others].filter(shape => shape !== null);
-    return new Set(drawn.map(familyOf)).size === SHAPES ? drawn : null;
+    const first = growLopsided(random, squares);
+    const drawn: (Cell[] | null)[] = closeness === NEAR ? [first, moveSquare(random, first), moveSquare(random, first)] : [first, growLopsided(random, squares), growLopsided(random, squares)];
+    const found = drawn.filter(shape => shape !== null);
+    // The first shape is the most like the others, so any of the three can be the one asked about.
+    return new Set(found.map(familyOf)).size === SHAPES ? random.shuffle(found) : null;
   });
-  const options = shapes.flatMap(shape => [shape, mirrorShape(shape)]).map(cells => ({ cells, turn: random.pick(turning.turns) }));
+  // Each option lists its shape already turned by some quarters, so the squares alone don't match the question.
+  const options = shapes.flatMap(shape => [shape, mirrorShape(shape)]).map(cells => {
+    const quarters = random.int(1, 3);
+    return { cells: turnShape(cells, quarters), turn: (random.pick(turning.turns) + EIGHTHS - 2 * quarters) % EIGHTHS };
+  });
   const [right, ...wrong] = options;
   return { prompt: { cells: shapes[0]! }, ...placeAnswer(random, right!, wrong), rules: rulesOf([turning, ...rest]) };
 }
