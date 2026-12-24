@@ -69,10 +69,8 @@ function asOftenRead(claims: readonly Claim[], groups: number): Known {
   const { allowed, present } = whatIsKnown(claims, groups);
   const others = claims.filter(isAboutSome).map((claim): Claim => ({ ...claim, form: claim.form === 'some' ? 'some-not' : 'some' }));
   const members = Array.from({ length: groups }, (_, group) => allowed.filter(person => isIn(person, group)));
-  return { allowed, present: [...present, ...members, ...others.map(claim => allowed.filter(person => isMarked(claim, person))).filter(people => people.length > 0)] };
+  return { allowed, present: [...present, ...members, ...others.map(claim => allowed.filter(person => isMarked(claim, person)))] };
 }
-
-const canHappen = ({ present }: Known) => present.every(people => people.length > 0);
 
 /** Whether the claim is true in every case that fits what is known. */
 function follows(claim: Claim, { allowed, present }: Known): boolean {
@@ -124,7 +122,6 @@ export function drawSyllogism(random: Random, level: number): Draft<'syllogism'>
     });
     const known = whatIsKnown(chain, groups);
     const read = asOftenRead(chain, groups);
-    if (!canHappen(read)) return null;
     const every = everyClaim(random, groups);
     const joinsEnds = ({ subject, object }: Claim) => Math.abs(subject - object) === links;
     // The chain is broken without any one statement, so what follows about its ends needs them all.

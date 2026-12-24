@@ -15,56 +15,6 @@ const kinds: { type: string; ask: (type: string, level: number, seed: number) =>
   ...CHECK_TYPES.map(type => ({ type, ask: checkQuestion }))
 ];
 
-describe.each(kinds)('$type questions', ({ type, ask }) => {
-  it('are the same for the same level and seed', async () => {
-    await fc.assert(
-      fc.property(level, seed, (l, s) => {
-        expect(ask(type, l, s)).toEqual(ask(type, l, s));
-      })
-    );
-  }, 60_000);
-
-  it('carry what was asked for, and no two options are the same', async () => {
-    await fc.assert(
-      fc.property(level, seed, (l, s) => {
-        const question = ask(type, l, s);
-        expect(question).toMatchObject({ type, level: l, seed: s });
-        expect(new Set(question.options.map(option => JSON.stringify(option))).size).toBe(question.options.length);
-        expect(question.options[question.answer]).toBeDefined();
-      }),
-      { numRuns: 300 }
-    );
-  }, 60_000);
-
-  it('come in at least 15 forms at every level, and hundreds overall', () => {
-    const forms = Array.from({ length: MAX_LEVEL }, (_, i) => new Set(Array.from({ length: 100 }, (_, s) => JSON.stringify(ask(type, MIN_LEVEL + i, s).prompt))));
-    for (const form of forms) expect(form.size, `level ${forms.indexOf(form) + MIN_LEVEL}`).toBeGreaterThanOrEqual(15);
-    expect(new Set(forms.flatMap(form => [...form])).size).toBeGreaterThan(500);
-  }, 60_000);
-
-  it('put the right answer in every position about equally often', () => {
-    const counts = new Map<number, number>();
-    let options = 0;
-    for (let s = 0; s < 800; s++) {
-      const question = ask(type, 5, s);
-      options = question.options.length;
-      counts.set(question.answer, (counts.get(question.answer) ?? 0) + 1);
-    }
-    for (let position = 0; position < options; position++) {
-      expect(counts.get(position) ?? 0).toBeGreaterThan((800 / options) * 0.6);
-      expect(counts.get(position) ?? 0).toBeLessThan((800 / options) * 1.4);
-    }
-  }, 60_000);
-
-  it.each([MIN_LEVEL - 1, MAX_LEVEL + 1, 1.5, Number.NaN])('refuse level %s', bad => {
-    expect(() => ask(type, bad, 1)).toThrow(/level/i);
-  });
-
-  it.each([-1, 2 ** 32, 0.5, Number.NaN])('refuse seed %s', bad => {
-    expect(() => ask(type, 1, bad)).toThrow(/seed/i);
-  });
-});
-
 describe('a stored type, level and seed', () => {
   /** A figure's shape, count, shade, angle and marks. */
   const short = (value: unknown): unknown =>
@@ -176,6 +126,56 @@ describe('a stored type, level and seed', () => {
     for (let l = MIN_LEVEL; l <= MAX_LEVEL; l++) for (let s = 0; s < 50; s++) hash.update(JSON.stringify(ask(type, l, s)));
     expect(hash.digest('hex').slice(0, 16)).toBe(digest);
   }, 60_000);
+});
+
+describe.each(kinds)('$type questions', ({ type, ask }) => {
+  it('are the same for the same level and seed', async () => {
+    await fc.assert(
+      fc.property(level, seed, (l, s) => {
+        expect(ask(type, l, s)).toEqual(ask(type, l, s));
+      })
+    );
+  }, 60_000);
+
+  it('carry what was asked for, and no two options are the same', async () => {
+    await fc.assert(
+      fc.property(level, seed, (l, s) => {
+        const question = ask(type, l, s);
+        expect(question).toMatchObject({ type, level: l, seed: s });
+        expect(new Set(question.options.map(option => JSON.stringify(option))).size).toBe(question.options.length);
+        expect(question.options[question.answer]).toBeDefined();
+      }),
+      { numRuns: 300 }
+    );
+  }, 60_000);
+
+  it('come in at least 15 forms at every level, and hundreds overall', () => {
+    const forms = Array.from({ length: MAX_LEVEL }, (_, i) => new Set(Array.from({ length: 100 }, (_, s) => JSON.stringify(ask(type, MIN_LEVEL + i, s).prompt))));
+    for (const form of forms) expect(form.size, `level ${forms.indexOf(form) + MIN_LEVEL}`).toBeGreaterThanOrEqual(15);
+    expect(new Set(forms.flatMap(form => [...form])).size).toBeGreaterThan(500);
+  }, 60_000);
+
+  it('put the right answer in every position about equally often', () => {
+    const counts = new Map<number, number>();
+    let options = 0;
+    for (let s = 0; s < 800; s++) {
+      const question = ask(type, 5, s);
+      options = question.options.length;
+      counts.set(question.answer, (counts.get(question.answer) ?? 0) + 1);
+    }
+    for (let position = 0; position < options; position++) {
+      expect(counts.get(position) ?? 0).toBeGreaterThan((800 / options) * 0.6);
+      expect(counts.get(position) ?? 0).toBeLessThan((800 / options) * 1.4);
+    }
+  }, 60_000);
+
+  it.each([MIN_LEVEL - 1, MAX_LEVEL + 1, 1.5, Number.NaN])('refuse level %s', bad => {
+    expect(() => ask(type, bad, 1)).toThrow(/level/i);
+  });
+
+  it.each([-1, 2 ** 32, 0.5, Number.NaN])('refuse seed %s', bad => {
+    expect(() => ask(type, 1, bad)).toThrow(/seed/i);
+  });
 });
 
 describe('practice and check types', () => {
