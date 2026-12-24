@@ -28,8 +28,8 @@ export function areaOf(type: PracticeType): AreaName {
  * `recent` lists the latest types, newest first, and `done` counts all questions so far.
  */
 export function nextType(recent: readonly PracticeType[], done: number, pick: <T>(items: readonly T[]) => T): PracticeType {
-  const covered = recent.slice(0, done % AREA_NAMES.length).map(areaOf);
-  const area = pick(AREA_NAMES.filter(name => !covered.includes(name)));
+  const covered = new Set(recent.slice(0, done % AREA_NAMES.length).map(areaOf));
+  const area = pick(AREA_NAMES.filter(name => !covered.has(name)));
   const last = recent.find(type => areaOf(type) === area);
   const types = typesOf(area);
   return types.length === 1 ? types[0]! : pick(types.filter(type => type !== last));

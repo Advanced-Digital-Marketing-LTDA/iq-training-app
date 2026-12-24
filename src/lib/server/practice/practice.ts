@@ -52,7 +52,7 @@ function show(logger: Logger, row: Row): ShownQuestion {
 }
 
 /** The user's open question, or a new one. Practice resumes here after any break. */
-export async function currentQuestion(db: Database, logger: Logger, userId: string): Promise<ShownQuestion> {
+export function currentQuestion(db: Database, logger: Logger, userId: string): Promise<ShownQuestion> {
   return db.transaction(async tx => {
     // One user's requests wait for each other here, so two at once get the same question.
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
