@@ -168,6 +168,16 @@ describe('scrub', () => {
     expect(scrub('Key (email, user_id)=(a@b.c, 5) already exists.')).toBe('Key (email, user_id)=(a@b.c, 5) already exists.');
   });
 
+  it('masks a Postgres key value that spans lines', () => {
+    expect(scrub('Key (token)=(abc\ndef) already exists.')).toBe('Key (token)=[redacted] already exists.');
+    expect(scrub('Key (token)=(abc\ndef')).toBe('Key (token)=[redacted]');
+  });
+
+  it('masks a credential column written after another key, or in quotes', () => {
+    expect(scrub('Key (email)=(a@b.c) already exists. Key (token, id)=(abc, 5) already exists.')).toBe('Key (email)=(a@b.c) already exists. Key (token, id)=[redacted] already exists.');
+    expect(scrub('Key (id, "apiKey", email)=(5, abc, a@b.c) already exists.')).toBe('Key (id, "apiKey", email)=[redacted] already exists.');
+  });
+
   it('masks a whole password after a URL with a port, even one holding an @', () => {
     expect(scrub('{"url":"http://db:80","password":"p@ss word"}')).toBe('{"url":"http://db:80","password":[redacted]}');
   });

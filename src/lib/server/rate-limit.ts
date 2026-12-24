@@ -10,7 +10,7 @@ export interface RateLimits {
 export function rateLimiter({ perClient, total, windowMs }: RateLimits, now: () => number = () => performance.now()): (client: string) => boolean {
   const counts = new Map<string, number>();
   let allowed = 0;
-  let windowStart = now();
+  let windowStart = Number.NEGATIVE_INFINITY;
   return client => {
     if (now() - windowStart >= windowMs) {
       counts.clear();

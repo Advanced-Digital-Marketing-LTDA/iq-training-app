@@ -21,6 +21,14 @@ describe('loadWebEnv', () => {
     expect(loadWebEnv({ ...db, ORIGIN: 'http://localhost:3000', SOURCE_COMMIT: 'local' })).toEqual({ ORIGIN: 'http://localhost:3000', LOG_LEVEL: 'debug', SOURCE_COMMIT: 'local', DATABASE_URL: LOCAL_DB });
   });
 
+  it('takes the name of the header that carries visitor addresses, and refuses an empty or malformed one', () => {
+    const web = { ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: 'local' };
+    expect(loadWebEnv({ ...web, ADDRESS_HEADER: 'X-Forwarded-For' }).ADDRESS_HEADER).toBe('X-Forwarded-For');
+    for (const name of ['', ' ', 'X Forwarded', 'X-Forwarded-For:', 'X-Forwarded-For\n']) {
+      expect(() => loadWebEnv({ ...web, ADDRESS_HEADER: name })).toThrow('ADDRESS_HEADER: must be a header name such as X-Forwarded-For, or left unset');
+    }
+  });
+
   it('refuses to start without a build marker', () => {
     expect(() => loadWebEnv({ ...db, ORIGIN: 'http://localhost:3000' })).toThrow(/^Invalid environment: SOURCE_COMMIT: /);
   });

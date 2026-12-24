@@ -15,8 +15,14 @@ const WHOLE_QUOTED = quoted(String.raw`(?=[ \t]*(?:[,}\]]|$))`);
 /** A credential written inside text. A bare value ends at a space that is not escaped, and a header's at the end of its line. */
 const NAMED_SECRET = new RegExp(String.raw`((?:${SECRET_NAME})${SEPARATOR})(?:${NESTED}|${quoted()}|(?:\\.|[^\s\\])+)`, 'gi');
 const NAMED_HEADER = new RegExp(String.raw`((?:${SECRET_HEADER})${SEPARATOR})(?:${NESTED}|${WHOLE_QUOTED}|[^\r\n]+)`, 'gi');
-/** The columns and values of the row in a Postgres constraint error, such as Key (email)=(a@b.c) already exists. Without the words that end one, the text was cut off and the rest of the line is values. */
-const POSTGRES_KEY = /(Key \(([^()]*)\)=)\((?:.*\)(?= (?:already exists|is not present|is still referenced|conflicts with))|.*)/g;
+/**
+ * A Postgres constraint error that names a credential column, such as Key (token, id)=(abc, 5) already exists. Values can
+ * span lines. Without the words that end one, the text was cut off and the rest of it is values.
+ */
+const POSTGRES_KEY = new RegExp(
+  String.raw`(Key \((?=[^()]*(?:${SECRET_NAME}|${SECRET_HEADER})"?[,)])[^()]*\)=)\((?:[\s\S]*\)(?= (?:already exists|is not present|is still referenced|conflicts with))|[\s\S]*)`,
+  'gi'
+);
 /** Parts of HTTP client errors that carry request headers and bodies. */
 const TRANSPORT_KEYS = new Set(['config', 'request', 'response']);
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/g;
@@ -34,7 +40,7 @@ export function isSecretKey(key: string): boolean {
 
 function scrubText(text: string): string {
   return text
-    .replace(POSTGRES_KEY, (match: string, start: string, columns: string) => (columns.split(',').some(isSecretKey) ? `${start}${REDACTED}` : match))
+    .replace(POSTGRES_KEY, `$1${REDACTED}`)
     .replace(BEARER, `$1 ${REDACTED}`)
     .replace(NAMED_HEADER, `$1${REDACTED}`)
     .replace(NAMED_SECRET, `$1${REDACTED}`)

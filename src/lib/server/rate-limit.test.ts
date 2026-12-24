@@ -41,6 +41,16 @@ describe('rateLimiter', () => {
     expect(allow('a')).toBe(false);
   });
 
+  it('starts the first window at the first request, however long after the limiter was made', () => {
+    const { clock, allow } = limiterAt({ perClient: 1, total: 100, windowMs: 1_000 });
+    clock.now += 900;
+    expect(allow('a')).toBe(true);
+    clock.now += 999;
+    expect(allow('a')).toBe(false);
+    clock.now += 1;
+    expect(allow('a')).toBe(true);
+  });
+
   it('refuses every client once the total is used, and lets a refused client use none of it', () => {
     const { clock, allow } = limiterAt({ perClient: 1, total: 2, windowMs: 1_000 });
     expect([allow('a'), allow('a'), allow('b'), allow('c')]).toEqual([true, false, true, false]);
