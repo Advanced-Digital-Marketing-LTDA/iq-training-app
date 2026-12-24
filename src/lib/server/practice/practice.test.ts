@@ -122,6 +122,15 @@ describe('the current question', () => {
     expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId: nobody, msg: 'Practice question asked for an unknown user' });
   });
 
+  it('fails loudly when an earlier question has a type that practice does not know', async () => {
+    const userId = await newUser();
+    const { id } = await answerCurrent(userId, true);
+    await db.update(practiceQuestions).set({ type: 'cube-net' }).where(eq(practiceQuestions.id, id));
+    await expect(currentQuestion(db, log, userId)).rejects.toThrow(`Practice question ${id} has the unknown type "cube-net"`);
+    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: id, type: 'cube-net', msg: 'Practice question has an unknown type' });
+    expect(await db.$count(practiceQuestions, eq(practiceQuestions.userId, userId))).toBe(1);
+  });
+
   it('is not another user’s', async () => {
     const [mine, theirs] = [await currentQuestion(db, log, user), await currentQuestion(db, log, await newUser())];
     expect(theirs.id).not.toBe(mine.id);
@@ -181,6 +190,7 @@ describe('answering', () => {
   it('measures the time from the latest look, also when it is sent during one', async () => {
     const userId = await newUser();
     const { id } = await currentQuestion(db, log, userId);
+    await db.update(practiceQuestions).set({ shownAt: sql`now() - interval '10 minutes'` }).where(eq(practiceQuestions.id, id));
     const { sent } = await db.transaction(async tx => {
       await tx.select().from(practiceQuestions).where(eq(practiceQuestions.id, id)).for('update');
       const sent = answerQuestion(db, log, userId, id, 0);
@@ -241,6 +251,14 @@ describe('the explanation', () => {
       await expect(again()).rejects.toThrow(`Practice question ${id} no longer gives the stored result`);
       expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: id, stored: false, now: true, msg: 'Practice question changed after it was answered' });
     }
+  });
+
+  it('fails loudly when the stored choice is no longer an option', async () => {
+    const userId = await newUser();
+    const { id } = await answerCurrent(userId, false);
+    await db.update(practiceQuestions).set({ choice: 99 }).where(eq(practiceQuestions.id, id));
+    await expect(explainQuestion(db, log, userId, id)).rejects.toThrow('Choice 99 is not an option');
+    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: id, choice: 99, msg: 'Practice answer could not be explained' });
   });
 
   it.each([true, false])('of another user’s question is not found, whether answered (%s) or not', async isAnswered => {

@@ -19,6 +19,11 @@ function turned(cells: readonly { x: number; y: number }[]): string[] {
   });
 }
 
+type GridPuzzle = Extract<Question, { type: 'grid-puzzle' }>;
+const FEATURES = ['shape', 'count', 'shade', 'angle', 'marks'] as const;
+const wrongFeatures = ({ options, answer }: GridPuzzle, choice: number) => FEATURES.filter(feature => options[choice]![feature] !== options[answer]![feature]);
+const staysTheSame = ({ prompt }: GridPuzzle, feature: (typeof FEATURES)[number]) => new Set(prompt.figures.map(figure => figure[feature])).size === 1;
+
 describe('missed rules', () => {
   it.each(PRACTICE_TYPES)('name at least one rule for every wrong answer to a %s question, and none for the right one', async type => {
     await forAnyQuestion((level, seed) => {
@@ -34,13 +39,25 @@ describe('missed rules', () => {
 
   it('of a grid puzzle are those of the features that the chosen figure gets wrong', async () => {
     await forAnyQuestion((level, seed) => {
-      const { options, answer, rules, ...question } = draw('grid-puzzle', level, seed);
-      const right = options[answer]!;
-      for (const choice of wrongChoices({ options, answer, rules, ...question })) {
-        const chosen = options[choice]!;
-        const wrong = (['shape', 'count', 'shade', 'angle', 'marks'] as const).filter(attribute => chosen[attribute] !== right[attribute]);
-        const expected = wrong.map(attribute => ({ rule: rules.find(use => use.attribute === attribute)?.rule ?? 'unchanged', attribute }));
-        expect(missedRules({ options, answer, rules, ...question }, choice)).toEqual(expected);
+      const question = draw('grid-puzzle', level, seed);
+      for (const choice of wrongChoices(question)) {
+        const missed = missedRules(question, choice);
+        expect(missed.map(({ attribute }) => attribute)).toEqual(wrongFeatures(question, choice));
+        for (const use of missed) {
+          if (staysTheSame(question, use.attribute!)) expect(use.rule).toBe('unchanged');
+          else expect(question.rules).toContainEqual(use);
+        }
+      }
+    });
+  });
+
+  it('of a grid puzzle can’t be named when a feature changes over the grid without a rule', async () => {
+    await forAnyQuestion((level, seed) => {
+      const question = draw('grid-puzzle', level, seed);
+      const unexplained = { ...question, rules: [] };
+      for (const choice of wrongChoices(question)) {
+        const changing = wrongFeatures(question, choice).find(feature => !staysTheSame(question, feature));
+        if (changing) expect(() => missedRules(unexplained, choice)).toThrow(`The ${changing} of the grid-puzzle question changes without a rule`);
       }
     });
   });

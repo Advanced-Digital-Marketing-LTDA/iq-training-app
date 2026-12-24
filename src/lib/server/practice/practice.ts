@@ -3,7 +3,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Database } from '../db/client.js';
 import { practiceQuestions, users } from '../db/schema.js';
-import { practiceQuestion, type Question } from '../questions/index.js';
+import { PRACTICE_TYPES, practiceQuestion, type Question } from '../questions/index.js';
 import type { RuleUse } from '../questions/question.js';
 import { FIRST_STEP, levelAt, stepAfter } from './difficulty.js';
 import { missedRules } from './missed-rules.js';
@@ -46,6 +46,15 @@ function refuse(logger: Logger, userId: string, questionId: number, reason: Refu
 
 const questionOf = (logger: Logger, { type, level, seed }: Row): Question => practiceQuestion(logger, type, level, seed);
 
+/** The type of a stored question. The column takes any text, so it is checked here. */
+function typeOf(logger: Logger, userId: string, { id, type }: Pick<Row, 'id' | 'type'>): PracticeType {
+  const known = PRACTICE_TYPES.find(name => name === type);
+  if (known) return known;
+  const err = new Error(`Practice question ${id} has the unknown type "${type}"`);
+  logger.error({ userId, questionId: id, type, err }, 'Practice question has an unknown type');
+  throw err;
+}
+
 function show(logger: Logger, row: Row): ShownQuestion {
   const { type, level, prompt, options } = questionOf(logger, row);
   return { id: row.id, type, level, prompt, options };
@@ -80,8 +89,8 @@ async function resume(db: Transaction, logger: Logger, userId: string): Promise<
 async function askNew(db: Transaction, logger: Logger, userId: string): Promise<ShownQuestion> {
   const own = eq(practiceQuestions.userId, userId);
   const done = await db.$count(practiceQuestions, own);
-  const recent = await db.select({ type: practiceQuestions.type }).from(practiceQuestions).where(own).orderBy(desc(practiceQuestions.id)).limit(RECENT);
-  const type = nextType(recent.map(row => row.type as PracticeType), done, items => items[randomInt(items.length)]!);
+  const recent = await db.select({ id: practiceQuestions.id, type: practiceQuestions.type }).from(practiceQuestions).where(own).orderBy(desc(practiceQuestions.id)).limit(RECENT);
+  const type = nextType(recent.map(row => typeOf(logger, userId, row)), done, items => items[randomInt(items.length)]!);
   const step = await nextStep(db, userId, type);
   const drawn = { type, step, level: levelAt(step), seed: randomInt(SEEDS) };
   const [row] = await db
@@ -113,11 +122,19 @@ async function ownQuestion(db: Database, logger: Logger, userId: string, questio
   return row ?? refuse(logger, userId, questionId, 'not-found');
 }
 
-const explain = (question: Question, choice: number): Explanation => ({ isRight: choice === question.answer, choice, answer: question.answer, missed: missedRules(question, choice) });
+function explain(logger: Logger, { userId, id }: Row, question: Question, choice: number): Explanation {
+  try {
+    return { isRight: choice === question.answer, choice, answer: question.answer, missed: missedRules(question, choice) };
+  } catch (err) {
+    logger.error({ userId, questionId: id, choice, err }, 'Practice answer could not be explained');
+    throw err;
+  }
+}
 
 /** What the user was told when they answered. Throws when the stored result says something else, which means that the generator changed. */
-function explainAnswered(logger: Logger, { userId, id, isRight }: Row, question: Question, choice: number): Explanation {
-  const explanation = explain(question, choice);
+function explainAnswered(logger: Logger, row: Row, question: Question, choice: number): Explanation {
+  const { userId, id, isRight } = row;
+  const explanation = explain(logger, row, question, choice);
   if (explanation.isRight !== isRight) {
     const err = new Error(`Practice question ${id} no longer gives the stored result`);
     logger.error({ userId, questionId: id, stored: isRight, now: explanation.isRight, err }, 'Practice question changed after it was answered');
@@ -128,9 +145,10 @@ function explainAnswered(logger: Logger, { userId, id, isRight }: Row, question:
 
 /** Records the user's answer. It can't be changed, but sending the same one again gives the same result. */
 export async function answerQuestion(db: Database, logger: Logger, userId: string, questionId: number, choice: number): Promise<Explanation> {
-  const question = questionOf(logger, await ownQuestion(db, logger, userId, questionId));
+  const row = await ownQuestion(db, logger, userId, questionId);
+  const question = questionOf(logger, row);
   if (!Number.isInteger(choice) || question.options[choice] === undefined) refuse(logger, userId, questionId, 'no-such-option');
-  const result = explain(question, choice);
+  const result = explain(logger, row, question, choice);
   const [saved] = await db
     .update(practiceQuestions)
     .set({ choice, isRight: result.isRight, answeredAt: sql`clock_timestamp()`, timeTakenMs: sql`round(extract(epoch from clock_timestamp() - ${practiceQuestions.shownAt}) * 1000)` })

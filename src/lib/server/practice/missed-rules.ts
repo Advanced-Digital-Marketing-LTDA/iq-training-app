@@ -1,4 +1,4 @@
-import type { Attribute, Figure } from '../questions/figure.js';
+import { allEqual, type Attribute, type Figure } from '../questions/figure.js';
 import type { Question, RuleUse } from '../questions/question.js';
 import { mirrorShape, turnKey } from '../questions/shapes.js';
 
@@ -7,10 +7,15 @@ const PADDING = new Set(['extra-hole', 'extra-name', 'shuffled']);
 
 const byName = (uses: readonly RuleUse[]): RuleUse[] => [...new Map(uses.map(use => [use.rule, use])).values()];
 
-/** The rules of the features that the chosen figure gets wrong. A feature without a rule stays the same all over the grid. */
-function missedFeatures(rules: readonly RuleUse[], chosen: Figure, right: Figure): RuleUse[] {
+/** The rules of the features that the chosen figure gets wrong. What such a feature teaches without a rule is that it stays the same all over the grid. */
+function missedFeatures(rules: readonly RuleUse[], figures: readonly Figure[], chosen: Figure, right: Figure): RuleUse[] {
   const wrong = (Object.keys(right) as Attribute[]).filter(attribute => chosen[attribute] !== right[attribute]);
-  return wrong.map(attribute => rules.find(use => use.attribute === attribute) ?? { rule: 'unchanged', attribute });
+  return wrong.map(attribute => {
+    if (allEqual(figures.map(figure => figure[attribute]))) return { rule: 'unchanged', attribute };
+    const missed = rules.find(use => use.attribute === attribute);
+    if (!missed) throw new RangeError(`The ${attribute} of the grid-puzzle question changes without a rule`);
+    return missed;
+  });
 }
 
 /** With two series that take turns, only the rule of a series that went wrong. The first rule says that they take turns. */
@@ -25,7 +30,7 @@ export function missedRules(question: Question, choice: number): RuleUse[] {
   if (choice === answer) return [];
   switch (type) {
     case 'grid-puzzle':
-      return missedFeatures(rules, options[choice]!, options[answer]!);
+      return missedFeatures(rules, question.prompt.figures, options[choice]!, options[answer]!);
     case 'number-series':
       return missedSeries(rules, options[choice]!, options[answer]!);
     case 'mental-rotation':
