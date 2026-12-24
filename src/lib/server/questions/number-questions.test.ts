@@ -21,6 +21,8 @@ const share = (answers: boolean[]) => answers.filter(Boolean).length / answers.l
 
 describe('number-series', () => {
   const costs: Record<string, number> = { add: 1, multiply: 2, 'growing-step': 3, 'sum-of-two': 4, 'multiply-add': 5, interleave: 1 };
+  /** Seen by a person, though never drawn on purpose. */
+  const unintended: Record<string, number> = { 'difference-of-two': 4 };
   const nearly = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   /** Next number under each rule that explains the whole list; `least` is how many numbers it takes to show the rule. */
   const next: Record<string, { least: number; of: (v: number[]) => number[] }> = {
@@ -28,9 +30,10 @@ describe('number-series', () => {
     multiply: { least: 3, of: v => [1 / 3, 1 / 2, 2, 3].filter(r => v.every((x, i) => i === 0 || nearly(x, v[i - 1]! * r))).map(r => v.at(-1)! * r) },
     'growing-step': { least: 4, of: v => range(-20, 20).filter(g => g !== 0 && v.every((x, i) => i < 2 || x - v[i - 1]! === v[i - 1]! - v[i - 2]! + g)).map(g => 2 * v.at(-1)! - v.at(-2)! + g) },
     'sum-of-two': { least: 4, of: v => (v.every((x, i) => i < 2 || x === v[i - 1]! + v[i - 2]!) ? [v.at(-1)! + v.at(-2)!] : []) },
+    'difference-of-two': { least: 4, of: v => (v.every((x, i) => i < 2 || x === v[i - 2]! - v[i - 1]!) ? [v.at(-2)! - v.at(-1)!] : []) },
     'multiply-add': { least: 4, of: v => [2, 3].flatMap(r => range(-9, 9).filter(c => c !== 0 && v.every((x, i) => i === 0 || x === v[i - 1]! * r + c)).map(c => v.at(-1)! * r + c)) }
   };
-  const explain = (v: number[]) => Object.entries(next).flatMap(([rule, { least, of }]) => (v.length >= least ? of(v).map(value => ({ rules: [rule], cost: costs[rule]!, value })) : []));
+  const explain = (v: number[]) => Object.entries(next).flatMap(([rule, { least, of }]) => (v.length >= least ? of(v).map(value => ({ rules: [rule], cost: ({ ...costs, ...unintended })[rule]!, value })) : []));
   /** Every way to read the list, as one series or as two taking turns, with what comes next. */
   function readings(terms: number[], missing: number) {
     const one = explain(terms).map(({ rules, cost, value }) => {
@@ -45,7 +48,8 @@ describe('number-series', () => {
   it.each(levels)('has one next number whichever rule is found, and names the simplest, at level %i', level => {
     // At level 3, seeds 2494 and 2695 once paired two series that together make one simple series.
     // Seeds 521 and 583 at level 5, 49 at level 8 and 48 at level 10 once drew a series that never changed.
-    for (const seed of [...Array(SEEDS).keys(), 521, 583, 2494, 2695]) {
+    // Seed 567 at level 9 once also read as each number being the gap between the two before it.
+    for (const seed of [...Array(SEEDS).keys(), 521, 567, 583, 2494, 2695]) {
       const { prompt, options, answer, rules } = draw('number-series', level, seed);
       const found = readings(prompt.terms, prompt.missing);
       expect(new Set(found.map(reading => reading.next.map(value => value.toFixed(6)).join())), `level ${level} seed ${seed}`).toEqual(new Set([options[answer]!.map(value => value.toFixed(6)).join()]));
@@ -100,50 +104,68 @@ describe('number-series', () => {
 describe('number-grid', () => {
   const costs: Record<string, number> = { step: 1, sum: 2, difference: 3, product: 4, weighted: 7, 'then-add': 3, 'then-multiply': 6 };
   /** What a person could see in a grid though it is never drawn on purpose. */
-  const unintended: Record<string, number> = { evenly: 1, 'one-plus': 1, 'one-times': 2, total: 3, 'one-times-plus': 5 };
+  const unintended: Record<string, number> = { evenly: 1, larger: 2, smaller: 2, divide: 4, 'one-plus': 1, 'one-times': 2, 'one-total': 3, total: 3, 'one-times-plus': 5 };
   type Line = [number, number, number];
   const first: Record<string, (a: number, b: number) => number> = { sum: (a, b) => a + b, difference: (a, b) => Math.abs(a - b), product: (a, b) => a * b };
-  /** Every rule in the family, as a test of one finished line. */
-  const family: { rules: string[]; holds: (line: Line) => boolean }[] = [
-    ...range(-60, 60).filter(d => d !== 0).map(d => ({ rules: ['step'], holds: ([a, b, c]: Line) => b === a + d && c === b + d })),
-    ...[...Object.entries(first), ['difference', (a: number, b: number) => a - b] as const, ['difference', (a: number, b: number) => b - a] as const].flatMap(([rule, of]) => [
-      { rules: [rule], holds: ([a, b, c]: Line) => c === of(a, b) },
-      ...range(-9, 9).filter(k => k !== 0).map(k => ({ rules: [rule, 'then-add'], holds: ([a, b, c]: Line) => c === of(a, b) + k })),
-      ...range(2, 4).map(k => ({ rules: [rule, 'then-multiply'], holds: ([a, b, c]: Line) => c === of(a, b) * k }))
-    ]),
-    { rules: ['evenly'], holds: ([a, b, c]: Line) => b - a === c - b },
-    // The third number is one of the others plus, or times, the same amount in every line.
-    ...[0, 1].flatMap(place => [
-      ...range(-300, 300).map(k => ({ rules: ['one-plus'], holds: (line: Line) => line[2] === line[place]! + k })),
-      ...[2, 3].flatMap(m => range(-9, 9).map(k => ({ rules: ['one-times-plus'], holds: (line: Line) => line[2] === line[place]! * m + k }))),
-      ...range(1, 12).flatMap(top => range(1, 12).map(bottom => ({ rules: ['one-times'], holds: (line: Line) => line[2] * bottom === line[place]! * top })))
-    ]),
-    ...range(0, 200).map(total => ({ rules: ['total'], holds: ([a, b, c]: Line) => a + b + c === total })),
-    ...[[1, 2], [2, 1], [1, 3], [3, 1]].map(([p, q]) => ({ rules: ['weighted'], holds: ([a, b, c]: Line) => c === p! * a + q! * b }))
+  const evenly = (a: number, b: number) => (b > 0 && a % b === 0 ? a / b : Number.NaN);
+  const operations: [string, (a: number, b: number) => number][] = [
+    ...Object.entries(first),
+    ['difference', (a, b) => a - b],
+    ['difference', (a, b) => b - a],
+    ['larger', Math.max],
+    ['smaller', Math.min],
+    ['divide', evenly],
+    ['divide', (a, b) => evenly(b, a)]
   ];
-  const costOf = (rules: string[]) => rules.reduce((sum, rule) => sum + ({ ...costs, ...unintended })[rule]!, 0);
-  /** Every rule that explains the finished grid, read across or down. */
-  function readings(v: number[]) {
-    const across: Line[] = [0, 3, 6].map(i => [v[i]!, v[i + 1]!, v[i + 2]!]);
-    const down: Line[] = [0, 1, 2].map(i => [v[i]!, v[i + 3]!, v[i + 6]!]);
-    return family.filter(({ holds }) => across.every(holds) || down.every(holds)).map(({ rules }) => rules);
+  const timesFrom = (from: number, to: number) => (from !== 0 ? to / from : to === 0 ? null : Number.NaN);
+  const whether = (fits: boolean) => (fits ? 0 : Number.NaN);
+  /**
+   * Every rule in the family, as an amount that has to be the same in every line. A line the rule
+   * can't explain gives NaN, and one that any amount explains gives null.
+   */
+  const family: { rules: string[]; amount: (line: Line) => number | null }[] = [
+    { rules: ['step'], amount: ([a, b, c]) => (a !== b && b - a === c - b ? b - a : Number.NaN) },
+    { rules: ['evenly'], amount: ([a, b, c]) => whether(b - a === c - b) },
+    ...operations.flatMap(([rule, of]) => [
+      { rules: [rule], amount: ([a, b, c]: Line) => whether(c === of(a, b)) },
+      { rules: [rule, 'then-add'], amount: ([a, b, c]: Line) => c - of(a, b) },
+      { rules: [rule, 'then-multiply'], amount: ([a, b, c]: Line) => timesFrom(of(a, b), c) }
+    ]),
+    // The third number depends on only one of the others.
+    ...[0, 1].flatMap(place => [
+      { rules: ['one-plus'], amount: (line: Line) => line[2] - line[place]! },
+      { rules: ['one-total'], amount: (line: Line) => line[2] + line[place]! },
+      { rules: ['one-times'], amount: (line: Line) => timesFrom(line[place]!, line[2]) },
+      ...[2, 3, 4].map(factor => ({ rules: ['one-times-plus'], amount: (line: Line) => line[2] - factor * line[place]! }))
+    ]),
+    { rules: ['total'], amount: ([a, b, c]) => a + b + c },
+    ...[[1, 2], [2, 1], [1, 3], [3, 1]].map(([p, q]) => ({ rules: ['weighted'], amount: ([a, b, c]: Line) => whether(c === p! * a + q! * b) }))
+  ];
+  function agree(amounts: (number | null)[]) {
+    const known = amounts.filter(amount => amount !== null);
+    return known.length > 0 && known.every(amount => Math.abs(amount - known[0]!) < 1e-9);
   }
+  const costOf = (rules: string[]) => rules.reduce((sum, rule) => sum + ({ ...costs, ...unintended })[rule]!, 0);
+  const linesOf = (v: number[]): Line[] => [0, 3, 6].map(i => [v[i]!, v[i + 1]!, v[i + 2]!]);
+  const turned = (v: number[]) => [0, 3, 6, 1, 4, 7, 2, 5, 8].map(i => v[i]!);
+  /** Every rule that explains the finished grid, read across or down. */
+  const readings = (v: number[]) => family.filter(({ amount }) => [v, turned(v)].some(cells => agree(linesOf(cells).map(amount)))).map(({ rules }) => rules);
 
   /** For each rule that fits both finished rows or columns, a test of the number that would complete the last one. */
   function finished(v: number[]) {
-    const across: Line[] = [[v[0]!, v[1]!, v[2]!], [v[3]!, v[4]!, v[5]!]];
-    const down: Line[] = [[v[0]!, v[3]!, v[6]!], [v[1]!, v[4]!, v[7]!]];
-    return family.flatMap(({ holds }) => [
-      ...(across.every(holds) ? [(value: number) => holds([v[6]!, v[7]!, value])] : []),
-      ...(down.every(holds) ? [(value: number) => holds([v[2]!, v[5]!, value])] : [])
-    ]);
+    return [v, turned(v)].flatMap(cells => {
+      const [one, two, [a, b]] = linesOf(cells) as [Line, Line, Line];
+      return family.filter(({ amount }) => agree([amount(one), amount(two)])).map(({ amount }) => (value: number) => agree([amount(one), amount(two), amount([a, b, value])]));
+    });
   }
 
   it.each(levels)('has exactly one option that fits any rule, and names the simplest, at level %i', level => {
     // Seeds 275, 435 and 750 once drew grids that also worked as the gap between two numbers, 818, 1477 and 1491 ones
     // where each line had even steps of its own, 644 one where every line had the same total, 12 and 950 ones
     // where the third number was the second plus a constant, and 12 and 98 ones where it was twice the second plus a constant.
-    for (const seed of [...Array(SEEDS).keys(), 12, 275, 435, 644, 750, 818, 950, 98, 1477, 1491]) {
+    // At levels 2 to 6, seeds 16, 77, 516 and 5 once also gave the larger, the average, half the gap and the smaller of two numbers,
+    // 27 and 201 ones that added more than 9, and 45 and 129 ones where two numbers in every line had the same total.
+    for (const seed of [...Array(SEEDS).keys(), 77, 98, 129, 201, 275, 435, 516, 644, 750, 818, 950, 1477, 1491]) {
       const { prompt, options, answer, rules } = draw('number-grid', level, seed);
       expect(prompt.cells).toHaveLength(8);
       expect(options).toHaveLength(6);
@@ -172,23 +194,24 @@ describe('number-grid', () => {
   });
 
   it('draws every size of step, added number, factor and weight', () => {
-    const seen: Record<string, Set<number>> = { step: new Set(), 'then-add': new Set(), 'then-multiply': new Set(), weighted: new Set() };
+    const seen: Record<string, number[]> = { step: [], 'then-add': [], 'then-multiply': [], weighted: [] };
     for (const level of [1, 5, 7, 8]) {
       for (let seed = 0; seed < 1500; seed++) {
         const { prompt, options, answer, rules } = draw('number-grid', level, seed);
         const v = [...prompt.cells, options[answer]!];
-        const own = family.filter(({ rules: names, holds }) => names.join() === rules.map(({ rule }) => rule).join() && [0, 3, 6].every(i => holds([v[i]!, v[i + 1]!, v[i + 2]!])));
+        const own = family.filter(({ rules: names, amount }) => names.join() === rules.map(({ rule }) => rule).join() && agree(linesOf(v).map(amount)));
         if (own.length !== 1) continue;
         const [a, b, c] = v as Line;
         const kind = rules.at(-1)!.rule;
         const base = first[rules[0]!.rule]?.(a, b) ?? 0;
-        seen[kind]?.add({ step: b - a, 'then-add': c - base, 'then-multiply': c / base, weighted: (c - a - b) / (c - 2 * a - b === 0 || c - 3 * a - b === 0 ? a : -b) }[kind]!);
+        seen[kind]?.push({ step: b - a, 'then-add': c - base, 'then-multiply': c / base, weighted: (c - a - b) / (c - 2 * a - b === 0 || c - 3 * a - b === 0 ? a : -b) }[kind]!);
       }
     }
-    const sizes = (set: Set<number>) => [...set].filter(value => !Number.isNaN(value)).sort((a, b) => a - b);
+    const sizes = (all: number[], least = 1) => [...new Set(all)].filter(value => all.filter(other => other === value).length >= least).sort((a, b) => a - b);
     expect(sizes(seen.step!)).toEqual([...range(-12, -1), ...range(1, 12)]);
     expect(sizes(seen['then-add']!)).toEqual([...range(-9, -1), ...range(1, 9)]);
-    expect(sizes(seen['then-multiply']!)).toEqual([2, 3, 4]);
+    // A factor seen only a few times comes from a grid that was drawn downwards and happens to read across too.
+    expect(sizes(seen['then-multiply']!, 10)).toEqual([2, 3, 4]);
     expect(sizes(seen.weighted!)).toEqual([-2, -1, 1, 2]);
   });
 
@@ -199,9 +222,7 @@ describe('number-grid', () => {
       const of = first[rules[0]!.rule]!;
       const v = [...prompt.cells, options[answer]!];
       const own = rules.map(({ rule }) => rule).join();
-      const directions = [v, [0, 3, 6, 1, 4, 7, 2, 5, 8].map(i => v[i]!)].filter(cells =>
-        family.some(({ rules: names, holds }) => names.join() === own && [0, 3, 6].every(i => holds([cells[i]!, cells[i + 1]!, cells[i + 2]!])))
-      );
+      const directions = [v, turned(v)].filter(cells => family.some(({ rules: names, amount }) => names.join() === own && agree(linesOf(cells).map(amount))));
       expect(directions.length, name).toBeGreaterThan(0);
       offered.push(directions.some(cells => options.includes(of(cells[6]!, cells[7]!))));
     });
@@ -347,6 +368,8 @@ describe('missing-operator', () => {
     }
     return sum(...numbers);
   }
+  /** Whether every step on the way is a whole number. */
+  const whole = (numbers: number[], operators: string[]) => numbers.every((_, end) => Number.isInteger(work(numbers.slice(0, end + 1), operators.slice(0, end))));
   const every = (length: number): string[][] => (length === 0 ? [[]] : every(length - 1).flatMap(rest => Object.keys(symbols).map(symbol => [...rest, symbol])));
 
   it.each(levels)('has exactly one set of operators that gives the result at level %i', level => {
@@ -364,15 +387,27 @@ describe('missing-operator', () => {
   it('keeps to whole results from 0 and small numbers, so no step needs a fraction', () => {
     everyQuestion('missing-operator', ({ prompt, options, answer }, name) => {
       expect(Number.isInteger(prompt.result) && prompt.result >= 0, name).toBe(true);
-      for (const number of prompt.numbers) expect(number >= 2 && number <= 99, name).toBe(true);
-      const operators = options[answer]!;
-      prompt.numbers.forEach((_, end) => expect(Number.isInteger(work(prompt.numbers.slice(0, end + 1), operators.slice(0, end))), name).toBe(true));
+      prompt.numbers.forEach((number, i) => expect(number >= 2 && number <= (i === 0 ? 999 : 99), name).toBe(true));
+      expect(whole(prompt.numbers, options[answer]!), name).toBe(true);
     });
   });
 
-  it.each(levels.filter(level => level > 1))('cannot be guessed from the options alone at level %i', level => {
+  it('offers at least two wrong options that divide evenly too', () => {
+    everyQuestion('missing-operator', ({ prompt, options }, name) => {
+      expect(options.filter(option => whole(prompt.numbers, option)).length, name).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  it.each(levels)('hardly ever repeats a question at level %i', level => {
+    const SAMPLE = 300;
+    const seen = new Set(Array.from({ length: SAMPLE }, (_, seed) => draw('missing-operator', level, seed).prompt.numbers.join()));
+    expect(seen.size / SAMPLE).toBeGreaterThan(0.9);
+  }, 60_000);
+
+  it.each(levels.filter(level => level > 1))('cannot be guessed without working out the result at level %i', level => {
     const count = (option: string[], symbol: string) => option.filter(operator => operator === symbol).length;
-    const guesses: Record<string, (option: string[], options: string[][]) => number> = {
+    const guesses: Record<string, (option: string[], options: string[][], numbers: number[]) => number> = {
+      'divides evenly': (option, _, numbers) => Number(whole(numbers, option)),
       hardest: option => option.reduce((sum, operator) => sum + costs[operator]!, 0),
       easiest: option => -option.reduce((sum, operator) => sum + costs[operator]!, 0),
       'most like the others': (option, options) => options.flatMap(other => other.filter((operator, i) => operator === option[i])).length,
@@ -382,14 +417,14 @@ describe('missing-operator', () => {
     const right = new Map<string, number>();
     const SAMPLE = 400;
     for (let seed = 0; seed < SAMPLE; seed++) {
-      const { options, answer } = draw('missing-operator', level, seed);
+      const { prompt, options, answer } = draw('missing-operator', level, seed);
       for (const [name, score] of Object.entries(guesses)) {
-        const scores = options.map(option => score(option, options));
+        const scores = options.map(option => score(option, options, prompt.numbers));
         const best = Math.max(...scores);
         // A tie is split evenly, as a guesser would.
         if (scores[answer] === best) right.set(name, (right.get(name) ?? 0) + 1 / scores.filter(value => value === best).length);
       }
     }
     for (const [name, hits] of right) expect(hits / SAMPLE, `${name} at level ${level}`).toBeLessThan(0.4);
-  });
+  }, 60_000);
 });

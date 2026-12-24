@@ -8,14 +8,19 @@ const MAX_TERM = 999;
 const SMALL_NUMBERS = Array.from({ length: 12 }, (_, i) => i + 1);
 const INTERLEAVE = { rule: 'interleave', cost: 1 };
 
-interface SeriesRule {
-  rule: string;
+/** A way to read a list. */
+interface SeriesReading {
   cost: number;
   /** How many numbers it takes to tell the rule apart from chance. */
   least: number;
-  draw(random: Random, length: number): number[];
   /** The next number if the rule explains the list, or null if it does not. */
   next(terms: readonly number[]): number | null;
+}
+
+/** A reading that series are drawn from. */
+interface SeriesRule extends SeriesReading {
+  rule: string;
+  draw(random: Random, length: number): number[];
 }
 
 /** Builds a list by working out each number from the ones before it. */
@@ -98,6 +103,13 @@ const RULES: readonly SeriesRule[] = [
   }
 ];
 
+/** Each number is what is left when the last one is taken from the one before it. Never drawn, but a series that also reads this way must not have another answer. */
+const DIFFERENCE_OF_TWO: SeriesReading = {
+  cost: 4,
+  least: 4,
+  next: terms => (terms.slice(2).every((term, i) => term === terms[i]! - terms[i + 1]!) ? terms.at(-2)! - terms.at(-1)! : null)
+};
+
 interface Reading {
   cost: number;
   next: number[];
@@ -105,7 +117,7 @@ interface Reading {
 
 /** Every single rule that explains the list, with the next `count` numbers it gives. */
 function readSingle(terms: readonly number[], count: number): Reading[] {
-  return RULES.filter(({ least, next }) => terms.length >= least && next(terms) !== null).map(({ cost, next }) => ({
+  return [...RULES, DIFFERENCE_OF_TWO].filter(({ least, next }) => terms.length >= least && next(terms) !== null).map(({ cost, next }) => ({
     cost,
     next: extend(terms, terms.length + count, soFar => next(soFar)!).slice(terms.length)
   }));

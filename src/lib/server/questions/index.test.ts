@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { captureLogs } from '../testing/log-capture.js';
@@ -83,8 +84,8 @@ describe('a stored type, level and seed', () => {
     },
     {
       type: 'number-grid',
-      prompt: { cells: [12, 9, 4, 5, 11, 12, 14, 17] },
-      right: 13
+      prompt: { cells: [10, 2, 21, 3, 5, 17, 3, 3] },
+      right: 15
     },
     {
       type: 'odd-one-out',
@@ -103,13 +104,29 @@ describe('a stored type, level and seed', () => {
     },
     {
       type: 'missing-operator',
-      prompt: { numbers: [42, 8, 3, 11, 8], result: 358 },
+      prompt: { numbers: [17, 12, 3, 9, 3], result: 219 },
       right: ['×', '+', '+', '+']
     }
   ])('still gives the same $type question', ({ type, prompt, right }) => {
     const question = kinds.find(kind => kind.type === type)!.ask(type, 5, 7);
     expect('figures' in question.prompt ? question.prompt.figures.map(short) : question.prompt).toEqual(prompt);
     expect(short(question.options[question.answer])).toEqual(right);
+  });
+
+  // The questions above show what one looks like. These cover 50 seeds at every level.
+  it.each([
+    ['grid-puzzle', 'f5e5f496a760df4d'],
+    ['number-series', '503e809caa083211'],
+    ['number-grid', '7832d0f2a34c213c'],
+    ['odd-one-out', '5d68526523c50f93'],
+    ['figure-sequence', '949f7e8ca76571fa'],
+    ['balance-puzzle', '3166d18659ffce53'],
+    ['missing-operator', '909ec629e288b8dd']
+  ])('still gives the same %s questions at every level', (type, digest) => {
+    const { ask } = kinds.find(kind => kind.type === type)!;
+    const hash = createHash('sha256');
+    for (let l = MIN_LEVEL; l <= MAX_LEVEL; l++) for (let s = 0; s < 50; s++) hash.update(JSON.stringify(ask(type, l, s)));
+    expect(hash.digest('hex').slice(0, 16)).toBe(digest);
   });
 });
 

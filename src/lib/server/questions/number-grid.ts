@@ -33,10 +33,16 @@ const OPERATIONS: readonly Operation[] = [
   { rule: 'product', cost: 4, of: (a, b) => a * b }
 ];
 
-/** Subtracting in a fixed order. Never drawn, but a grid that also reads this way must not have another answer. */
-const ORDERED_DIFFERENCES: readonly Operation[] = [
+const inWholeNumbers = (a: number, b: number) => (b > 0 && a % b === 0 ? a / b : Number.NaN);
+
+/** Operations a person might see. Never drawn, but a grid that also reads this way must not have another answer. */
+const SEEN_OPERATIONS: readonly Operation[] = [
   { rule: 'difference', cost: 3, of: (a, b) => a - b },
-  { rule: 'difference', cost: 3, of: (a, b) => b - a }
+  { rule: 'difference', cost: 3, of: (a, b) => b - a },
+  { rule: 'larger', cost: 2, of: Math.max },
+  { rule: 'smaller', cost: 2, of: Math.min },
+  { rule: 'divide', cost: 4, of: inWholeNumbers },
+  { rule: 'divide', cost: 4, of: (a, b) => inWholeNumbers(b, a) }
 ];
 
 const WEIGHTS = [[1, 2], [2, 1], [1, 3], [3, 1]] as const;
@@ -45,23 +51,52 @@ const drawPairs = (random: Random) => [0, 1, 2].map(() => [random.int(1, 12), ra
 
 const fits = (finished: readonly number[][], of: (a: number, b: number) => number) => finished.every(([a, b, c]) => of(a!, b!) === c);
 
-/** The rules that work out one operation, then add a constant (1 for none) or multiply by one. */
-function operationRules({ rule, cost, of }: Operation): LineRule[] {
-  const variant = (extra: string[], extraCost: number, constants: readonly number[], apply: (value: number, constant: number) => number): LineRule => ({
-    rules: [rule, ...extra],
-    cost: cost + extraCost,
-    drawRows: random => {
-      const constant = random.pick(constants);
-      return drawPairs(random).map(([a, b]) => [a, b, apply(of(a, b), constant)]);
-    },
-    next: (finished, a, b) => constants.filter(constant => fits(finished, (x, y) => apply(of(x, y), constant))).map(constant => apply(of(a, b), constant))
-  });
-  const added = Array.from({ length: MAX_ADDED }, (_, i) => i + 1).flatMap(size => [size, -size]);
-  const factors = Array.from({ length: MAX_FACTOR - 1 }, (_, i) => i + 2);
+/** What the last line gives when every finished line adds the same amount to `of`, however big that amount is. */
+function addsTheSame([first, second]: readonly number[][], of: (a: number, b: number) => number, a: number, b: number): number[] {
+  const [added, other] = [first!, second!].map(line => line[2]! - of(line[0]!, line[1]!));
+  return added === other ? [of(a, b) + added!] : [];
+}
+
+/** What the last line gives when every finished line multiplies `of` by the same amount, a fraction included. A line where `of` gives 0 fits any amount. */
+function multipliesTheSame([first, second]: readonly number[][], of: (a: number, b: number) => number, a: number, b: number): number[] {
+  const [one, two] = [first!, second!].map(line => ({ from: of(line[0]!, line[1]!), to: line[2]! }));
+  const shown = one!.from === 0 ? two! : one!;
+  // Compared without dividing, which could round.
+  return shown.from !== 0 && one!.to * two!.from === two!.to * one!.from ? [(of(a, b) * shown.to) / shown.from] : [];
+}
+
+/** The ways to read one operation: on its own, with an amount added after it, or multiplied by one. */
+function operationReadings({ cost, of }: Operation) {
+  return {
+    alone: { cost, next: (finished, a, b) => (fits(finished, of) ? [of(a, b)] : []) },
+    added: { cost: cost + 3, next: (finished, a, b) => addsTheSame(finished, of, a, b) },
+    multiplied: { cost: cost + 6, next: (finished, a, b) => multipliesTheSame(finished, of, a, b) }
+  } satisfies Record<string, Reading>;
+}
+
+/** The rules that work out one operation, then add a constant or multiply by one. */
+function operationRules(operation: Operation): LineRule[] {
+  const { rule, of } = operation;
+  const { alone, added, multiplied } = operationReadings(operation);
+  const rowsWith = (random: Random, apply: (value: number) => number) => drawPairs(random).map(([a, b]) => [a, b, apply(of(a, b))]);
   return [
-    variant([], 0, [0], value => value),
-    variant([ADDED], 3, added, (value, constant) => value + constant),
-    variant(['then-multiply'], 6, factors, (value, constant) => value * constant)
+    { ...alone, rules: [rule], drawRows: random => rowsWith(random, value => value) },
+    {
+      ...added,
+      rules: [rule, ADDED],
+      drawRows: random => {
+        const constant = random.pick([-1, 1]) * random.int(1, MAX_ADDED);
+        return rowsWith(random, value => value + constant);
+      }
+    },
+    {
+      ...multiplied,
+      rules: [rule, 'then-multiply'],
+      drawRows: random => {
+        const factor = random.int(2, MAX_FACTOR);
+        return rowsWith(random, value => value * factor);
+      }
+    }
   ];
 }
 
@@ -92,43 +127,26 @@ const RULES: readonly LineRule[] = [
   }
 ];
 
-/** The third number depends on only one of the others: that number plus or times the same amount in every line, or two or three times it plus a small amount. */
-const ONE_NUMBER: readonly Reading[] = [0, 1].flatMap((place): Reading[] => [
-  {
-    cost: 1,
-    next: ([first, second], ...last) => {
-      const added = first![2]! - first![place]!;
-      return second![2]! - second![place]! === added ? [last[place]! + added] : [];
-    }
-  },
-  {
-    cost: 2,
-    next: ([first, second], ...last) => {
-      // Compared without dividing, which could round. A line that starts from 0 has no factor.
-      const holds = first![place]! !== 0 && first![2]! * second![place]! === second![2]! * first![place]!;
-      return holds ? [(last[place]! * first![2]!) / first![place]!] : [];
-    }
-  },
-  ...[2, 3].map(factor => ({
-    cost: 5,
-    next: ([first, second]: readonly number[][], ...last: number[]) => {
-      const [added, other] = [first!, second!].map(line => line[2]! - factor * line[place]!);
-      return added === other && Math.abs(added!) <= MAX_ADDED ? [factor * last[place]! + added!] : [];
-    }
-  }))
+/**
+ * The third number depends on only one of the others: that number plus or times the same amount in every line, the same total
+ * with it, or two, three or four times it plus the same amount.
+ */
+const ONE_NUMBER: readonly Reading[] = [(a: number) => a, (_: number, b: number) => b].flatMap((one): Reading[] => [
+  { cost: 2, next: (finished, a, b) => multipliesTheSame(finished, one, a, b) },
+  ...[
+    { factor: 1, cost: 1 },
+    { factor: -1, cost: 3 },
+    { factor: 2, cost: 5 },
+    { factor: 3, cost: 5 },
+    { factor: 4, cost: 5 }
+  ].map(({ factor, cost }): Reading => ({ cost, next: (finished, a, b) => addsTheSame(finished, (x, y) => factor * one(x, y), a, b) }))
 ]);
 
 /** Every line adds up to the same total. */
-const SAME_TOTAL: Reading = {
-  cost: 3,
-  next: ([first, second], a, b) => {
-    const [total, other] = [first!, second!].map(line => line.reduce((sum, value) => sum + value, 0));
-    return total === other ? [total! - a - b] : [];
-  }
-};
+const SAME_TOTAL: Reading = { cost: 3, next: (finished, a, b) => addsTheSame(finished, (x, y) => -x - y, a, b) };
 
 /** All the ways a person might read a grid, drawn from or not. */
-const READINGS: readonly Reading[] = [...RULES, ...ORDERED_DIFFERENCES.flatMap(operationRules), ...ONE_NUMBER, SAME_TOTAL];
+const READINGS: readonly Reading[] = [...RULES, ...SEEN_OPERATIONS.flatMap(operation => Object.values(operationReadings(operation))), ...ONE_NUMBER, SAME_TOTAL];
 
 /** Every answer some rule supports, read across or down, with the rule's cost. */
 function readings(cells: readonly number[]) {
@@ -144,7 +162,12 @@ export function drawNumberGrid(random: Random, level: number): Draft<'number-gri
     const rows = used.drawRows(random);
     const all = eitherDirection(random, rows.flat());
     const answer = all.at(-1)!;
-    const sound = answer >= WRONG_NUMBERS && all.every(value => value >= 0) && readings(all).every(({ cost, value }) => cost >= level && value === answer);
+    const found = readings(all);
+    const sound =
+      answer >= WRONG_NUMBERS &&
+      all.every(value => value >= 0) &&
+      found.some(({ cost }) => cost === level) &&
+      found.every(({ cost, value }) => cost >= level && value === answer);
     return sound ? { cells: all.slice(0, -1), right: answer, lastPair: rows[2]! } : null;
   });
   // What the last line gives when the constant is forgotten. A forgotten factor is not offered, because the answer would stand

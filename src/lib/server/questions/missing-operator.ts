@@ -3,8 +3,13 @@ import { type Random, redrawUntil } from './random.js';
 
 const MOST_OPERATORS = 4;
 const MAX_NUMBER = 99;
+/** A first number that is divided can be bigger, or the hardest levels would keep coming back to the few that divide three times. */
+const MAX_DIVIDED_FIRST = 999;
+const MAX_LATER_NUMBER = 12;
 const MAX_RESULT = 999;
 const WRONG_OPTIONS = 3;
+/** How many wrong options also divide evenly, so that checking the divisions is not enough to find the answer. */
+const EVEN_WRONG_OPTIONS = 2;
 
 const OPERATORS: readonly { operator: Operator; rule: string; cost: number }[] = [
   { operator: '+', rule: 'plus', cost: 1 },
@@ -12,6 +17,9 @@ const OPERATORS: readonly { operator: Operator; rule: string; cost: number }[] =
   { operator: '×', rule: 'times', cost: 2 },
   { operator: '÷', rule: 'divide', cost: 3 }
 ];
+
+/** How many times to draw numbers for one set of options. Some sets have hardly any numbers that suit them. */
+const NUMBER_TRIES = 100;
 
 /** A result as an exact fraction. `whole` is false when some step on the way was not a whole number. */
 interface Worked {
@@ -48,17 +56,51 @@ function fillings(gaps: number): Operator[][] {
   return fillings(gaps - 1).flatMap(rest => OPERATORS.map(({ operator }) => [...rest, operator]));
 }
 
-/** A big first number leaves room to subtract, and a number that is divided straight away is a multiple of what divides it. */
-function drawNumbers(random: Random, operators: readonly Operator[]): number[] {
-  const numbers = [random.int(2, MAX_NUMBER), ...operators.map(() => random.int(2, 12))];
-  return numbers.map((number, i) => {
-    const startsTerm = i === 0 || operators[i - 1] === '+' || operators[i - 1] === '−';
-    if (!startsTerm || operators[i] !== '÷') return number;
-    const divisions = operators.slice(i).findIndex(operator => operator !== '÷');
-    const divisors = numbers.slice(i + 1, divisions === -1 ? undefined : i + 1 + divisions);
-    const divisor = divisors.reduce((product, value) => product * value, 1);
-    return divisor * random.int(1, Math.max(1, Math.floor(MAX_NUMBER / divisor)));
-  });
+const endsTerm = (operator: Operator) => operator === '+' || operator === '−';
+
+const smallestShared = (a: number, b: number) => {
+  let multiple = a;
+  while (multiple % b !== 0) multiple += a;
+  return multiple;
+};
+
+/** What the number at `place` has to be a multiple of for the divisions straight after it to come out whole. */
+function dividedBy(numbers: readonly number[], operators: readonly Operator[], place: number): number {
+  if (place > 0 && !endsTerm(operators[place - 1]!)) return 1;
+  let divisor = 1;
+  for (let i = place; operators[i] === '÷'; i++) divisor *= numbers[i + 1]!;
+  return divisor;
+}
+
+/**
+ * Numbers that suit all the plans, drawn from the last to the first because a number that is divided depends on what divides it.
+ * A big first number leaves room to subtract.
+ */
+function drawNumbers(random: Random, plans: readonly (readonly Operator[])[]): number[] {
+  const numbers: number[] = [];
+  // Divisors are smaller the more of them there are, so that what they divide stays small enough to show.
+  const mostDivisions = Math.max(...plans.map(operators => operators.filter(operator => operator === '÷').length));
+  for (let place = plans[0]!.length; place >= 0; place--) {
+    const divides = plans.some(operators => operators[place - 1] === '÷');
+    const multipleOf = plans.map(operators => dividedBy(numbers, operators, place)).reduce(smallestShared, 1);
+    const mostDivisor = divides ? Math.floor(18 / mostDivisions) : MAX_LATER_NUMBER;
+    let most = place === 0 ? MAX_NUMBER : Math.min(MAX_LATER_NUMBER, mostDivisor);
+    if (multipleOf > 1 && !divides) most = place === 0 ? MAX_DIVIDED_FIRST : MAX_NUMBER;
+    numbers[place] = multipleOf === 1 ? random.int(2, most) : multipleOf * random.int(1, Math.max(1, Math.floor(most / multipleOf)));
+  }
+  return numbers;
+}
+
+/** What the plan gives, or null if that is not a whole number in range or one of the other plans gives it too. */
+function onlyResult(numbers: readonly number[], plan: readonly Operator[], others: readonly (readonly Operator[])[]): number | null {
+  const { top, bottom, whole } = work(numbers, plan);
+  const result = top / bottom;
+  if (!whole || result < 0 || result > MAX_RESULT) return null;
+  const givesSame = (other: readonly Operator[]) => {
+    const worked = work(numbers, other);
+    return worked.top === result * worked.bottom;
+  };
+  return others.some(givesSame) ? null : result;
 }
 
 export function drawMissingOperator(random: Random, level: number): Draft<'missing-operator'> {
@@ -67,19 +109,23 @@ export function drawMissingOperator(random: Random, level: number): Draft<'missi
   const all = plansCosting(level, OPERATORS, MOST_OPERATORS).map(plan => plan.map(({ operator }) => operator));
   const alike = (right: readonly Operator[]) => (level === MIN_LEVEL ? fillings(1) : all.filter(({ length }) => length === right.length));
   const plans = all.filter(right => alike(right).length > WRONG_OPTIONS);
-  // The operators are drawn once and only the numbers again. Drawing both again would favour operators that are easy to find
-  // numbers for, and give the answer away among the other options.
+  // The answer is drawn once, and each set of wrong options gets many tries at its numbers. Drawing them all again every time would
+  // favour operators that are easy to find numbers for, and give the answer away.
   const right = random.pick(plans);
-  const candidates = fillings(right.length);
-  const { numbers, result } = redrawUntil(random, 'numbers with one solution', () => {
-    const drawn = drawNumbers(random, right);
-    const { top, bottom, whole } = work(drawn, right);
-    const value = top / bottom;
-    if (!whole || drawn.some(number => number > MAX_NUMBER) || value < 0 || value > MAX_RESULT) return null;
-    const solutions = candidates.map(filling => work(drawn, filling)).filter(worked => worked.top === value * worked.bottom);
-    return solutions.length === 1 ? { numbers: drawn, result: value } : null;
+  const isWrong = (operators: readonly Operator[]) => operators.join('') !== right.join('');
+  const others = alike(right).filter(isWrong);
+  const otherFillings = fillings(right.length).filter(isWrong);
+  const { numbers, result, wrong } = redrawUntil(random, 'options that divide evenly and numbers with one solution', () => {
+    const wrong = random.shuffle(others).slice(0, WRONG_OPTIONS);
+    const even = wrong.slice(0, EVEN_WRONG_OPTIONS);
+    for (let tries = 0; tries < NUMBER_TRIES; tries++) {
+      const numbers = drawNumbers(random, [right, ...even]);
+      if (numbers.some((number, i) => number > (i === 0 ? MAX_DIVIDED_FIRST : MAX_NUMBER)) || !even.every(operators => work(numbers, operators).whole)) continue;
+      const result = onlyResult(numbers, right, otherFillings);
+      if (result !== null) return { numbers, result, wrong };
+    }
+    return null;
   });
-  const wrong = random.shuffle(alike(right).filter(operators => operators.join('') !== right.join(''))).slice(0, WRONG_OPTIONS);
   return {
     prompt: { numbers, result },
     ...placeAnswer(random, right, wrong),
