@@ -1,7 +1,7 @@
 import { matchesGlob } from 'node:path';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { checkEveryFileRead, patternFor, sortChanged } from './mutation-patterns.mjs';
+import { checkEveryFileRead, patternFor, sortChanged } from './mutation-patterns.js';
 
 describe('patternFor', () => {
   it('matches a route with a parameter, and not the one-letter route its plain path would match', () => {

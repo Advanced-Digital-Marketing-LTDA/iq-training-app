@@ -3,8 +3,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { text } from 'node:stream/consumers';
-import { unmutated } from '../stryker.config.mjs';
-import { checkEveryFileRead, patternFor, sortChanged } from './mutation-patterns.mjs';
+import { unmutated } from '../stryker.config.js';
+import { checkEveryFileRead, patternFor, sortChanged } from './mutation-patterns.js';
 
 if (process.argv.length > 2) throw new Error('Pass the changed files on stdin, not as arguments');
 const { files, notMutated } = sortChanged(await text(process.stdin), unmutated);
@@ -17,7 +17,7 @@ if (files.length === 0) {
 }
 console.log(`Mutating ${files.length} changed file(s):\n${files.join('\n')}`);
 // Started without npx, which passes arguments through a shell that turns an escaped [id] back into a plain one.
-const stryker = spawn(process.execPath, ['node_modules/@stryker-mutator/core/bin/stryker.js', 'run', 'stryker.changed.config.mjs', '--mutate', files.map(patternFor).join(',')], { stdio: ['ignore', 'pipe', 'inherit'] });
+const stryker = spawn(process.execPath, ['node_modules/@stryker-mutator/core/bin/stryker.js', 'run', 'stryker.changed.config.js', '--mutate', files.map(patternFor).join(',')], { stdio: ['ignore', 'pipe', 'inherit'] });
 let output = '';
 stryker.stdout.setEncoding('utf8').on('data', chunk => {
   output += chunk;

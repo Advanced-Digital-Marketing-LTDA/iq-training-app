@@ -75,7 +75,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           git diff --name-only -z --diff-filter=AMR "origin/$BASE_REF...HEAD" -- src > "$RUNNER_TEMP/changed-files"
-          node scripts/mutate-changed.mjs < "$RUNNER_TEMP/changed-files"
+          node scripts/mutate-changed.js < "$RUNNER_TEMP/changed-files"
       - name: Mutation test all files
         if: github.event_name == 'push'
         run: npm run test:mutation
