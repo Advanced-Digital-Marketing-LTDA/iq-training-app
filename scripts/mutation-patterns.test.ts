@@ -1,7 +1,7 @@
 import { matchesGlob } from 'node:path';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { checkEveryFileRead, patternFor } from './mutation-patterns.mjs';
+import { checkEveryFileRead, patternFor, sortChanged } from './mutation-patterns.js';
 
 describe('patternFor', () => {
   it('matches a route with a parameter, and not the one-letter route its plain path would match', () => {
@@ -20,8 +20,35 @@ describe('patternFor', () => {
     );
   });
 
+  it('matches a name holding * or ? and none of the files a wildcard would match', () => {
+    for (const [file, other] of [['src/lib/a*b.ts', 'src/lib/axb.ts'], ['src/lib/a?b.ts', 'src/lib/axb.ts']] as const) {
+      const pattern = patternFor(file);
+      expect(matchesGlob(file, pattern)).toBe(true);
+      expect(matchesGlob(other, pattern)).toBe(false);
+    }
+  });
+
+  it('refuses a name with a comma, which Stryker would read as two patterns', () => {
+    expect(() => patternFor('src/lib/a,b.ts')).toThrow('src/lib/a,b.ts has a comma in its name, which Stryker reads as two patterns; rename it');
+  });
+
   it('refuses a path no pattern can match, instead of leaving the file out', () => {
     expect(() => patternFor('src/lib/{a,b}.ts')).toThrow('No pattern matches src/lib/{a,b}.ts, so Stryker would skip it');
+  });
+});
+
+describe('sortChanged', () => {
+  it('separates the files to mutate from those only other tests cover, and leaves tests out of both', () => {
+    const list = ['src/lib/a.ts', 'src/lib/a.test.ts', 'src/lib/caf\u00e9 "b".ts', 'src/cli/migrate.ts', 'src/app.css'].map(file => `${file}\0`).join('');
+    expect(sortChanged(list, ['src/**/*.test.ts', 'src/cli/**'])).toEqual({ files: ['src/lib/a.ts', 'src/lib/caf\u00e9 "b".ts'], notMutated: ['src/cli/migrate.ts', 'src/app.css'] });
+  });
+
+  it('finds nothing in an empty list', () => {
+    expect(sortChanged('', [])).toEqual({ files: [], notMutated: [] });
+  });
+
+  it('refuses a list that is not separated by NUL, instead of reading it as one file', () => {
+    expect(() => sortChanged('src/lib/a.ts\nsrc/app.css\n', [])).toThrow('The list of changed files must come from git diff --name-only -z');
   });
 });
 

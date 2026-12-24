@@ -8,8 +8,10 @@ export interface CapturedLogs {
   raw: () => string;
 }
 
+const EVERYTHING: Record<string, string | undefined> = { LOG_LEVEL: 'trace' };
+
 /** A real logger writing JSON lines into memory, so tests can read exactly what production would print. */
-export function captureLogs(service: Service = 'web', env: Record<string, string | undefined> = { LOG_LEVEL: 'trace' }): CapturedLogs {
+export function captureLogs(service: Service = 'web', env = EVERYTHING): CapturedLogs {
   let buffer = '';
   const destination = new Writable({
     write(chunk, _encoding, done) {

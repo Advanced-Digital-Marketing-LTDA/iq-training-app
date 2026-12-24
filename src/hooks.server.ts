@@ -9,7 +9,7 @@ export const init: ServerInit = async () => {
   installProcessHandlers({ logger: log });
   if (building) return;
   const env = loadWebEnv();
-  log.info({ origin: env.ORIGIN, commit: env.SOURCE_COMMIT, logLevel: env.LOG_LEVEL }, 'Web server starting');
+  log.info({ origin: env.ORIGIN, commit: env.SOURCE_COMMIT, logLevel: env.LOG_LEVEL, addressHeader: env.ADDRESS_HEADER ?? 'none' }, 'Web server starting');
   await connectWebDatabase(env.DATABASE_URL, log);
 };
 

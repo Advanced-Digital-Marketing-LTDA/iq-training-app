@@ -44,6 +44,8 @@ export const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/, abort: true })
 
 const coreSchema = z.object({
   ORIGIN: origin,
+  /** Read by adapter-node; here only so that the startup log says which header the rate limit trusts. */
+  ADDRESS_HEADER: z.string().regex(/^[A-Za-z0-9-]+$/, 'must be a header name such as X-Forwarded-For, or left unset').optional(),
   LOG_LEVEL: z.enum(logLevels).default('debug'),
   SOURCE_COMMIT: z.string().regex(/^(?:local|[a-fA-F0-9]{40})$/, 'must be a full GitHub commit SHA or local')
 });

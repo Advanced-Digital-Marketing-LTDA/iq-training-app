@@ -1,8 +1,8 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { isHttpError } from '@sveltejs/kit';
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
-import { CLIENT_ERROR_MAX_BYTES } from '#lib/client-error-limits.js';
+import { describe, expect, it, vi } from 'vitest';
+import { CLIENT_ERROR_MAX_BYTES, clientErrorRate } from '#lib/client-error-limits.js';
 import { captureLogs } from '#lib/server/testing/log-capture.js';
 import { localsFor, requestEvent } from '#lib/server/testing/request-event.js';
 import { POST } from './+server.js';
@@ -16,13 +16,17 @@ const report = {
   stack: 'TypeError: Cannot read properties of undefined\n    at x'
 };
 
-async function post(body: string, contentType: string | null = 'application/json') {
+let visitors = 0;
+/** An address no other test has reported from, so that each test has its own rate limit. */
+const newVisitor = () => `visitor-${(visitors += 1)}`;
+
+async function post(body: string, contentType: string | null = 'application/json', address = newVisitor(), handler = POST) {
   const capture = captureLogs();
   const headers: Record<string, string> = contentType === null ? {} : { 'content-type': contentType };
   const request = new Request('https://a.example/api/client-errors', { method: 'POST', headers, body: new TextEncoder().encode(body) });
-  const event = requestEvent(request, '/api/client-errors', localsFor(capture.logger));
+  const event = requestEvent(request, '/api/client-errors', localsFor(capture.logger), address);
   try {
-    const response = await POST(event as RequestEvent<Record<string, never>, '/api/client-errors'>);
+    const response = await handler(event as RequestEvent<Record<string, never>, '/api/client-errors'>);
     return { status: response.status, lines: capture.lines() };
   } catch (thrown) {
     if (isHttpError(thrown)) return { status: thrown.status, message: thrown.body.message, lines: capture.lines() };
@@ -51,8 +55,33 @@ describe('POST /api/client-errors', () => {
     expect((await post(JSON.stringify(report), 'application/json; charset=utf-8')).status).toBe(204);
   });
 
+  it('accepts JSON whatever the case of its type and the space around it', async () => {
+    for (const contentType of ['Application/JSON', 'application/json ; charset=utf-8']) expect((await post(JSON.stringify(report), contentType)).status).toBe(204);
+  });
+
+  it('refuses reports from an address over its limit with 429 without logging them, and still takes them from another', async () => {
+    const address = newVisitor();
+    for (let sent = 0; sent < clientErrorRate.perClient; sent += 1) expect((await post(JSON.stringify(report), undefined, address)).status).toBe(204);
+    expect(await post(JSON.stringify(report), undefined, address)).toEqual({ status: 429, message: 'Too many reports; try again in a minute', lines: [] });
+    expect((await post(JSON.stringify(report))).status).toBe(204);
+  });
+
+  it('refuses every address with 429 once all of them together reach the limit', async () => {
+    // A fresh copy of the route, so its count starts at zero and does not use up the other tests' limit.
+    vi.resetModules();
+    const fresh = (await import('./+server.js')).POST;
+    for (let sent = 0; sent < clientErrorRate.total; sent += 1) expect((await post(JSON.stringify(report), undefined, newVisitor(), fresh)).status).toBe(204);
+    expect((await post(JSON.stringify(report), undefined, newVisitor(), fresh)).status).toBe(429);
+  });
+
+  it('counts refused reports towards the limit too', async () => {
+    const address = newVisitor();
+    for (let sent = 0; sent < clientErrorRate.perClient; sent += 1) expect((await post('{not json', undefined, address)).status).toBe(400);
+    expect((await post(JSON.stringify(report), undefined, address)).status).toBe(429);
+  });
+
   it('refuses other or missing content types with 415', async () => {
-    for (const contentType of ['text/plain', 'text/plain; application/json', null]) {
+    for (const contentType of ['application/jsonx', 'application/json-seq', 'text/plain', 'text/plain; application/json', null]) {
       expect(await post(JSON.stringify(report), contentType)).toMatchObject({ status: 415, message: 'Send the report as application/json' });
     }
   });

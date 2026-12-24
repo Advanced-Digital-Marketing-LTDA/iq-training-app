@@ -1,12 +1,17 @@
-import { CLIENT_ERROR_MAX_BYTES } from '#lib/client-error-limits.js';
+import { CLIENT_ERROR_MAX_BYTES, clientErrorRate } from '#lib/client-error-limits.js';
 import { clientErrorSchema } from '#lib/client-error.js';
 import { reportFor } from '#lib/errors.js';
 import { httpError } from '#lib/server/http-error.js';
+import { rateLimiter } from '#lib/server/rate-limit.js';
 import type { RequestHandler } from './$types';
 
+const allowReport = rateLimiter(clientErrorRate);
+
 /** Receives errors caught in the browser so they land in the server logs with the rest, at the level the server would use. */
-export const POST: RequestHandler = async ({ request, locals }) => {
-  if (!request.headers.get('content-type')?.startsWith('application/json')) httpError(locals, 415, 'Send the report as application/json');
+export const POST: RequestHandler = async ({ request, locals, getClientAddress }) => {
+  if (!allowReport(getClientAddress())) httpError(locals, 429, 'Too many reports; try again in a minute');
+  const mediaType = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  if (mediaType !== 'application/json') httpError(locals, 415, 'Send the report as application/json');
   const body = await request.text();
   if (Buffer.byteLength(body) > CLIENT_ERROR_MAX_BYTES) httpError(locals, 413, 'Report too large');
   let parsed: unknown;
