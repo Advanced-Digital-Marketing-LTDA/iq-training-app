@@ -14,7 +14,8 @@ type Drawn<T extends questions.QuestionType> = Extract<questions.Question, { typ
 
 /** The question of this type, from practice or the checks. */
 export function draw<T extends questions.QuestionType>(type: T, level: number, seed: number): Drawn<T> {
-  const ask = questions.PRACTICE_TYPES.some(known => known === type) ? practiceQuestion : checkQuestion;
+  const practiceTypes: readonly questions.QuestionType[] = questions.PRACTICE_TYPES;
+  const ask = practiceTypes.includes(type) ? practiceQuestion : checkQuestion;
   const question = ask(type, level, seed);
   if (question.type !== type) throw new Error(`Got a ${question.type} question`);
   return question as Drawn<T>;

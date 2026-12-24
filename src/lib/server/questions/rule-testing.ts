@@ -41,8 +41,8 @@ const BREAKS: Record<CardRule['form'], readonly [boolean, boolean]> = {
 const DOUBLE: Choice = { rules: ['double'], cost: 3 };
 
 function meets(face: Card, { traits, join }: Condition): boolean {
-  const met = traits.map(({ trait, not }) => HAS[trait](face) !== not);
-  return join === 'and' ? !met.includes(false) : met.includes(true);
+  const isMet = ({ trait, not }: Trait) => HAS[trait](face) !== not;
+  return join === 'and' ? traits.every(isMet) : traits.some(isMet);
 }
 
 /** Whether looking at any one trait alone gets a card wrong. */
@@ -54,8 +54,8 @@ function drawConditions(random: Random, nots: number, isDouble: boolean): [Condi
   const sides = random.shuffle<Side>(['letter', 'number']);
   const long = isDouble ? random.pick(sides) : null;
   const drawn = sides.map(side => random.shuffle(TRAITS[side]).slice(0, side === long ? 2 : 1));
-  const denied = random.shuffle(drawn.flat()).slice(0, nots);
-  return sides.map((side, i): Condition => ({ side, traits: drawn[i]!.map(trait => ({ trait, not: denied.includes(trait) })), join: side === long ? random.pick(['and', 'or']) : 'and' })) as [Condition, Condition];
+  const denied = new Set(random.shuffle(drawn.flat()).slice(0, nots));
+  return sides.map((side, i): Condition => ({ side, traits: drawn[i]!.map(trait => ({ trait, not: denied.has(trait) })), join: side === long ? random.pick(['and', 'or']) : 'and' })) as [Condition, Condition];
 }
 
 export function drawRuleTesting(random: Random, level: number): Draft<'rule-testing'> {

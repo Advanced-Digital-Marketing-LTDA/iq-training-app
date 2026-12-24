@@ -30,8 +30,11 @@ export const shapeKey = (cells: readonly Cell[]): string => settle(cells).map(ce
 /** The shape in all four directions. */
 export const allTurns = (cells: readonly Cell[]): Cell[][] => [0, 1, 2, 3].map(quarters => turnShape(cells, quarters));
 
+/** The name that comes first, the same in every language. */
+export const firstOf = (names: readonly string[]): string => names.reduce((first, name) => (name < first ? name : first));
+
 /** One name for a shape and all its turns, so two shapes have the same name only when one is the other turned. */
-export const turnKey = (cells: readonly Cell[]): string => allTurns(cells).map(shapeKey).sort()[0]!;
+export const turnKey = (cells: readonly Cell[]): string => firstOf(allTurns(cells).map(shapeKey));
 
 /** The empty squares that touch the shape along a side. */
 export function edgeOf(cells: readonly Cell[]): Cell[] {

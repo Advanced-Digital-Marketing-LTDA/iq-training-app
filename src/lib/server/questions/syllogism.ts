@@ -42,18 +42,17 @@ interface Claim {
   subject: number;
   object: number;
 }
-/** One kind of person: bit g is 1 when they belong to group g. */
-type Person = number;
 
-const isIn = (person: Person, group: number) => ((person >> group) & 1) === 1;
+/** One kind of person is a number: bit g is 1 when they belong to group g. */
+const isIn = (person: number, group: number) => ((person >> group) & 1) === 1;
 const isAboutSome = ({ form }: Claim) => form === 'some' || form === 'some-not';
 /** Whether the person is one that a "some" statement tells of, or that an "all" or "no" statement rules out. */
-const isMarked = ({ form, subject, object }: Claim, person: Person) => isIn(person, subject) && isIn(person, object) === (form === 'no' || form === 'some');
+const isMarked = ({ form, subject, object }: Claim, person: number) => isIn(person, subject) && isIn(person, object) === (form === 'no' || form === 'some');
 
 /** What the statements say: the kinds of person there may be, and for each "some", the kinds of which there is at least one. */
 interface Known {
-  allowed: Person[];
-  present: Person[][];
+  allowed: number[];
+  present: number[][];
 }
 
 function whatIsKnown(claims: readonly Claim[], groups: number): Known {

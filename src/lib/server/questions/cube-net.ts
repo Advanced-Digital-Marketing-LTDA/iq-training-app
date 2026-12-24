@@ -103,7 +103,7 @@ function viewsOf(frames: readonly Frame[], faces: readonly Face[]): CubeView[] {
 const facesOf = ({ top, front, right }: CubeView) => [top, front, right];
 const symbolsKey = (view: CubeView) => facesOf(view).map(({ symbol }) => symbol).join();
 const viewKey = (view: CubeView) => facesOf(view).map(({ symbol, turn }) => `${symbol}/${turn}`).join();
-const cornerKey = (view: CubeView) => facesOf(view).map(({ symbol }) => symbol).sort().join();
+const cornerKey = (view: CubeView) => facesOf(view).map(({ symbol }) => symbol).sort((a, b) => a - b).join();
 
 /** What rules a view out for a cube, or null when the cube can be held that way. */
 function flawOf(view: CubeView, possible: readonly CubeView[]): Flaw | null {

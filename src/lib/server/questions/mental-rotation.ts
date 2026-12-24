@@ -1,6 +1,6 @@
 import { type Cell, type Choice, choicesCosting, type Draft, NOTHING, placeAnswer, rulesOf, upTo } from './question.js';
 import { type Random, redrawUntil } from './random.js';
-import { edgeOf, growLopsided, isConnected, isLopsided, mirrorShape, settle, turnKey, turnShape } from './shapes.js';
+import { edgeOf, firstOf, growLopsided, isConnected, isLopsided, mirrorShape, settle, turnKey, turnShape } from './shapes.js';
 
 const FEWEST_SQUARES = 5;
 const MOST_EXTRA_SQUARES = 5;
@@ -21,7 +21,7 @@ const TURNINGS: readonly Turning[] = [
 const NEAR: Choice = { rules: ['near'], cost: 2 };
 
 /** One name for a shape, its turns and its mirror image. */
-const familyOf = (cells: readonly Cell[]) => [turnKey(cells), turnKey(mirrorShape(cells))].sort()[0]!;
+const familyOf = (cells: readonly Cell[]) => firstOf([turnKey(cells), turnKey(mirrorShape(cells))]);
 
 /** The shape with one square taken off and put back somewhere else, or null when that breaks it up. */
 function moveSquare(random: Random, cells: readonly Cell[]): Cell[] | null {
