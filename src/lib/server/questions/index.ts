@@ -1,13 +1,21 @@
 import type { Logger } from 'pino';
+import { drawAnalogy } from './analogy.js';
 import { drawBalancePuzzle } from './balance-puzzle.js';
+import { drawCubeNet } from './cube-net.js';
 import { drawFigureSequence } from './figure-sequence.js';
 import { drawGridPuzzle } from './grid-puzzle.js';
 import { makeQuestion } from './make-question.js';
+import { drawMentalRotation } from './mental-rotation.js';
 import { drawMissingOperator } from './missing-operator.js';
 import { drawNumberGrid } from './number-grid.js';
 import { drawNumberSeries } from './number-series.js';
 import { drawOddOneOut } from './odd-one-out.js';
+import { drawOrdering } from './ordering.js';
+import { drawPaperFolding } from './paper-folding.js';
 import { type Generator, MAX_LEVEL, MIN_LEVEL, type Question, type QuestionOf, type QuestionType } from './question.js';
+import { drawRuleTesting } from './rule-testing.js';
+import { drawShapeAssembly } from './shape-assembly.js';
+import { drawSyllogism } from './syllogism.js';
 
 export { MAX_LEVEL, MIN_LEVEL, type Question, type QuestionType };
 
@@ -25,12 +33,20 @@ const QUESTIONS: { [T in QuestionType]: Ask<T> } = {
   'odd-one-out': asks('odd-one-out', drawOddOneOut),
   'figure-sequence': asks('figure-sequence', drawFigureSequence),
   'balance-puzzle': asks('balance-puzzle', drawBalancePuzzle),
-  'missing-operator': asks('missing-operator', drawMissingOperator)
+  'missing-operator': asks('missing-operator', drawMissingOperator),
+  'mental-rotation': asks('mental-rotation', drawMentalRotation),
+  'paper-folding': asks('paper-folding', drawPaperFolding),
+  'cube-net': asks('cube-net', drawCubeNet),
+  'shape-assembly': asks('shape-assembly', drawShapeAssembly),
+  syllogism: asks('syllogism', drawSyllogism),
+  ordering: asks('ordering', drawOrdering),
+  analogy: asks('analogy', drawAnalogy),
+  'rule-testing': asks('rule-testing', drawRuleTesting)
 };
 
-export const PRACTICE_TYPES = ['grid-puzzle', 'number-series', 'number-grid'] as const satisfies QuestionType[];
+export const PRACTICE_TYPES = ['grid-puzzle', 'number-series', 'number-grid', 'mental-rotation', 'paper-folding', 'syllogism', 'ordering'] as const satisfies QuestionType[];
 /** Kept out of practice, so a check measures reasoning and not familiarity with the question type. */
-export const CHECK_TYPES = ['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator'] as const satisfies QuestionType[];
+export const CHECK_TYPES = ['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator', 'cube-net', 'shape-assembly', 'analogy', 'rule-testing'] as const satisfies QuestionType[];
 
 /** The practice question that a type, level and seed always give. Refuses check types. */
 export function practiceQuestion(logger: Logger, type: string, level: number, seed: number): Question {

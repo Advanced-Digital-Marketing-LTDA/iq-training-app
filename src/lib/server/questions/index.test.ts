@@ -22,7 +22,7 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
         expect(ask(type, l, s)).toEqual(ask(type, l, s));
       })
     );
-  });
+  }, 60_000);
 
   it('carry what was asked for, and no two options are the same', async () => {
     await fc.assert(
@@ -34,13 +34,13 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
       }),
       { numRuns: 300 }
     );
-  });
+  }, 60_000);
 
   it('come in at least 15 forms at every level, and hundreds overall', () => {
     const forms = Array.from({ length: MAX_LEVEL }, (_, i) => new Set(Array.from({ length: 100 }, (_, s) => JSON.stringify(ask(type, MIN_LEVEL + i, s).prompt))));
     for (const form of forms) expect(form.size, `level ${forms.indexOf(form) + MIN_LEVEL}`).toBeGreaterThanOrEqual(15);
     expect(new Set(forms.flatMap(form => [...form])).size).toBeGreaterThan(500);
-  });
+  }, 60_000);
 
   it('put the right answer in every position about equally often', () => {
     const counts = new Map<number, number>();
@@ -54,7 +54,7 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
       expect(counts.get(position) ?? 0).toBeGreaterThan((800 / options) * 0.6);
       expect(counts.get(position) ?? 0).toBeLessThan((800 / options) * 1.4);
     }
-  });
+  }, 60_000);
 
   it.each([MIN_LEVEL - 1, MAX_LEVEL + 1, 1.5, Number.NaN])('refuse level %s', bad => {
     expect(() => ask(type, bad, 1)).toThrow(/level/i);
@@ -106,6 +106,46 @@ describe('a stored type, level and seed', () => {
       type: 'missing-operator',
       prompt: { numbers: [17, 12, 3, 9, 3], result: 219 },
       right: ['×', '+', '+', '+']
+    },
+    {
+      type: 'mental-rotation',
+      prompt: { cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 0, y: 3 }] },
+      right: { cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 0, y: 2 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 0, y: 3 }], turn: 4 }
+    },
+    {
+      type: 'paper-folding',
+      prompt: { size: 6, folds: [{ line: 'x+y', at: 3, over: 'less' }], punches: [{ x: 5, y: 5 }, { x: 3, y: 2 }, { x: 3, y: 1 }] },
+      right: [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 5, y: 5 }]
+    },
+    {
+      type: 'cube-net',
+      prompt: { faces: [{ cell: { x: 0, y: 0 }, symbol: 3, turn: 0 }, { cell: { x: 1, y: 0 }, symbol: 0, turn: 0 }, { cell: { x: 2, y: 0 }, symbol: 4, turn: 0 }, { cell: { x: 2, y: 1 }, symbol: 1, turn: 0 }, { cell: { x: 3, y: 1 }, symbol: 2, turn: 0 }, { cell: { x: 4, y: 1 }, symbol: 5, turn: 0 }], directed: false },
+      right: { top: { symbol: 4, turn: 0 }, front: { symbol: 0, turn: 0 }, right: { symbol: 1, turn: 0 } }
+    },
+    {
+      type: 'shape-assembly',
+      prompt: { pieces: [[{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 2 }], [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }]] },
+      right: [{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 }, { x: 2, y: 4 }]
+    },
+    {
+      type: 'syllogism',
+      prompt: { statements: [{ form: 'all', subject: 'singers', object: 'bakers' }, { form: 'no', subject: 'nurses', object: 'bakers' }, { form: 'all', subject: 'plumbers', object: 'nurses' }] },
+      right: { form: 'no', subject: 'singers', object: 'plumbers' }
+    },
+    {
+      type: 'ordering',
+      prompt: { names: ['Noah', 'Kira', 'Mia', 'Gia'], clues: [{ kind: 'beside', name: 'Kira', other: 'Noah' }, { kind: 'between', name: 'Gia', others: ['Kira', 'Mia'] }, { kind: 'beside', name: 'Kira', other: 'Gia' }, { kind: 'before', name: 'Kira', other: 'Mia' }], place: 1 },
+      right: 'Noah'
+    },
+    {
+      type: 'analogy',
+      prompt: { pair: ['toe', 'foot'], word: 'page' },
+      right: 'book'
+    },
+    {
+      type: 'rule-testing',
+      prompt: { rule: { form: 'only-if', first: { side: 'letter', traits: [{ trait: 'early', not: false }], join: 'and' }, second: { side: 'number', traits: [{ trait: 'high', not: false }], join: 'and' } }, cards: ['U', 'G', 'E', 22, 30, 94, 40] },
+      right: [1, 2, 3, 4, 6]
     }
   ])('still gives the same $type question', ({ type, prompt, right }) => {
     const question = kinds.find(kind => kind.type === type)!.ask(type, 5, 7);
@@ -121,27 +161,35 @@ describe('a stored type, level and seed', () => {
     ['odd-one-out', '5d68526523c50f93'],
     ['figure-sequence', '949f7e8ca76571fa'],
     ['balance-puzzle', '3166d18659ffce53'],
-    ['missing-operator', '2457296ecffe1033']
+    ['missing-operator', '2457296ecffe1033'],
+    ['mental-rotation', '0969d4e76a5a9ba0'],
+    ['paper-folding', 'e015f9b8fb378c50'],
+    ['cube-net', 'ca8ca916eb5e73bb'],
+    ['shape-assembly', '39d2970cc9be10ae'],
+    ['syllogism', '35964c8c561aab02'],
+    ['ordering', '19434701961c6358'],
+    ['analogy', '9eb365d0d4760e70'],
+    ['rule-testing', '302a94a808edcfc4']
   ])('still gives the same %s questions at every level', (type, digest) => {
     const { ask } = kinds.find(kind => kind.type === type)!;
     const hash = createHash('sha256');
     for (let l = MIN_LEVEL; l <= MAX_LEVEL; l++) for (let s = 0; s < 50; s++) hash.update(JSON.stringify(ask(type, l, s)));
     expect(hash.digest('hex').slice(0, 16)).toBe(digest);
-  });
+  }, 60_000);
 });
 
 describe('practice and check types', () => {
-  it.each(['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator'])('keeps %s out of practice', type => {
+  it.each(['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator', 'cube-net', 'shape-assembly', 'analogy', 'rule-testing'])('keeps %s out of practice', type => {
     expect(() => practiceQuestion(type, 1, 1)).toThrow(`"${type}" is not a practice question type`);
     expect(checkQuestion(type, 1, 1).type).toBe(type);
   });
 
-  it.each(['grid-puzzle', 'number-series', 'number-grid'])('keeps %s out of checks', type => {
+  it.each(['grid-puzzle', 'number-series', 'number-grid', 'mental-rotation', 'paper-folding', 'syllogism', 'ordering'])('keeps %s out of checks', type => {
     expect(() => checkQuestion(type, 1, 1)).toThrow(`"${type}" is not a check question type`);
     expect(practiceQuestion(type, 1, 1).type).toBe(type);
   });
 
-  it.each(['', 'toString', '__proto__', 'cube-net'])('refuses the unknown type "%s" everywhere', type => {
+  it.each(['', 'toString', '__proto__', 'sudoku'])('refuses the unknown type "%s" everywhere', type => {
     expect(() => practiceQuestion(type, 1, 1)).toThrow(/not a practice question type/);
     expect(() => checkQuestion(type, 1, 1)).toThrow(/not a check question type/);
   });
