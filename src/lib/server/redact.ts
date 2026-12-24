@@ -1,7 +1,7 @@
 /** Names of request headers that hold credentials in more than one word. */
 const SECRET_HEADER = 'authorization|cookie';
 /** Every other name of a credential or session secret. Names may start with more, such as accessToken or x-api-key. */
-const SECRET_NAME = 'password|passwd|secret|token|credentials?|(?:api|private|secret|access|signing|encryption)[-_]?key';
+const SECRET_NAME = 'password|passwd|pwd|passphrase|jwt|secret|token|credentials?|(?:api|private|secret|access|signing|encryption)[-_]?key';
 /** Keys whose values are secret, matched case-insensitively at any depth. */
 const SECRET_KEY = new RegExp(`(?:${SECRET_NAME}|${SECRET_HEADER})$`, 'i');
 /** What stands between a name and its value in name=value, "name": "value" and \"name\":\"value\". */

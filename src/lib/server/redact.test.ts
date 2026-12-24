@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { isSecretKey, REDACTED, scrub } from './redact.js';
 
-const secretKeys = ['password', 'Password', 'apiKey', 'api_key', 'x-api-key', 'token', 'accessToken', 'authorization', 'Authorization', 'cookie', 'set-cookie', 'clientSecret', 'privateKey', 'private_key', 'private-key', 'secretKey', 'secret_key', 'SECRET-KEY', 'accessKey', 'encryption_key', 'signingKey', 'passwd', 'credential', 'credentials'];
+const secretKeys = ['password', 'Password', 'apiKey', 'api_key', 'x-api-key', 'token', 'accessToken', 'authorization', 'Authorization', 'cookie', 'set-cookie', 'clientSecret', 'privateKey', 'private_key', 'private-key', 'secretKey', 'secret_key', 'SECRET-KEY', 'accessKey', 'encryption_key', 'signingKey', 'passwd', 'dbPwd', 'passphrase', 'jwt', 'credential', 'credentials'];
 const safeKeys = ['inputTokens', 'outputTokens', 'tokenCount', 'url', 'status', 'message', 'query', 'maxTokens', 'publicKey', 'key', 'keyboard'];
 
 function nest(depth: number, key: string, value: unknown): unknown {
@@ -182,21 +182,38 @@ describe('scrub', () => {
     expect(scrub('{"url":"http://db:80","password":"p@ss word"}')).toBe('{"url":"http://db:80","password":[redacted]}');
   });
 
-  it('scrubs long hostile text without slowing down', () => {
-    for (const piece of ['a.', 'password', 'password=\\"', 'Key (', 'Key (a)=(', 'a://b:', 'cookie:"', 'Bearer ']) {
-      const text = piece.repeat(Math.ceil(100_000 / piece.length));
+  it('scrubs long hostile text without slowing down, and still masks only the credentials in it', () => {
+    const unchanged = (text: string) => text;
+    const cases: [piece: string, expected: (text: string, count: number) => string][] = [
+      ['a.', unchanged],
+      ['a://b:', unchanged],
+      ['password', unchanged],
+      ['Key (', unchanged],
+      ['Key (a)=(', unchanged],
+      ['Key (token)=(', () => `Key (token)=${REDACTED}`],
+      ['cookie:"', () => `cookie:${REDACTED}`],
+      // The quote that opens every second value closes the one before it.
+      ['password=\\"', (_, count) => `password=${REDACTED}`.repeat(count / 2)],
+      ['Bearer ', (_, count) => `Bearer ${REDACTED} `.repeat(count / 2)]
+    ];
+    for (const [piece, expected] of cases) {
+      const count = 2 * Math.ceil(50_000 / piece.length);
+      const text = piece.repeat(count);
       const started = performance.now();
-      scrub(text);
+      const out = scrub(text);
       expect(performance.now() - started, piece).toBeLessThan(500);
+      expect(out === expected(text, count), piece).toBe(true);
     }
   });
 
-  it('stops expanding objects that all link to each other, and says so', () => {
-    const linked: Record<string, unknown>[] = Array.from({ length: 12 }, () => ({}));
+  it('writes 10,000 objects of a value that links to itself many times over, then says the rest is left out', () => {
+    const linked: Record<string, unknown>[] = Array.from({ length: 12 }, (_, id) => ({ id }));
     for (const from of linked) for (const [index, to] of linked.entries()) from[`link${index}`] = to;
-    const out = JSON.stringify(scrub(linked));
-    expect(out).toContain('[truncated]');
-    expect(out.length).toBeLessThan(5_000_000);
+    const out = scrub(linked) as Record<string, unknown>[];
+    const objectsIn = (value: unknown): number => (typeof value === 'object' && value !== null ? 1 + Object.values(value).reduce<number>((sum, inner) => sum + objectsIn(inner), 0) : 0);
+    expect(objectsIn(out)).toBe(10_000);
+    expect(out[0]).toMatchObject({ id: 0, link0: '[circular]', link1: { id: 1, link0: '[circular]', link1: '[circular]' } });
+    expect(out.at(-1)).toBe('[truncated]');
   });
 
   it('masks a whole cookie or authorization header line, whatever its parts', () => {
