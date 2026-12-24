@@ -153,19 +153,12 @@ describe('paper-folding', () => {
   }, 60_000);
 
   it('names each fold and extra hole, which add up to the level', () => {
-    const costs: Record<string, number> = { half: 1, part: 2, corner: 3, 'extra-hole': 1 };
+    const costs: Record<string, number> = { straight: 1, corner: 3, 'extra-hole': 1 };
     const used = new Set<string>();
     for (const level of levels) {
       for (let seed = 0; seed < SEEDS; seed++) {
         const { prompt, rules } = draw('paper-folding', level, seed);
-        let paper = all;
-        const kinds = prompt.folds.map(fold => {
-          const moving = paper.filter(cell => moves(cell, fold)).length;
-          const whole = paper.length;
-          paper = paper.filter(cell => !moves(cell, fold));
-          if (fold.line === 'x+y' || fold.line === 'x-y') return 'corner';
-          return 2 * moving === whole ? 'half' : 'part';
-        });
+        const kinds = prompt.folds.map(({ line }) => (line === 'x' || line === 'y' ? 'straight' : 'corner'));
         const names = [...kinds, ...prompt.punches.slice(1).map(() => 'extra-hole')];
         expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(names);
         expect(names.reduce((sum, name) => sum + costs[name]!, 0)).toBe(level);
@@ -180,7 +173,10 @@ describe('paper-folding', () => {
     const last = SIZE - 1;
     const mirrors: ((cell: Cell) => Cell)[] = [({ x, y }) => ({ x: last - x, y }), ({ x, y }) => ({ x, y: last - y }), ({ x, y }) => ({ x: y, y: x }), ({ x, y }) => ({ x: last - y, y: last - x })];
     const symmetry = (option: Cell[]) => mirrors.filter(mirror => option.every(cell => option.some(other => key(other) === key(mirror(cell))))).length;
-    cannotBeGuessed('paper-folding', level, { 'most symmetrical': symmetry, 'least symmetrical': option => -symmetry(option), 'most holes': option => option.length, 'fewest holes': option => -option.length, 'most common holes': shared, 'rarest holes': (option, options) => -shared(option, options) }, 0.32);
+    const beside = (option: Cell[]) => option.filter(({ x, y }) => option.some(other => Math.abs(other.x - x) + Math.abs(other.y - y) === 1)).length / option.length;
+    const cornerwise = (option: Cell[]) => option.filter(({ x, y }) => option.some(other => Math.abs(other.x - x) === 1 && Math.abs(other.y - y) === 1)).length / option.length;
+    const centred = (option: Cell[]) => mirrors.slice(0, 2).filter(mirror => option.every(cell => option.some(other => key(other) === key(mirror(cell))))).length;
+    cannotBeGuessed('paper-folding', level, { 'fewest side by side': option => -beside(option), 'most side by side': beside, 'most cornerwise': option => cornerwise(option) - beside(option), centred, 'most symmetrical': symmetry, 'least symmetrical': option => -symmetry(option), 'most holes': option => option.length, 'fewest holes': option => -option.length, 'most common holes': shared, 'rarest holes': (option, options) => -shared(option, options) }, 0.32);
   }, 60_000);
 });
 

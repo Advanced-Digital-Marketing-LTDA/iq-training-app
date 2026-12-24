@@ -114,8 +114,8 @@ describe('a stored type, level and seed', () => {
     },
     {
       type: 'paper-folding',
-      prompt: { size: 6, folds: [{ line: 'x', at: 4.5, over: 'more' }, { line: 'y', at: 2.5, over: 'more' }, { line: 'x', at: 3.5, over: 'more' }], punches: [{ x: 3, y: 2 }] },
-      right: [{ x: 3, y: 2 }, { x: 4, y: 2 }, { x: 5, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }]
+      prompt: { size: 6, folds: [{ line: 'y', at: 1.5, over: 'less' }, { line: 'y', at: 3.5, over: 'less' }, { line: 'y', at: 4.5, over: 'more' }], punches: [{ x: 2, y: 4 }, { x: 1, y: 4 }, { x: 3, y: 4 }] },
+      right: [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 }, { x: 1, y: 4 }, { x: 2, y: 4 }, { x: 3, y: 4 }, { x: 1, y: 5 }, { x: 2, y: 5 }, { x: 3, y: 5 }]
     },
     {
       type: 'cube-net',
@@ -129,8 +129,8 @@ describe('a stored type, level and seed', () => {
     },
     {
       type: 'syllogism',
-      prompt: { statements: [{ form: 'all', subject: 'singers', object: 'bakers' }, { form: 'no', subject: 'nurses', object: 'bakers' }, { form: 'all', subject: 'plumbers', object: 'nurses' }] },
-      right: { form: 'no', subject: 'singers', object: 'plumbers' }
+      prompt: { statements: [{ form: 'some', subject: 'bakers', object: 'teachers' }, { form: 'no', subject: 'skiers', object: 'bakers' }] },
+      right: { form: 'some-not', subject: 'teachers', object: 'skiers' }
     },
     {
       type: 'ordering',
@@ -163,12 +163,12 @@ describe('a stored type, level and seed', () => {
     ['balance-puzzle', '3166d18659ffce53'],
     ['missing-operator', '2457296ecffe1033'],
     ['mental-rotation', 'af2a8df3122ded9a'],
-    ['paper-folding', '0fc6be9ca815a7eb'],
+    ['paper-folding', '9471e7153240f241'],
     ['cube-net', '0a82e818a0397cd7'],
     ['shape-assembly', '9a35ce7d68eeb067'],
-    ['syllogism', 'cafb424271333f0e'],
+    ['syllogism', 'd456750f385a559c'],
     ['ordering', '19434701961c6358'],
-    ['analogy', '7395171caa9c821e'],
+    ['analogy', '934e96be5a226d1a'],
     ['rule-testing', '0da6ef13417eee8d']
   ])('still gives the same %s questions at every level', (type, digest) => {
     const { ask } = kinds.find(kind => kind.type === type)!;

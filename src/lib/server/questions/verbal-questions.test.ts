@@ -102,7 +102,15 @@ describe('syllogism', () => {
     const joinsEnds = ({ subject, object }: Statement, _: Statement[], { statements }: Prompt<'syllogism'>) =>
       Number([subject, object].every(group => statements.filter(statement => statement.subject === group || statement.object === group).length === 1));
     const forms = ['all', 'no', 'some', 'some-not'].map(form => [`"${form}"`, (option: Statement) => Number(option.form === form)] as const);
-    cannotBeGuessed('syllogism', level, { ...Object.fromEntries(forms), 'common form': sameForm, 'rare form': (option, options) => -sameForm(option, options), 'common groups': mentions, 'rare groups': (option, options) => -mentions(option, options), 'joins the ends': joinsEnds }, 0.5);
+    const pairOf = ({ subject, object }: Statement) => [subject, object].sort().join();
+    const samePair = (option: Statement, options: Statement[]) => options.filter(other => pairOf(other) === pairOf(option)).length;
+    /** Same form as the only option about its pair of groups. */
+    const likeTheLoner = (option: Statement, options: Statement[]) => Number(samePair(option, options) > 1 && options.some(other => samePair(other, options) === 1 && other.form === option.form));
+    cannotBeGuessed('syllogism', level, {
+      ...Object.fromEntries(forms), 'common form': sameForm, 'rare form': (option, options) => -sameForm(option, options), 'common groups': mentions, 'rare groups': (option, options) => -mentions(option, options),
+      'common pair': samePair, 'rare pair': (option, options) => -samePair(option, options), 'like the loner': likeTheLoner
+    }, 0.51);
+    cannotBeGuessed('syllogism', level, { 'joins the ends': joinsEnds }, 0.51);
   }, 60_000);
 });
 
@@ -239,10 +247,11 @@ describe('analogy', () => {
 
   /** Words that would be right as well, judged by reading, apart from the app's own list: the word asked about, then the words that also fit. */
   const ALSO_FITS: Record<string, string[]> = {
-    'home palace': ['queen', 'prince'], 'home bee': ['nest'], 'home nest': ['bee', 'rabbit', 'spider'], 'home rabbit': ['nest', 'den', 'burrow'], 'home pig': ['farm', 'pen', 'barn'], 'home monk': ['cell'], 'home soldier': ['tent'],
+    'home palace': ['queen', 'prince'], 'home bee': ['nest'], 'home nest': ['bee', 'rabbit', 'spider'], 'home rabbit': ['nest', 'den', 'burrow'], 'home pig': ['farm', 'pen', 'barn'], 'home jail': ['fly', 'judge'], 'home monk': ['cell'], 'home soldier': ['tent'],
     'material wood': ['pencil', 'ring', 'table'], 'material sand': ['dune', 'beach', 'desert'], 'material leather': ['belt', 'trousers', 'shoe'], 'material rubber': ['belt'], 'material belt': ['rubber'], 'material flour': ['toast', 'cake'], 'material gold': ['ring', 'jewel', 'treasure', 'crown'], 'material milk': ['chocolate', 'butter'],
-    'purpose telephone': ['ring'], 'purpose scales': ['balance', 'measure'], 'purpose weigh': ['balance'], 'purpose stir': ['fork'], 'purpose dig': ['spoon'], 'purpose broom': ['dust'], 'purpose kettle': ['steam', 'heat'], 'purpose iron': ['steam', 'heat'], 'purpose needle': ['thread', 'prick'], 'purpose sew': ['thread'], 'purpose sit': ['cushion', 'bed'], 'purpose bed': ['sit', 'lie'], 'purpose sleep': ['pillow'], 'purpose wash': ['bath', 'towel'], 'purpose cut': ['razor', 'saw'],
+    'purpose telephone': ['ring'], 'purpose scales': ['balance', 'measure'], 'purpose weigh': ['balance'], 'purpose stir': ['fork'], 'purpose dig': ['spoon'], 'purpose broom': ['dust'], 'purpose kettle': ['steam', 'heat'], 'purpose iron': ['steam', 'heat'], 'purpose needle': ['thread', 'prick'], 'purpose sew': ['thread'], 'purpose sit': ['cushion', 'bed'], 'purpose bed': ['sit', 'lie'], 'purpose sleep': ['pillow', 'night'], 'purpose wash': ['bath', 'towel'], 'purpose cut': ['razor', 'saw'],
     'tool gardener': ['saw', 'pickaxe', 'scissors'], 'tool saw': ['gardener'], 'tool doctor': ['scissors', 'needle'], 'tool fisherman': ['boat', 'net'], 'tool baker': ['flour'], 'tool painter': ['brush', 'canvas'], 'tool hairdresser': ['brush', 'comb'], 'tool whistle': ['conductor'],
+    'purpose climb': ['mountain', 'summit'], 'purpose row': ['river', 'lake'], 'purpose call': ['voice'], 'purpose write': ['diary'], 'purpose sweep': ['floor'], 'material cheese': ['dairy', 'cow'],
     'part toe': ['shoe', 'sock'], 'part shoe': ['toe'], 'part finger': ['glove'], 'part book': ['story', 'chapter'], 'part tree': ['wood', 'leaf', 'trunk'], 'part wall': ['cement'], 'part bicycle': ['wheel', 'spoke'], 'part pedal': ['piano'],
     'young deer': ['calf'], 'young lion': ['cub'],
     'stronger good': ['gorgeous', 'brilliant'], 'stronger ingenious': ['bright'], 'stronger clever': ['brilliant'],

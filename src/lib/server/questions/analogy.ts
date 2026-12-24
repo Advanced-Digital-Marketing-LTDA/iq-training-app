@@ -27,7 +27,7 @@ export const RELATIONS: Readonly<Record<string, Relation>> = {
     twoWay: true,
     pairs: [
       ['hot', 'cold', ['boiling', 'warm']],
-      ['early', 'late', ['prompt', 'ahead']],
+      ['early', 'late', ['prompt', 'premature']],
       ['full', 'empty', ['packed', 'whole']],
       ['wide', 'narrow', ['broad', 'roomy']],
       ['heavy', 'light', ['bulky', 'solid']],
@@ -63,16 +63,15 @@ export const RELATIONS: Readonly<Record<string, Relation>> = {
     twoWay: false,
     pairs: [
       ['bee', 'hive', ['honey', 'sting']],
-      ['spider', 'web', ['fly', 'leg']],
       ['dog', 'kennel', ['bone', 'lead']],
       ['horse', 'stable', ['saddle', 'hoof']],
       ['rabbit', 'warren', ['carrot', 'ear']],
-      ['prisoner', 'jail', ['crime', 'judge']],
+      ['prisoner', 'jail', ['crime', 'handcuff']],
       ['king', 'palace', ['crown', 'sceptre']],
       ['monk', 'monastery', ['prayer', 'robe']],
       ['soldier', 'barracks', ['rifle', 'medal']],
       ['pig', 'sty', ['mud', 'bacon']],
-      ['snail', 'shell', ['trail', 'slime']],
+      ['bat', 'cave', ['wing', 'night']],
       ['chicken', 'coop', ['egg', 'feather']],
       ['patient', 'hospital', ['illness', 'bandage']]
     ]
@@ -101,19 +100,19 @@ export const RELATIONS: Readonly<Record<string, Relation>> = {
     twoWay: false,
     pairs: [
       ['knife', 'cut', ['sharpen', 'polish'], ['bandage', 'wound']],
-      ['pen', 'write', ['refill', 'leak'], ['letter', 'diary']],
+      ['pen', 'write', ['refill', 'leak'], ['author', 'spelling']],
       ['shovel', 'dig', ['rust', 'lean'], ['hole', 'soil']],
-      ['broom', 'sweep', ['store', 'shake'], ['floor', 'dust']],
+      ['broom', 'sweep', ['store', 'shake'], ['dust', 'chore']],
       ['kettle', 'boil', ['fill', 'descale'], ['steam', 'water']],
       ['needle', 'sew', ['lose', 'sharpen'], ['button', 'dress']],
       ['glue', 'stick', ['squeeze', 'spill'], ['stamp', 'poster']],
-      ['telephone', 'call', ['charge', 'unplug'], ['voice', 'friend']],
-      ['bed', 'sleep', ['make', 'move'], ['dream', 'night']],
+      ['telephone', 'call', ['charge', 'unplug'], ['ringtone', 'friend']],
+      ['bed', 'sleep', ['make', 'move'], ['dream', 'yawn']],
       ['iron', 'press', ['unplug', 'cool'], ['crease', 'shirt']],
       ['scales', 'weigh', ['adjust', 'calibrate'], ['gram', 'parcel']],
       ['soap', 'wash', ['melt', 'unwrap'], ['stain', 'dish']],
-      ['ladder', 'climb', ['lean', 'fold'], ['summit', 'mountain']],
-      ['oar', 'row', ['lift', 'varnish'], ['river', 'lake']],
+      ['ladder', 'climb', ['lean', 'fold'], ['height', 'view']],
+      ['oar', 'row', ['lift', 'varnish'], ['crew', 'splash']],
       ['oven', 'bake', ['clean', 'preheat'], ['cake', 'loaf']],
       ['cup', 'drink', ['rinse', 'chip'], ['thirst', 'juice']]
     ]
@@ -143,7 +142,7 @@ export const RELATIONS: Readonly<Record<string, Relation>> = {
     twoWay: false,
     pairs: [
       ['grape', 'wine', ['vineyard', 'cork']],
-      ['milk', 'cheese', ['dairy', 'mouse']],
+      ['milk', 'cheese', ['cracker', 'mouse']],
       ['flour', 'bread', ['baker', 'mill']],
       ['wood', 'paper', ['carpenter', 'woodpecker']],
       ['clay', 'pot', ['potter', 'kiln']],

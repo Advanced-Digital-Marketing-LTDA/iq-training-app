@@ -1,7 +1,6 @@
 import { type Choice, choicesCosting, type Draft, NOTHING, placeAnswer, rulesOf, type Statement } from './question.js';
 import { type Random, redrawUntil } from './random.js';
 
-const WRONG_OPTIONS = 3;
 /** Jobs and pastimes that say nothing about each other, so only the statements can give the answer. */
 const GROUPS = ['actors', 'bakers', 'climbers', 'cyclists', 'dancers', 'drivers', 'farmers', 'gardeners', 'golfers', 'nurses', 'painters', 'pilots', 'plumbers', 'poets', 'runners', 'sailors', 'singers', 'skiers', 'swimmers', 'teachers'];
 
@@ -22,14 +21,18 @@ interface FormsChoice extends Choice {
   rules: readonly Form[];
 }
 
-/** The statements that are not "all". A chain with two that deny something, or two about "some", leads nowhere. */
+/**
+ * The statements that are not "all". A chain with two that deny something, or two about "some", leads nowhere.
+ * One "some" on its own leads to "some", which leaves no wrong option of the same form about other groups, so it is not used.
+ */
 const FORMS: readonly FormsChoice[] = [
   { rules: [], cost: 0 },
   { rules: ['no'], cost: 2 },
-  { rules: ['some'], cost: 2 },
   { rules: ['some-not'], cost: 3 },
   { rules: ['no', 'some'], cost: 4 }
 ];
+/** The other form that the wrong options can have, by the form of the right one. The first that works is used. */
+const OTHER_FORMS: Record<Form, readonly Form[]> = { all: ['no', 'some-not'], no: ['all'], 'some-not': ['all', 'no'], some: [] };
 /** The statements don't lead from the first group to the last in order. */
 const SHUFFLED: Choice = { rules: ['shuffled'], cost: 1 };
 
@@ -90,6 +93,26 @@ function everyClaim(random: Random, groups: number): Claim[] {
   );
 }
 
+const isSamePair = (one: Claim, two: Claim) => Math.min(one.subject, one.object) === Math.min(two.subject, two.object) && Math.max(one.subject, one.object) === Math.max(two.subject, two.object);
+
+/**
+ * Three wrong claims that make four options with the right one: two forms, each about the same two pairs of groups.
+ * Then neither a form nor a pair stands out. Gives null when the claims have no such three.
+ */
+function pickWrong(right: Claim, wrong: readonly Claim[]): Claim[] | null {
+  const elsewhere = wrong.filter(claim => claim.form === right.form && !isSamePair(claim, right));
+  for (const form of OTHER_FORMS[right.form]) {
+    const others = wrong.filter(claim => claim.form === form);
+    const samePair = others.find(claim => isSamePair(claim, right));
+    if (!samePair) continue;
+    for (const sameForm of elsewhere) {
+      const neither = others.find(claim => isSamePair(claim, sameForm));
+      if (neither) return [samePair, sameForm, neither];
+    }
+  }
+  return null;
+}
+
 export function drawSyllogism(random: Random, level: number): Draft<'syllogism'> {
   const plan = random.pick(choicesCosting<Choice>(level, [LINKS, FORMS, [NOTHING, SHUFFLED]]));
   const [{ links }, { rules: special }, order] = plan as [StatementsChoice, FormsChoice, Choice];
@@ -108,14 +131,8 @@ export function drawSyllogism(random: Random, level: number): Draft<'syllogism'>
     // The chain is broken without any one statement, so what follows about its ends needs them all.
     const right = every.find(claim => joinsEnds(claim) && follows(claim, known));
     if (!right) return null;
-    // One wrong option has the form of the right one but other groups. The rest are about the same ends, in the same form first.
-    // So neither finding the ends of the chain nor knowing the form gives the answer.
-    const wrong = random.shuffle(every.filter(claim => !follows(claim, read)));
-    const sameForm = (claim: Claim) => claim.form === right.form;
-    const elsewhere = wrong.filter(claim => !joinsEnds(claim) && sameForm(claim)).slice(0, 1);
-    const atEnds = wrong.filter(joinsEnds).toSorted((a, b) => Number(sameForm(b)) - Number(sameForm(a)));
-    const chosen = [...elsewhere, ...atEnds].slice(0, WRONG_OPTIONS);
-    if (chosen.length < WRONG_OPTIONS) return null;
+    const chosen = pickWrong(right, random.shuffle(every.filter(claim => !follows(claim, read))));
+    if (!chosen) return null;
     const inOrder = right.subject === 0 ? chain : chain.toReversed();
     if (order === NOTHING) return { claims: inOrder, right, wrong: chosen };
     const claims = random.shuffle(chain);
