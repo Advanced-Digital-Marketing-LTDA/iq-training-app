@@ -12,6 +12,82 @@ export interface Scale {
   right: number[];
 }
 
+/** A square of a flat shape. x grows to the right and y grows downwards. */
+export interface Cell {
+  x: number;
+  y: number;
+}
+
+/** A flat shape, drawn turned clockwise by `turn` eighths of a circle. */
+export interface TurnedShape {
+  cells: Cell[];
+  turn: number;
+}
+
+/** One fold: the paper on one side of a straight line goes over onto the other side. */
+export interface Fold {
+  /** What stays the same along the line: a column, a row, or a diagonal in one of two directions. */
+  line: 'x' | 'y' | 'x+y' | 'x-y';
+  /** Where the line runs. Halfway between two columns or rows ends in .5. */
+  at: number;
+  /** Which side goes over: where the value is more than `at`, or less. */
+  over: 'more' | 'less';
+}
+
+/** A symbol on a face of a cube, turned clockwise by quarters of a circle. */
+export interface Face {
+  symbol: number;
+  turn: number;
+}
+
+/** The three faces of a cube that show when it is seen from above one corner. */
+export interface CubeView {
+  top: Face;
+  front: Face;
+  right: Face;
+}
+
+/** What a statement says about two groups of people, such as "all painters are sailors". */
+export interface Statement {
+  form: 'all' | 'no' | 'some' | 'some-not';
+  subject: string;
+  object: string;
+}
+
+/** What is known about people standing in a line, from left to right. */
+export type Clue =
+  /** Somewhere to the left of the other, not always next to them. */
+  | { kind: 'before'; name: string; other: string }
+  /** Right next to each other, on either side. */
+  | { kind: 'beside'; name: string; other: string }
+  /** Somewhere between the two others, in either order and not always next to them. */
+  | { kind: 'between'; name: string; others: [string, string] }
+  /** Not at this place, counted from 1 at the left. */
+  | { kind: 'not-at'; name: string; place: number };
+
+/** Something true or not of one side of a card. "early" letters come before N, and "high" numbers are more than 50. */
+export interface Trait {
+  trait: 'vowel' | 'early' | 'even' | 'high';
+  not: boolean;
+}
+
+/** One trait, or two joined by "and" or "or" (one of them or both). One trait always has "and". */
+export interface Condition {
+  side: 'letter' | 'number';
+  traits: Trait[];
+  join: 'and' | 'or';
+}
+
+/**
+ * A rule about every card: "if first then second", "first only if second", "no card with first has second", or "first unless second".
+ * The last one says that a card without the second has the first, and nothing about a card with the second.
+ */
+export interface CardRule {
+  form: 'if-then' | 'only-if' | 'no-has' | 'unless';
+  first: Condition;
+  second: Condition;
+}
+
 /** What each question type shows, and what one of its options is. */
 export interface Contents {
   /** Eight figures of a three-by-three grid, row by row; the last is missing. */
@@ -28,6 +104,22 @@ export interface Contents {
   'balance-puzzle': { prompt: { scales: Scale[]; weigh: number[]; unit: number }; option: number };
   /** The operators that belong between the numbers; × and ÷ are worked out before + and −. */
   'missing-operator': { prompt: { numbers: number[]; result: number }; option: Operator[] };
+  /** The right option is the shape turned; the mirror image is a wrong one. */
+  'mental-rotation': { prompt: { cells: Cell[] }; option: TurnedShape };
+  /** A square sheet, `size` cells wide, folded in order and then punched. An option lists the holes after it is opened. */
+  'paper-folding': { prompt: { size: number; folds: Fold[]; punches: Cell[] }; option: Cell[] };
+  /** The net folds away from the viewer, so the symbols end up outside. Symbols that are not `directed` look the same however they are turned. */
+  'cube-net': { prompt: { faces: (Face & { cell: Cell })[]; directed: boolean }; option: CubeView };
+  /** The pieces make one of the shapes. They can be turned but not flipped. */
+  'shape-assembly': { prompt: { pieces: Cell[][] }; option: Cell[] };
+  /** The right option must be true when the statements are. A group may have nobody in it. */
+  syllogism: { prompt: { statements: Statement[] }; option: Statement };
+  /** Who stands at `place`, counted from 1 at the left. The names are in no special order. */
+  ordering: { prompt: { names: string[]; clues: Clue[]; place: number }; option: string };
+  /** The third word goes with the right option as the first word goes with the second. */
+  analogy: { prompt: { pair: [string, string]; word: string }; option: string };
+  /** Every card has a letter on one side and a number on the other. An option lists the places of the cards to turn over to find out if the rule is broken. */
+  'rule-testing': { prompt: { rule: CardRule; cards: (string | number)[] }; option: number[] };
 }
 
 export type QuestionType = keyof Contents;
@@ -73,3 +165,25 @@ export function plansCosting<R extends { cost: number }>(level: number, rules: r
   if (most === 0) return [];
   return rules.filter(({ cost }) => cost <= level).flatMap(rule => plansCosting(level - rule.cost, rules, most - 1).map(rest => [rule, ...rest]));
 }
+
+/** Something that makes a question harder by its cost, named by the rules it adds. */
+export interface Choice {
+  rules: readonly string[];
+  cost: number;
+}
+
+export const NOTHING: Choice = { rules: [], cost: 0 };
+
+/** The same rule none to `most` times, at a cost of one each. */
+export function upTo(most: number, rule: string): Choice[] {
+  return Array.from({ length: most + 1 }, (_, times) => ({ rules: new Array<string>(times).fill(rule), cost: times }));
+}
+
+/** Every way to take one choice from each group so that their costs add up to the level. */
+export function choicesCosting<C extends Choice>(level: number, groups: readonly (readonly C[])[]): C[][] {
+  const [group, ...rest] = groups;
+  if (group === undefined) return level === 0 ? [[]] : [];
+  return group.flatMap(choice => choicesCosting(level - choice.cost, rest).map(others => [choice, ...others]));
+}
+
+export const rulesOf = (choices: readonly Choice[]): RuleUse[] => choices.flatMap(({ rules }) => rules.map(rule => ({ rule })));

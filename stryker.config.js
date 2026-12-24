@@ -4,6 +4,8 @@ export const unmutated = ['src/**/*.test.ts', 'src/**/*.d.ts', 'src/lib/server/t
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
   testRunner: 'vitest',
+  // The first run, with every mutant in the code, takes several minutes: the tests draw thousands of questions.
+  dryRunTimeoutMinutes: 20,
   ignoreStatic: true,
   vitest: { configFile: 'vite.config.ts' },
   mutate: ['src/**/*.ts', ...unmutated.map(pattern => `!${pattern}`)],
