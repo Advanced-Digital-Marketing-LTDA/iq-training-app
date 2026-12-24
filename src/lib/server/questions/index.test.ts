@@ -163,7 +163,7 @@ describe('a stored type, level and seed', () => {
     ['balance-puzzle', '3166d18659ffce53'],
     ['missing-operator', '2457296ecffe1033'],
     ['mental-rotation', 'af2a8df3122ded9a'],
-    ['paper-folding', 'fce4d93015becbee'],
+    ['paper-folding', '0fc6be9ca815a7eb'],
     ['cube-net', '0a82e818a0397cd7'],
     ['shape-assembly', '9a35ce7d68eeb067'],
     ['syllogism', 'cafb424271333f0e'],

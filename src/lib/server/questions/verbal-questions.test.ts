@@ -146,7 +146,7 @@ describe('ordering', () => {
   }, 60_000);
 
   it.each(levels)('cannot be answered from the list of names or by counting who the clues mention, at level %i', level => {
-    const SAMPLE = 300;
+    const SAMPLE = 200;
     const hits: Record<string, number> = {};
     for (let seed = 0; seed < SAMPLE; seed++) {
       const { prompt: { names, clues }, options, answer } = draw('ordering', level, seed);

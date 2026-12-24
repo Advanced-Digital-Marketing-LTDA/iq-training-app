@@ -48,20 +48,29 @@ const POSITIONS: Record<Fold['line'], readonly number[]> = {
 /** What is left lying flat after some folds, with the ways to fold it further that have been worked out so far. */
 interface Paper {
   cells: readonly Cell[];
-  /** The squares that a diagonal fold has left only half of. */
+  /** The squares where some layer is only half a square, since a diagonal fold runs through it. A hole there would tear the crease. */
   halves: ReadonlySet<number>;
-  ways: Map<FoldRule, { fold: Fold; folded: Paper }[]>;
+  ways: Map<FoldRule, FoldedPaper[]>;
 }
 
-const paperOf = (cells: readonly Cell[], halves: ReadonlySet<number>): Paper => ({ cells, halves, ways: new Map() });
+interface FoldedPaper extends Paper {
+  fold: Fold;
+  /** The paper before this fold. */
+  before: Paper;
+}
 
-function leftBy(fold: Fold, cells: readonly Cell[], halves: ReadonlySet<number>): Paper {
-  const creased = cells.filter(cell => VALUES[fold.line](cell) === fold.at).map(cellKey);
-  return paperOf(cells.filter(cell => !isMoving(fold, cell)), halves.union(new Set(creased)));
+const SHEET: Omit<Paper, 'ways'> = { cells: CELLS, halves: new Set() };
+
+function foldPaper(before: Paper, fold: Fold): FoldedPaper {
+  const landing = (cell: Cell) => cellKey(LANDINGS[fold.line](cell, fold.at));
+  const creased = before.cells.filter(cell => VALUES[fold.line](cell) === fold.at).map(cellKey);
+  const moved = before.cells.filter(cell => isMoving(fold, cell) && before.halves.has(cellKey(cell))).map(landing);
+  return { cells: before.cells.filter(cell => !isMoving(fold, cell)), halves: new Set([...before.halves, ...creased, ...moved]), ways: new Map(), fold, before };
 }
 
 /** Every way to make this kind of fold in the paper. Folded paper has to land on whole squares of paper. */
-function waysToFold({ cells, halves, ways }: Paper, rule: FoldRule) {
+function waysToFold(paper: Paper, rule: FoldRule): FoldedPaper[] {
+  const { cells, halves, ways } = paper;
   const known = ways.get(rule);
   if (known) return known;
   const under = new Set(cells.map(cellKey).filter(key => !halves.has(key)));
@@ -76,58 +85,41 @@ function waysToFold({ cells, halves, ways }: Paper, rule: FoldRule) {
       }
       return moving > 0 && rule.suits(moving / cells.length);
     })
-    .map(fold => ({ fold, folded: leftBy(fold, cells, halves) }));
+    .map(fold => foldPaper(paper, fold));
   ways.set(rule, found);
   return found;
 }
 
-/** Folds the sheet by the plan without moving a kept cell, or gives null when none of the folds it needs is possible. */
-function foldSheet(random: Random, sheet: Paper, plan: readonly FoldRule[], kept: readonly Cell[]): Fold[] | null {
-  const folds: Fold[] = [];
+/** Folds the paper by the plan without moving a kept cell, or gives null when none of the folds it needs is possible. */
+function foldByPlan(random: Random, sheet: Paper, plan: readonly FoldRule[], kept: readonly Cell[]): Paper | null {
   let paper = sheet;
   for (const rule of plan) {
     const possible = waysToFold(paper, rule).filter(({ fold }) => !kept.some(cell => isMoving(fold, cell)));
     if (possible.length === 0) return null;
-    const { fold, folded } = random.pick(possible);
-    folds.push(fold);
-    paper = folded;
+    paper = random.pick(possible);
   }
-  return folds;
+  return paper;
 }
 
-/** One cell of the sheet once it is folded. */
-interface Part {
-  from: Cell;
-  now: Cell;
-  /** Which folds moved it. */
-  moved: number[];
-  /** Whether a diagonal fold runs through it. */
-  creased: boolean;
+const isFolded = (paper: Paper): paper is FoldedPaper => 'before' in paper;
+
+function foldsOf(paper: Paper): Fold[] {
+  return isFolded(paper) ? [...foldsOf(paper.before), paper.fold] : [];
 }
 
-/** The parts of the sheet that lie on each place that can be punched. A hole in a crease would tear it. */
-function stacksOf(folds: readonly Fold[]): Part[][] {
-  const parts = CELLS.map(from => {
-    const part: Part = { from, now: from, moved: [], creased: false };
-    folds.forEach((fold, i) => {
-      if (isMoving(fold, part.now)) {
-        part.now = LANDINGS[fold.line](part.now, fold.at);
-        part.moved.push(i);
-      } else part.creased ||= VALUES[fold.line](part.now) === fold.at;
-    });
-    return part;
-  });
-  return [...Map.groupBy(parts, ({ now }) => cellKey(now)).values()].filter(stack => !stack.some(({ creased }) => creased));
-}
-
-/** The holes in the opened sheet in reading order, or null when a place can't be punched or a fold makes no difference. */
-function openSheet(folds: readonly Fold[], punches: readonly Cell[]): Cell[] | null {
-  const places = new Set(punches.map(cellKey));
-  const punched = stacksOf(folds).filter(([part]) => places.has(cellKey(part!.now)));
-  if (punched.length < places.size) return null;
-  const through = punched.flat();
-  if (new Set(through.flatMap(({ moved }) => moved)).size < folds.length) return null;
-  return inReadingOrder(through.map(({ from }) => from));
+/** The holes in reading order once the paper is opened again, or null when a hole would tear a crease or a fold makes no difference. */
+function openPaper(folded: Paper, punches: readonly Cell[]): Cell[] | null {
+  if (punches.some(cell => folded.halves.has(cellKey(cell)))) return null;
+  let holes = [...punches];
+  for (let paper = folded; isFolded(paper); paper = paper.before) {
+    const { fold, before } = paper;
+    const cells = new Set(before.cells.map(cellKey));
+    // The paper that lay across the fold has the same holes, where there was any.
+    const across = holes.map(hole => LANDINGS[fold.line](hole, fold.at)).filter(cell => cells.has(cellKey(cell)));
+    if (across.length === 0) return null;
+    holes = [...holes, ...across];
+  }
+  return inReadingOrder(holes);
 }
 
 const holesKey = (holes: readonly Cell[]) => holes.map(cellKey).join(' ');
@@ -142,15 +134,15 @@ export function drawPaperFolding(random: Random, level: number): Draft<'paper-fo
   ).flat();
   /** How many wrong options have no more holes than the right one. The others have no fewer. */
   const fewer = random.int(0, WRONG_OPTIONS);
-  const sheet = paperOf(CELLS, new Set());
+  const sheet: Paper = { ...SHEET, ways: new Map() };
   // The plan is drawn again too, because some can't be folded: a triangle has no half fold between two columns.
   const { plan, extraHoles, folds, punches, right, wrong } = redrawUntil(random, 'a folded sheet', () => {
     const { plan, extraHoles } = random.pick(plans);
-    const folds = foldSheet(random, sheet, plan, []);
-    if (!folds) return null;
-    const places = stacksOf(folds).map(([part]) => part!.now);
+    const folded = foldByPlan(random, sheet, plan, []);
+    if (!folded) return null;
+    const places = folded.cells.filter(cell => !folded.halves.has(cellKey(cell)));
     const punches = random.shuffle(places).slice(0, extraHoles + 1);
-    const right = punches.length > extraHoles ? openSheet(folds, punches) : null;
+    const right = punches.length > extraHoles ? openPaper(folded, punches) : null;
     if (!right) return null;
     // Wrong options are what other sheets, folded as often and punched in the same places, open to. The right one can come anywhere
     // when they are put in order of their holes, so counting them gives nothing away.
@@ -158,15 +150,15 @@ export function drawPaperFolding(random: Random, level: number): Draft<'paper-fo
     let withFewer = fewer;
     let withMore = WRONG_OPTIONS - fewer;
     for (let tries = 0; tries < SHEET_TRIES && others.size < WRONG_OPTIONS; tries++) {
-      const refolded = foldSheet(random, sheet, plan.map(() => random.pick(FOLDS)), punches);
-      const opened = refolded && openSheet(refolded, punches);
+      const refolded = foldByPlan(random, sheet, plan.map(() => random.pick(FOLDS)), punches);
+      const opened = refolded && openPaper(refolded, punches);
       if (!opened || holesKey(opened) === holesKey(right) || others.has(holesKey(opened))) continue;
       if (opened.length <= right.length && withFewer > 0) withFewer--;
       else if (opened.length >= right.length && withMore > 0) withMore--;
       else continue;
       others.set(holesKey(opened), opened);
     }
-    return others.size === WRONG_OPTIONS ? { plan, extraHoles, folds, punches, right, wrong: [...others.values()] } : null;
+    return others.size === WRONG_OPTIONS ? { plan, extraHoles, folds: foldsOf(folded), punches, right, wrong: [...others.values()] } : null;
   });
   return {
     prompt: { size: SIZE, folds, punches },

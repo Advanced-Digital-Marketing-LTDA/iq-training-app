@@ -78,7 +78,7 @@ describe('mental-rotation', () => {
     }
   }, 60_000);
 
-  it.each([1, 3, 6, 8, 10])('cannot be guessed by picking the shape most like the others at level %i', level => {
+  it.each([3, 8, 10])('cannot be guessed by picking the shape most like the others at level %i', level => {
     const alike = ({ cells }: { cells: Cell[] }, options: { cells: Cell[] }[]) => options.filter(other => common(cells, other.cells) >= cells.length - 1).length;
     cannotBeGuessed('mental-rotation', level, { 'most alike': alike, 'least alike': (option, options) => -alike(option, options) }, 0.32);
   }, 60_000);

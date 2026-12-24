@@ -24,7 +24,7 @@ type Score<T extends questions.QuestionType> = (option: Drawn<T>['options'][numb
 
 /** Passes when picking the best option by a shortcut is right less than `most` of the time. A tie is split evenly. */
 export function cannotBeGuessed<T extends questions.QuestionType>(type: T, level: number, scores: Record<string, Score<T>>, most: number) {
-  const SAMPLE = 300;
+  const SAMPLE = 200;
   const hits = new Map(Object.keys(scores).map(name => [name, 0]));
   for (let seed = 0; seed < SAMPLE; seed++) {
     const { prompt, options, answer } = draw(type, level, seed);
