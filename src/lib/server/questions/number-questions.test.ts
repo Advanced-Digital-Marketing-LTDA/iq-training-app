@@ -104,7 +104,7 @@ describe('number-series', () => {
 describe('number-grid', () => {
   const costs: Record<string, number> = { step: 1, sum: 2, difference: 3, product: 4, weighted: 7, 'then-add': 3, 'then-multiply': 6 };
   /** What a person could see in a grid though it is never drawn on purpose. */
-  const unintended: Record<string, number> = { evenly: 1, larger: 2, smaller: 2, divide: 4, 'one-plus': 1, 'one-times': 2, 'one-total': 3, total: 3, 'one-times-plus': 5 };
+  const unintended: Record<string, number> = { evenly: 1, larger: 2, smaller: 2, divide: 4, 'one-plus': 1, 'one-times': 2, 'one-total': 3, 'one-product': 4, squared: 4, total: 3, 'one-times-plus': 5 };
   type Line = [number, number, number];
   const first: Record<string, (a: number, b: number) => number> = { sum: (a, b) => a + b, difference: (a, b) => Math.abs(a - b), product: (a, b) => a * b };
   const evenly = (a: number, b: number) => (b > 0 && a % b === 0 ? a / b : Number.NaN);
@@ -135,6 +135,8 @@ describe('number-grid', () => {
     ...[0, 1].flatMap(place => [
       { rules: ['one-plus'], amount: (line: Line) => line[2] - line[place]! },
       { rules: ['one-total'], amount: (line: Line) => line[2] + line[place]! },
+      { rules: ['one-product'], amount: (line: Line) => line[2] * line[place]! },
+      { rules: ['squared'], amount: (line: Line) => whether(line[2] === line[place]! ** 2) },
       { rules: ['one-times'], amount: (line: Line) => timesFrom(line[place]!, line[2]) },
       ...[2, 3, 4].map(factor => ({ rules: ['one-times-plus'], amount: (line: Line) => line[2] - factor * line[place]! }))
     ]),
@@ -165,7 +167,8 @@ describe('number-grid', () => {
     // where the third number was the second plus a constant, and 12 and 98 ones where it was twice the second plus a constant.
     // At levels 2 to 6, seeds 16, 77, 516 and 5 once also gave the larger, the average, half the gap and the smaller of two numbers,
     // 27 and 201 ones that added more than 9, and 45 and 129 ones where two numbers in every line had the same total.
-    for (const seed of [...Array(SEEDS).keys(), 77, 98, 129, 201, 275, 435, 516, 644, 750, 818, 950, 1477, 1491]) {
+    // Seed 105 at level 3 once had two numbers that multiply to the same amount in every line, and 235 at level 4 a number squared.
+    for (const seed of [...Array(SEEDS).keys(), 77, 98, 105, 129, 201, 235, 275, 435, 516, 644, 750, 818, 950, 1477, 1491]) {
       const { prompt, options, answer, rules } = draw('number-grid', level, seed);
       expect(prompt.cells).toHaveLength(8);
       expect(options).toHaveLength(6);
@@ -398,9 +401,13 @@ describe('missing-operator', () => {
     });
   });
 
+  it('keeps to numbers below 100 at the easiest level', () => {
+    for (let seed = 0; seed < 300; seed++) expect(Math.max(...draw('missing-operator', MIN_LEVEL, seed).prompt.numbers), `seed ${seed}`).toBeLessThan(100);
+  });
+
   it.each(levels)('hardly ever repeats a question at level %i', level => {
     const SAMPLE = 300;
-    const seen = new Set(Array.from({ length: SAMPLE }, (_, seed) => draw('missing-operator', level, seed).prompt.numbers.join()));
+    const seen = new Set(Array.from({ length: SAMPLE }, (_, seed) => JSON.stringify(draw('missing-operator', level, seed).prompt)));
     expect(seen.size / SAMPLE).toBeGreaterThan(0.9);
   }, 60_000);
 

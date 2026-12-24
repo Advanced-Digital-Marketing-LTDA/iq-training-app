@@ -65,6 +65,13 @@ function multipliesTheSame([first, second]: readonly number[][], of: (a: number,
   return shown.from !== 0 && one!.to * two!.from === two!.to * one!.from ? [(of(a, b) * shown.to) / shown.from] : [];
 }
 
+/** What the last line gives when `of` and the third number multiply to the same amount in every finished line. */
+function sameProduct([first, second]: readonly number[][], of: (a: number, b: number) => number, a: number, b: number): number[] {
+  const [product, other] = [first!, second!].map(line => of(line[0]!, line[1]!) * line[2]!);
+  const last = of(a, b);
+  return product === other && last !== 0 ? [product! / last] : [];
+}
+
 /** The ways to read one operation: on its own, with an amount added after it, or multiplied by one. */
 function operationReadings({ cost, of }: Operation) {
   return {
@@ -129,10 +136,12 @@ const RULES: readonly LineRule[] = [
 
 /**
  * The third number depends on only one of the others: that number plus or times the same amount in every line, the same total
- * with it, or two, three or four times it plus the same amount.
+ * or product with it, its square, or two, three or four times it plus the same amount.
  */
 const ONE_NUMBER: readonly Reading[] = [(a: number) => a, (_: number, b: number) => b].flatMap((one): Reading[] => [
   { cost: 2, next: (finished, a, b) => multipliesTheSame(finished, one, a, b) },
+  { cost: 4, next: (finished, a, b) => sameProduct(finished, one, a, b) },
+  { cost: 4, next: (finished, a, b) => (fits(finished, (x, y) => one(x, y) ** 2) ? [one(a, b) ** 2] : []) },
   ...[
     { factor: 1, cost: 1 },
     { factor: -1, cost: 3 },

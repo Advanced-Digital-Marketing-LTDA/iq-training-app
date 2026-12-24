@@ -117,7 +117,9 @@ export function drawMissingOperator(random: Random, level: number): Draft<'missi
   const otherFillings = fillings(right.length).filter(isWrong);
   const { numbers, result, wrong } = redrawUntil(random, 'options that divide evenly and numbers with one solution', () => {
     const wrong = random.shuffle(others).slice(0, WRONG_OPTIONS);
-    const even = wrong.slice(0, EVEN_WRONG_OPTIONS);
+    // At the lowest level the options without ÷ are enough, which keeps the numbers small.
+    const suited = level === MIN_LEVEL ? wrong.filter(operators => !operators.includes('÷')) : wrong;
+    const even = suited.slice(0, EVEN_WRONG_OPTIONS);
     for (let tries = 0; tries < NUMBER_TRIES; tries++) {
       const numbers = drawNumbers(random, [right, ...even]);
       if (numbers.some((number, i) => number > (i === 0 ? MAX_DIVIDED_FIRST : MAX_NUMBER)) || !even.every(operators => work(numbers, operators).whole)) continue;

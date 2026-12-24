@@ -117,11 +117,11 @@ describe('a stored type, level and seed', () => {
   it.each([
     ['grid-puzzle', 'f5e5f496a760df4d'],
     ['number-series', '503e809caa083211'],
-    ['number-grid', '7832d0f2a34c213c'],
+    ['number-grid', '673b404029bb336a'],
     ['odd-one-out', '5d68526523c50f93'],
     ['figure-sequence', '949f7e8ca76571fa'],
     ['balance-puzzle', '3166d18659ffce53'],
-    ['missing-operator', '909ec629e288b8dd']
+    ['missing-operator', '2457296ecffe1033']
   ])('still gives the same %s questions at every level', (type, digest) => {
     const { ask } = kinds.find(kind => kind.type === type)!;
     const hash = createHash('sha256');
