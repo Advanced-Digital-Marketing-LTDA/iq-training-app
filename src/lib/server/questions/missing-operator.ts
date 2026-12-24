@@ -82,7 +82,7 @@ function drawNumbers(random: Random, plans: readonly (readonly Operator[])[]): n
   const mostDivisions = Math.max(...plans.map(operators => operators.filter(operator => operator === '÷').length));
   for (let place = plans[0]!.length; place >= 0; place--) {
     const divides = plans.some(operators => operators[place - 1] === '÷');
-    const multipleOf = plans.map(operators => dividedBy(numbers, operators, place)).reduce(smallestShared, 1);
+    const multipleOf = plans.map(operators => dividedBy(numbers, operators, place)).reduce((shared, divisor) => smallestShared(shared, divisor), 1);
     const mostDivisor = divides ? Math.floor(18 / mostDivisions) : MAX_LATER_NUMBER;
     let most = place === 0 ? MAX_NUMBER : Math.min(MAX_LATER_NUMBER, mostDivisor);
     if (multipleOf > 1 && !divides) most = place === 0 ? MAX_DIVIDED_FIRST : MAX_NUMBER;
