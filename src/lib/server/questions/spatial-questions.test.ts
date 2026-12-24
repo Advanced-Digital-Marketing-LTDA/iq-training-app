@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cannotBeGuessed, draw, levels } from '../testing/questions.js';
+import { cannotBeGuessed, draw, forAnyQuestion, levels } from '../testing/questions.js';
 import type { Question } from './index.js';
 
 // These tests solve each question their own way, with points in space and full searches, and share no rule code with the app.
@@ -44,8 +44,8 @@ describe('mental-rotation', () => {
     }));
   };
 
-  it.each(levels)('has one option that is the shape turned, and a mirror image of it that is not accepted, at level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('has one option that is the shape turned, and a mirror image of it that is not accepted', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer } = draw('mental-rotation', level, seed);
       const targets = options.map(({ cells, turn }) => placed(cells, turn));
       const name = `level ${level} seed ${seed}`;
@@ -57,7 +57,7 @@ describe('mental-rotation', () => {
       // The browser gets the squares, so the right ones are not listed as they are in the question.
       expect(options.map(({ cells }) => cells), name).not.toContainEqual(prompt.cells);
       for (const { cells } of options) expect(connected(cells) && cells.length === prompt.cells.length, name).toBe(true);
-    }
+    });
   }, 60_000);
 
   it('grows harder by bigger shapes, slanted turns and closer wrong shapes, which add up to the level', () => {
@@ -78,7 +78,7 @@ describe('mental-rotation', () => {
     }
   }, 60_000);
 
-  it.each([3, 8, 10])('cannot be guessed by picking the shape most like the others at level %i', level => {
+  it.each(levels)('cannot be guessed by picking the shape most like the others at level %i', level => {
     const alike = ({ cells }: { cells: Cell[] }, options: { cells: Cell[] }[]) => options.filter(other => common(cells, other.cells) >= cells.length - 1).length;
     cannotBeGuessed('mental-rotation', level, { 'most alike': alike, 'least alike': (option, options) => -alike(option, options) }, 0.32);
   }, 60_000);
@@ -122,8 +122,8 @@ describe('paper-folding', () => {
     return { holes: new Set(holes.map(key)), opened };
   }
 
-  it.each(levels)('has one option with the holes that opening the paper leaves, at level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('has one option with the holes that opening the paper leaves', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer } = draw('paper-folding', level, seed);
       const name = `level ${level} seed ${seed}`;
       const { holes, opened } = open(prompt, name);
@@ -134,14 +134,14 @@ describe('paper-folding', () => {
       for (const count of opened) expect(count, name).toBeGreaterThan(0);
       // The punched places are holes in every option, so they rule none out.
       for (const set of sets) for (const punch of prompt.punches) expect(set.has(key(punch)), name).toBe(true);
-    }
+    });
   }, 60_000);
 
-  it.each(levels)('lays paper on paper only, also where a crease leaves half a square, at level %i', level => {
+  it('lays paper on paper only, also where a crease leaves half a square', async () => {
     /** The middles of the four triangles between a square's diagonals. A crease never cuts one. */
     const triangles = ({ x, y }: Cell) => ([[0, 1], [1, 0], [0, -1], [-1, 0]] as Point[]).map(([dx, dy]) => ({ x: x + dx / 3, y: y + dy / 3 }));
     const place = ({ x, y }: Cell) => `${Math.round(3 * x)},${Math.round(3 * y)}`;
-    for (let seed = 0; seed < SEEDS; seed++) {
+    await forAnyQuestion((level, seed) => {
       let paper = all.flatMap(triangles);
       for (const fold of draw('paper-folding', level, seed).prompt.folds) {
         const staying = paper.filter(point => !moves(point, fold));
@@ -149,7 +149,7 @@ describe('paper-folding', () => {
         for (const point of paper.filter(point => moves(point, fold))) expect(under.has(place(across(point, fold))), `level ${level} seed ${seed}`).toBe(true);
         paper = staying;
       }
-    }
+    });
   }, 60_000);
 
   it('names each fold and extra hole, which add up to the level', () => {
@@ -251,8 +251,8 @@ describe('cube-net', () => {
     return [...new Map(cubes.map(views => [views.join(' '), new Set(views)])).values()];
   })();
 
-  it.each(levels)('has one option that the folded net can show, at level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('has one option that the folded net can show', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer } = draw('cube-net', level, seed);
       const name = `level ${level} seed ${seed}`;
       expect(new Set(fold(prompt).map(({ out }) => out.map(value => Math.round(value)).join())).size, `${name}: six different sides`).toBe(6);
@@ -261,7 +261,7 @@ describe('cube-net', () => {
       const possible = new Set(all.map(view => text(prompt.directed ? view : plain(view))));
       expect(options, name).toHaveLength(6);
       expect(options.flatMap((option, i) => (possible.has(text(option)) ? [i] : [])), name).toEqual([answer]);
-    }
+    });
   }, 60_000);
 
   it('is wrong in the ways it names, which add up to the level with the net', () => {
@@ -341,8 +341,8 @@ describe('shape-assembly', () => {
     return search(new Set(shape.map(key)), 0);
   };
 
-  it.each(levels)('has one option that the pieces make without flipping any, at level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('has one option that the pieces make without flipping any', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer } = draw('shape-assembly', level, seed);
       const name = `level ${level} seed ${seed}`;
       const size = prompt.pieces.reduce((sum, piece) => sum + piece.length, 0);
@@ -350,7 +350,7 @@ describe('shape-assembly', () => {
       for (const option of options) expect(option.length === size && connected(option) && new Set(option.map(key)).size === size, name).toBe(true);
       for (const piece of prompt.pieces) expect(connected(piece), name).toBe(true);
       expect(options.flatMap((option, i) => (covers(option, prompt.pieces) ? [i] : [])), name).toEqual([answer]);
-    }
+    });
   }, 60_000);
 
   it('grows harder by more pieces, bigger pieces and turned pieces, which add up to the level', () => {

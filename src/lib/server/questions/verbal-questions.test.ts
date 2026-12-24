@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cannotBeGuessed, draw, levels } from '../testing/questions.js';
+import { cannotBeGuessed, draw, forAnyQuestion, levels } from '../testing/questions.js';
 import { RELATIONS } from './analogy.js';
 import type { Question } from './index.js';
 
@@ -55,8 +55,8 @@ describe('syllogism', () => {
     };
   }
 
-  it.each(levels)('has one option that is true in every case the statements allow, at level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('has one option that is true in every case the statements allow', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer } = draw('syllogism', level, seed);
       const name = `level ${level} seed ${seed}`;
       const strict = worlds(prompt.statements, false);
@@ -66,7 +66,7 @@ describe('syllogism', () => {
       expect(options.flatMap((option, i) => (strict.always(option) ? [i] : [])), name).toEqual([answer]);
       expect(options.flatMap((option, i) => (lifelike.always(option) ? [i] : [])), name).toEqual([answer]);
       for (const { subject, object } of options) expect(groupsOf(prompt.statements), name).toEqual(expect.arrayContaining([subject, object]));
-    }
+    });
   }, 60_000);
 
   it('needs every statement, and leaves none out of the level', () => {
@@ -107,10 +107,11 @@ describe('syllogism', () => {
     /** Same form as the only option about its pair of groups. */
     const likeTheLoner = (option: Statement, options: Statement[]) => Number(samePair(option, options) > 1 && options.some(other => samePair(other, options) === 1 && other.form === option.form));
     cannotBeGuessed('syllogism', level, {
-      ...Object.fromEntries(forms), 'common form': sameForm, 'rare form': (option, options) => -sameForm(option, options), 'common groups': mentions, 'rare groups': (option, options) => -mentions(option, options),
+      'common form': sameForm, 'rare form': (option, options) => -sameForm(option, options), 'common groups': mentions, 'rare groups': (option, options) => -mentions(option, options),
       'common pair': samePair, 'rare pair': (option, options) => -samePair(option, options), 'like the loner': likeTheLoner
-    }, 0.51);
-    cannotBeGuessed('syllogism', level, { 'joins the ends': joinsEnds }, 0.51);
+    }, 0.32);
+    // Two of the four options have each form and two join the ends, so knowing one of them can't do better than half.
+    cannotBeGuessed('syllogism', level, { ...Object.fromEntries(forms), 'joins the ends': joinsEnds }, 0.501);
   }, 60_000);
 });
 
@@ -127,15 +128,15 @@ describe('ordering', () => {
   }
   const whoCanStand = (names: string[], clues: Ordering['clues'], place: number) => [...new Set(orders(names).filter(order => clues.every(clue => fits(order, clue))).map(order => order[place - 1]!))];
 
-  it.each(levels)('has one name that fits the place in every order the clues allow, and needs every clue, at level %i', level => {
-    for (let seed = 0; seed < SEEDS / 2; seed++) {
+  it('has one name that fits the place in every order the clues allow, and needs every clue', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { names, clues, place }, options, answer } = draw('ordering', level, seed);
       const name = `level ${level} seed ${seed}`;
       expect(new Set(names).size, name).toBe(names.length);
       expect([...options].sort(), name).toEqual([...names].sort());
       expect(whoCanStand(names, clues, place), name).toEqual([options[answer]]);
       for (const left of clues.keys()) expect(whoCanStand(names, clues.toSpliced(left, 1), place).length, `${name}: without clue ${left + 1}`).toBeGreaterThan(1);
-    }
+    });
   }, 60_000);
 
   it('grows harder by more names and more kinds of clue, which add up to the level', () => {
@@ -154,18 +155,12 @@ describe('ordering', () => {
   }, 60_000);
 
   it.each(levels)('cannot be answered from the list of names or by counting who the clues mention, at level %i', level => {
-    const SAMPLE = 200;
-    const hits: Record<string, number> = {};
-    for (let seed = 0; seed < SAMPLE; seed++) {
-      const { prompt: { names, clues }, options, answer } = draw('ordering', level, seed);
-      const right = options[answer]!;
-      hits[`name ${names.indexOf(right) + 1}`] = (hits[`name ${names.indexOf(right) + 1}`] ?? 0) + 1;
-      const counts = names.map(name => clues.filter(clue => clue.name === name || ('other' in clue && clue.other === name) || ('others' in clue && clue.others.includes(name))).length);
-      for (const [guess, count] of [['most mentioned', Math.max(...counts)], ['least mentioned', Math.min(...counts)]] as const) {
-        if (counts[names.indexOf(right)] === count) hits[guess] = (hits[guess] ?? 0) + 1 / counts.filter(other => other === count).length;
-      }
-    }
-    for (const [guess, right] of Object.entries(hits)) expect(right / SAMPLE, guess).toBeLessThan(guess.startsWith('name') ? 0.36 : level === 1 ? 0.65 : 0.5);
+    const mentions = (name: string, _: string[], { clues }: Ordering) =>
+      clues.filter(clue => clue.name === name || ('other' in clue && clue.other === name) || ('others' in clue && clue.others.includes(name))).length;
+    const places = range(1, 4).map(place => [`name ${place}`, (name: string, _: string[], { names }: Ordering) => Number(names[place - 1] === name)] as const);
+    cannotBeGuessed('ordering', level, Object.fromEntries(places), 0.36);
+    // At level 1 the few clues have to be about the person who stands there, often in the middle of the line.
+    cannotBeGuessed('ordering', level, { 'most mentioned': mentions, 'least mentioned': (name, options, prompt) => -mentions(name, options, prompt) }, level === 1 ? 0.6 : 0.42);
   }, 60_000);
 });
 
@@ -191,8 +186,8 @@ describe('rule-testing', () => {
   const worthTurning = (rule: Rule, cards: (string | number)[]) =>
     cards.flatMap((face, i) => ((typeof face === 'string' ? numbers.some(number => breaks(face, number, rule)) : letters.some(letter => breaks(letter, face, rule))) ? [i] : []));
 
-  it.each(levels)('has one option with exactly the cards that could break the rule, at level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('has one option with exactly the cards that could break the rule', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { rule, cards }, options, answer } = draw('rule-testing', level, seed);
       const name = `level ${level} seed ${seed}`;
       expect(options, name).toHaveLength(4);
@@ -202,7 +197,7 @@ describe('rule-testing', () => {
       // Y is a vowel to some people, and O and I look like numbers. 50 is easily read as high.
       for (const card of cards) expect(['Y', 'O', 'I', 50], name).not.toContain(card);
       expect([rule.first.side, rule.second.side].sort(), name).toEqual(['letter', 'number']);
-    }
+    });
   }, 60_000);
 
   it('grows harder by the form of the rule, "not", double conditions and more cards, which add up to the level', () => {
@@ -270,9 +265,9 @@ describe('analogy', () => {
     }
   });
 
-  it.each(levels)('has one option that goes with the word as the pair goes together, at level %i', level => {
+  it('has one option that goes with the word as the pair goes together', async () => {
     const costs: Record<string, number> = { ...Object.fromEntries(relations.map(([relation, { cost }]) => [relation, cost])), reversed: 2, 'near-word': 2 };
-    for (let seed = 0; seed < 5 * SEEDS; seed++) {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { pair, word }, options, answer, rules } = draw('analogy', level, seed);
       const name = `level ${level} seed ${seed}`;
       const readings = relations.flatMap(([relation]) => [false, true].filter(reversed => partners(pair[0], relation, reversed).includes(pair[1])).map(reversed => ({ relation, reversed })));
@@ -292,7 +287,7 @@ describe('analogy', () => {
       const names = [relation, ...(reversed ? ['reversed'] : []), ...near.map(() => 'near-word')];
       expect(rules.map(({ rule }) => rule), name).toEqual(names);
       expect(total(names, costs), name).toBe(level);
-    }
+    });
   }, 60_000);
 
   it('uses every relation, both ways round where that makes a difference', () => {
