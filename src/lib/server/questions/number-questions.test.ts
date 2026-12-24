@@ -304,6 +304,16 @@ describe('balance-puzzle', () => {
     const found = new Set<number>();
     const weigh = (side: number[]) => side.reduce((sum, symbol) => sum + weights.get(symbol)!, 0);
     const known = (side: number[]) => side.every(symbol => weights.has(symbol));
+    const all = Array.from({ length: heaviest }, (_, i) => i + 1);
+    /** The weights to try: just the one that levels a scale on which only this symbol is unknown, or all of them. */
+    const possible = (symbol: number) => {
+      const count = (side: number[]) => side.filter(other => other === symbol).length;
+      const rest = (side: number[]) => side.filter(other => other !== symbol);
+      const scale = scales.find(({ left, right }) => known(rest(left)) && known(rest(right)) && count(left) !== count(right));
+      if (!scale) return all;
+      const weight = (weigh(rest(scale.right)) - weigh(rest(scale.left))) / (count(scale.left) - count(scale.right));
+      return Number.isInteger(weight) && weight >= 1 && weight <= heaviest ? [weight] : [];
+    };
     const search = () => {
       if (found.size >= enough) return;
       if (scales.some(({ left, right }) => known(left) && known(right) && weigh(left) !== weigh(right))) return;
@@ -314,7 +324,7 @@ describe('balance-puzzle', () => {
         found.add(weigh(ask));
         return;
       }
-      for (let weight = 1; weight <= heaviest; weight++) {
+      for (const weight of possible(symbol)) {
         weights.set(symbol, weight);
         search();
       }
@@ -338,7 +348,7 @@ describe('balance-puzzle', () => {
         prompt.scales.forEach((_, dropped) => expect(totals(prompt.scales.filter((_, i) => i !== dropped), prompt.weigh, prompt.unit, 100, 2).size, `level ${level} seed ${seed}`).toBeGreaterThan(1));
       }
     }
-  }, 60_000);
+  });
 
   it('shows each named kind of scale, and the kinds add up to the level', () => {
     const used = new Set<string>();
