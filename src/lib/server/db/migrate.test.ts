@@ -1,0 +1,125 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { dropDatabase, urlFor } from '../testing/global-setup.js';
+import { captureLogs } from '../testing/log-capture.js';
+import { withClient } from './client.js';
+import { runMigrations } from './migrate.js';
+import { setupDatabase } from './setup.js';
+
+const quiet = captureLogs('setup').logger;
+const setupUrl = inject('setupDatabaseUrl');
+const id = randomBytes(4).toString('hex');
+const database = `iq_migrate_${id}`;
+const owner = `iq_migrate_owner_${id}`;
+const app = `iq_migrate_app_${id}`;
+const ownerUrl = urlFor(setupUrl, owner, 'ownerPassword00000000000000', database);
+const folder = mkdtempSync(join(tmpdir(), 'iq-migrations-'));
+
+/** Writes a migrations folder as drizzle-kit does, one migration for each SQL text, stamped a second apart unless given times. */
+function writeMigrations(statements: string[], times = statements.map((_, idx) => 1_000 * (idx + 1))): void {
+  const entries = statements.map((sql, idx) => {
+    const tag = `000${idx}_step`;
+    writeFileSync(join(folder, `${tag}.sql`), sql);
+    return { idx, version: '7', when: times[idx], tag, breakpoints: true };
+  });
+  writeFileSync(join(folder, 'meta', '_journal.json'), JSON.stringify({ version: '7', dialect: 'postgresql', entries }));
+}
+
+const asOwner = async (sql: string) => (await withClient(ownerUrl, quiet, client => client.query(sql))).rows;
+
+const CREATE = 'create table steps (id integer primary key);';
+const INSERT = 'insert into steps values (1);';
+
+beforeAll(async () => {
+  mkdirSync(join(folder, 'meta'));
+  await setupDatabase({ setupUrl, migrationUrl: ownerUrl, appUrl: urlFor(setupUrl, app, 'appPassword0000000000000000', database), logger: quiet });
+});
+afterAll(async () => {
+  rmSync(folder, { recursive: true });
+  await dropDatabase(setupUrl, database, [app, owner]);
+});
+
+/** Brings the database to the three migrations the tests below start from, whether or not an earlier test already has. */
+async function applyThree(): Promise<void> {
+  writeMigrations([CREATE, INSERT, 'insert into steps values (2);']);
+  await runMigrations(ownerUrl, quiet, folder);
+}
+
+describe('runMigrations', () => {
+  it('applies pending migrations in order, once each, and says how many are applied', async () => {
+    writeMigrations([CREATE]);
+    const first = captureLogs('migrate');
+    await runMigrations(ownerUrl, first.logger, folder);
+    expect(first.lines().filter(line => line.level === 30)).toMatchObject([
+      { msg: 'Applying migrations', migrationsFolder: folder },
+      { msg: 'Migrations up to date', applied: 1 }
+    ]);
+
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);']);
+    for (const attempt of [1, 2]) {
+      const again = captureLogs('migrate');
+      await runMigrations(ownerUrl, again.logger, folder);
+      expect(again.lines().at(-1), `run ${attempt}`).toMatchObject({ msg: 'Migrations up to date', applied: 3 });
+      expect(await asOwner('select id from steps order by id')).toEqual([{ id: 1 }, { id: 2 }]);
+    }
+  });
+
+  it('fails loudly when the migrations folder is missing', async () => {
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, 'no-such-folder')).rejects.toThrow("Can't find meta/_journal.json file");
+  });
+
+  it('rolls back every pending migration when one of them fails, and closes its connection', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', 'create table rollback_probe (id integer);', 'select 1 / 0;']);
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('select 1 / 0;');
+    expect(await asOwner("select to_regclass('public.rollback_probe') as probe")).toEqual([{ probe: null }]);
+    expect(await asOwner('select count(*)::int as count from drizzle.__drizzle_migrations')).toEqual([{ count: 3 }]);
+    expect(await asOwner("select count(*)::int as count from pg_stat_activity where application_name = 'iqtraining-migrate' and datname = current_database()")).toEqual([{ count: 0 }]);
+  });
+
+  it('fails when a migration is older than one already applied, instead of skipping it and reporting success', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'create table late (id integer);', 'insert into steps values (2);'], [1_000, 2_000, 2_500, 3_000]);
+    const capture = captureLogs('migrate');
+    await expect(runMigrations(ownerUrl, capture.logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0002_step');
+    expect(capture.lines().some(line => line.msg === 'Migrations up to date')).toBe(false);
+  });
+
+  it('fails when an applied migration was edited afterwards', async () => {
+    await applyThree();
+    writeMigrations([CREATE, 'insert into steps values (99);', 'insert into steps values (2);']);
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0001_step');
+  });
+
+  it('fails when a skipped migration has the same SQL as an applied one', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', INSERT], [1_000, 2_000, 3_000, 2_500]);
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0003_step');
+  });
+
+  it('fails when a skipped migration has the same SQL and time as an applied one', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', INSERT], [1_000, 2_000, 3_000, 2_000]);
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0003_step');
+  });
+
+  it('warns about applied migrations the folder does not have, so an older version can still be deployed', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT]);
+    const capture = captureLogs('migrate');
+    await runMigrations(ownerUrl, capture.logger, folder);
+    expect(capture.lines().filter(line => line.level === 40)).toMatchObject([{ msg: 'The database has applied migrations that this folder does not contain', unknown: 1 }]);
+    expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 3 });
+  });
+
+  it('gives no warning when the database and the folder match', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);']);
+    const capture = captureLogs('migrate');
+    await runMigrations(ownerUrl, capture.logger, folder);
+    expect(capture.lines().filter(line => Number(line.level) >= 40)).toEqual([]);
+  });
+});
