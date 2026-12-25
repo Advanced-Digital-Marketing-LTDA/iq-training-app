@@ -118,6 +118,22 @@ describe('the card that is shown', () => {
     await expect(db.insert(vocabularyCards).values({ userId, word, direction, options })).rejects.toMatchObject({ cause: { constraint: 'vocabulary_cards_one_open_each' } });
   });
 
+  it.each([
+    ['vocabulary_cards_answer_whole', { choice: 1 }],
+    ['vocabulary_cards_answer_whole', { choice: 1, isRight: false, timeTakenMs: 1 }],
+    ['vocabulary_cards_options', { options: ['a', 'b', 'c'] }],
+    ['vocabulary_cards_options', { word: 'e' }],
+    ['vocabulary_cards_options', { direction: 'other' }],
+    ['vocabulary_cards_ranges', { timesShown: 0 }],
+    ['vocabulary_cards_ranges', { choice: 5, isRight: false, timeTakenMs: 1, answeredAt: new Date() }],
+    ['vocabulary_cards_ranges', { choice: -1, isRight: false, timeTakenMs: 1, answeredAt: new Date() }],
+    ['vocabulary_cards_ranges', { choice: 1, isRight: false, timeTakenMs: -1, answeredAt: new Date() }]
+  ])('is never stored broken: %s, %o', async (constraint, broken) => {
+    const card = { userId: await newUser(), word: 'a', direction: 'word', options: ['a', 'b', 'c', 'd'] };
+    await expect(db.insert(vocabularyCards).values({ ...card, ...broken })).rejects.toMatchObject({ cause: { constraint } });
+    await db.insert(vocabularyCards).values(card);
+  });
+
   it('fails loudly on a stored word that is not in the list', async () => {
     const userId = await newUser();
     await cardFor(userId);

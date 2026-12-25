@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -23,6 +23,7 @@ export async function join(page: Page, email = newEmail()): Promise<string> {
   await page.getByLabel('New password', { exact: true }).fill(PASSWORD);
   const again = page.getByLabel('New password again');
   await again.fill(PASSWORD);
+  await expect(page.getByRole('button', { name: 'Save and sign in' })).toBeEnabled();
   // A click would leave the pointer resting on whatever link the next page has there, which starts loading it.
   await again.press('Enter');
   await page.waitForURL('/');

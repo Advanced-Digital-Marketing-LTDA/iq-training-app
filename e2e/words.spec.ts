@@ -34,7 +34,11 @@ test('words are asked one after the other, and explained after each answer', asy
       await expect(title).toHaveText('A word to learn');
       await expect(page.getByText('This word is due again 5 minutes after your answer.')).toBeVisible();
     } else {
-      await expect(answers.filter({ hasText: 'Your answer' })).toContainText(label);
+      const own = answers.filter({ hasText: 'Your answer' });
+      await expect(own).toContainText(label);
+      const isRight = (await own.textContent())!.trim().startsWith(`${word}: `);
+      await expect(title).toHaveText(isRight ? 'Right' : 'Wrong');
+      await expect(answers.filter({ hasText: 'Right answer, Your answer' })).toHaveCount(isRight ? 1 : 0);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByRole('link', { name: 'Next word' }).click();

@@ -30,7 +30,7 @@
   <WordSource />
 </main>
 
-{#snippet option(index: number)}<span>{card?.options[index] ?? 'I don’t know'}</span>{/snippet}
+{#snippet option(index: number)}<span>{index === card?.options.length ? 'I don’t know' : card?.options[index]}</span>{/snippet}
 
 {#snippet alert()}{#if form}<AnswerAlert {form} path="/words" />{/if}{/snippet}
 
