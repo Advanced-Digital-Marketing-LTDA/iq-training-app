@@ -121,7 +121,9 @@ test.describe('without a connection at the end', () => {
     await page.clock.runFor(60_000);
     await expect(page.getByRole('alert')).toContainText('The round could not be sent');
     await expect(page.getByRole('alert').locator('code')).toHaveText(UUID_V4);
-    expect(browserProblems.splice(0)).toEqual([expect.stringContaining('request failed: POST'), expect.stringContaining('Client error')]);
+    // The round and the report about it both fail, and the browser says so for each.
+    await expect.poll(() => browserProblems.length).toBe(4);
+    expect(browserProblems.splice(0)).toEqual(expect.arrayContaining([expect.stringMatching(/^request failed: POST .*\/exercise\/n-back /), expect.stringMatching(/^request failed: POST .*\/api\/client-errors /)]));
     await page.context().setOffline(false);
     await page.getByRole('button', { name: 'Send the round' }).click();
     await expect(page).toHaveURL(/\/exercise\/n-back\/\d+$/);
