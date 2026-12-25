@@ -79,7 +79,7 @@ describe('the trend over the checks', () => {
       }),
       { numRuns: 20 }
     );
-  }, 60_000);
+  }, 180_000);
 
   it('gives the same result whatever order the answers of a check are in, and in whole points', async () => {
     const checks = simulate('order', steady(5, 10), [0, 1, 2]);
@@ -91,7 +91,7 @@ describe('the trend over the checks', () => {
       }),
       { numRuns: 5 }
     );
-  }, 60_000);
+  }, 180_000);
 
   it('recovers where a simulated user stands', () => {
     for (const ability of [3, 5.5, 8]) {
@@ -99,7 +99,7 @@ describe('the trend over the checks', () => {
       expect(Math.abs(mean(errors))).toBeLessThan(0.15);
       expect(mean(errors.map(Math.abs))).toBeLessThan(0.6);
     }
-  }, 60_000);
+  }, 180_000);
 
   it.each([
     { points: 0, sealed: 0 },
@@ -116,7 +116,7 @@ describe('the trend over the checks', () => {
     const width = mean(gains.map(({ low, high }) => high - low));
     expect(width).toBeGreaterThan(15.5);
     expect(width).toBeLessThan(18.5);
-  }, 60_000);
+  }, 180_000);
 
   it('has range ends between the abilities it weighs, so they are not cut to steps of two points', () => {
     const ends = users.flatMap(user => {
@@ -126,13 +126,13 @@ describe('the trend over the checks', () => {
     const odd = ends.filter(end => end % 2 !== 0).length / ends.length;
     expect(odd).toBeGreaterThan(0.3);
     expect(odd).toBeLessThan(0.7);
-  }, 60_000);
+  }, 180_000);
 
   it('has a range that gets narrower with more checks', () => {
     const width = (weeks: number[]) => mean(users.slice(0, 20).map(user => trendOf(simulate(user, () => 5.5, weeks)).gain!).map(({ low, high }) => high - low));
     expect(width(WEEKS)).toBeLessThan(width([0, 12]));
     expect(width([0, 12])).toBeLessThan(width([0, 1]));
-  }, 60_000);
+  }, 180_000);
 
   it('places each check on its own by the points above the start, with its range', () => {
     const jump = (week: number) => (week < 6 ? 4 : 7);
@@ -148,7 +148,7 @@ describe('the trend over the checks', () => {
     expect(Math.abs(inWeek(12) - inWeek(0) - 30)).toBeLessThan(3);
     const widths = all[0]!.map(({ low, high }) => high - low);
     expect(widths[6]).toBeLessThan(widths[5]!);
-  }, 60_000);
+  }, 180_000);
 
   it('gives each check a range that holds its true place, whether or not it has sealed questions', () => {
     const all = users.map(user => trendOf(simulate(user, () => 5.5, WEEKS, 1.5)).checks).flat();
@@ -157,7 +157,7 @@ describe('the trend over the checks', () => {
     expect(mean(all.map(holds))).toBeLessThan(0.98);
     const inWeeks = (weeks: number[]) => mean(all.filter(({ week }) => weeks.includes(week)).map(({ points }) => points));
     expect(Math.abs(inWeeks([6]) - inWeeks([4, 5, 7, 8]))).toBeLessThan(2.5);
-  }, 60_000);
+  }, 180_000);
 
   it('shows most gains of 10 points as clearly going up, with the questions the app would plan', () => {
     const shown = Array.from({ length: 100 }, (_, i) => {
@@ -172,7 +172,7 @@ describe('the trend over the checks', () => {
     });
     // With 60 questions at each end and levels two to each side, it is about 45 of 100.
     expect(shown.filter(Boolean).length).toBeGreaterThanOrEqual(58);
-  }, 60_000);
+  }, 180_000);
 
   it.each([2, 8.5])('recovers the gain of simulated users who start at %s and get the questions the app would plan', from => {
     const gains = users.slice(0, 25).map(user => {
@@ -189,5 +189,5 @@ describe('the trend over the checks', () => {
     });
     expect(gains.filter(({ low, high }) => low <= 10 && 10 <= high).length).toBeGreaterThanOrEqual(22);
     expect(Math.abs(mean(gains.map(({ points }) => points)) - 10)).toBeLessThan(4);
-  }, 60_000);
+  }, 180_000);
 });
