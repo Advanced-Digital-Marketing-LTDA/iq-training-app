@@ -261,9 +261,11 @@ describe('the plan', () => {
         ).flat()
       );
     // A lead that the checks alone leave open.
-    for (let week = 0; week <= 4; week++) {
-      await takeCheck(userId, (_, level, type) => level <= (week > 0 && areaOf(type as PracticeType) === 'numbers' ? 3 : 2));
-      if (week < 4) await daysPass(userId, 7);
+    const check = (week: number) => takeCheck(userId, (_, level, type) => level <= ([1, 2, 3, 4, 6, 8].includes(week) && areaOf(type as PracticeType) === 'numbers' ? 3 : 2));
+    await check(0);
+    for (let week = 1; week <= 4; week++) {
+      await daysPass(userId, 7);
+      await check(week);
     }
     const movedTo = async () => (await today(userId)).plan.reviews.map(({ to }) => to);
     expect(await movedTo()).toEqual([null]);
@@ -275,16 +277,38 @@ describe('the plan', () => {
     expect(await movedTo()).toEqual(['numbers']);
     // The questions that come next follow the same plan.
     expect((await currentPlan(db, log, userId)).minutes).toEqual((await today(userId)).plan.minutes);
+
+    // The look in week 8 counts what came after the one in week 4.
+    await db.delete(practiceQuestions).where(eq(practiceQuestions.userId, userId));
+    for (let week = 5; week <= 8; week++) {
+      await daysPass(userId, 7);
+      await check(week);
+    }
+    expect(await movedTo()).toEqual([null, null]);
+    await store(userId, null, 4.1);
+    expect(await movedTo()).toEqual([null, 'numbers']);
   });
 
   it('counts the options of questions asked before their number was stored', async () => {
     const userId = await newUser(false);
     for (let i = 0; i < 24; i++) await practise(userId, 60);
-    const stored = await mixedAnswers(db, log, userId);
+    const stored = await mixedAnswers(db, log, userId, new Date());
     expect(stored).toHaveLength(24);
     expect(new Set(stored.map(({ options }) => options)).size).toBeGreaterThan(2);
     await db.update(practiceQuestions).set({ optionCount: null }).where(eq(practiceQuestions.userId, userId));
-    expect(new Set(await mixedAnswers(db, log, userId))).toEqual(new Set(stored));
+    expect(new Set(await mixedAnswers(db, log, userId, new Date()))).toEqual(new Set(stored));
+  });
+
+  it('reads only the practice from before the time it is asked about', async () => {
+    const userId = await newUser(false);
+    for (let i = 0; i < 6; i++) await practise(userId, 60);
+    const all = await mixedAnswers(db, log, userId, new Date());
+    const times = all.map(({ answeredAt }) => answeredAt).sort((a, b) => a.getTime() - b.getTime());
+    const until = new Date(times[3]!.getTime() - 1);
+    const before = await mixedAnswers(db, log, userId, until);
+    expect(new Set(before)).toEqual(new Set(all.filter(({ answeredAt }) => answeredAt <= until)));
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.length).toBeLessThan(6);
   });
 
   it('goes on counting practice when a later look moves no time', { timeout: 30_000 }, async () => {
