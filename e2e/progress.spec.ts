@@ -95,7 +95,7 @@ test.describe('where the day is another one than on the server', () => {
         for (const [i, field] of fields.entries()) await field.fill(values[i]!);
         // Without the time zone the log could land on the wrong day, so it can't be sent yet.
         const save = page.getByRole('button', { name: 'Save sleep and exercise' });
-        await expect(save).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Getting ready…' })).toBeDisabled();
         ready.resolve();
         await expect(save).toBeEnabled();
         await expect(page.locator('[name=offset]')).toHaveValue(offset);

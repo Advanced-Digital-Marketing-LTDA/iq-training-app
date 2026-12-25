@@ -55,6 +55,7 @@
   });
 </script>
 
+<noscript><p class="error">The log needs JavaScript, which is turned off in your browser.</p></noscript>
 <SendingForm keeps>
   {#snippet children(isSending)}
     <input type="hidden" name="offset" value={offset} />
@@ -62,13 +63,12 @@
       <label>Day <input type="date" name="day" required bind:value={day} onchange={fill} /></label>
       <label>Sleep that night, in hours <input type="number" name="sleep" min="0" max="24" step="0.25" inputmode="decimal" required bind:value={sleep} oninput={typed} /></label>
       <label>Exercise that day, in minutes <input type="number" name="exercise" min="0" max="1440" step="1" inputmode="numeric" required bind:value={exercise} oninput={typed} /></label>
-      <button class="primary" disabled={isSending || offset === null}>{isSending ? 'Saving…' : 'Save sleep and exercise'}</button>
+      <button class="primary" disabled={isSending || offset === null}>{offset === null ? 'Getting ready…' : isSending ? 'Saving…' : 'Save sleep and exercise'}</button>
     </div>
     {#if isShown && form && 'message' in form}<p class="error" role="alert">{form.message}</p>{/if}
     {#if isShown && form && 'saved' in form && !isSending}<p class="success" role="status">Saved.</p>{/if}
   {/snippet}
 </SendingForm>
-<noscript><p class="error">The log needs JavaScript, which is turned off in your browser.</p></noscript>
 
 <style>
   .log { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; align-items: end; max-width: 60rem; }
