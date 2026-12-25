@@ -158,6 +158,20 @@ describe('an answer', () => {
     expect((await stored(id)).answeredAt).toBeNull();
   });
 
+  it('waits while the next card of the same user is looked up, so the word is not asked twice', async () => {
+    const userId = await newUser();
+    const { id } = await cardFor(userId);
+    const { waiting } = await db.transaction(async tx => {
+      await tx.select().from(users).where(eq(users.id, userId)).for('update');
+      const waiting = answerCard(db, log, userId, id, DONT_KNOW);
+      await untilWaiting(tx, '%from "users"%for update%');
+      expect((await tx.select().from(vocabularyCards).where(eq(vocabularyCards.id, id)))[0]!.answeredAt).toBeNull();
+      return { waiting };
+    });
+    await waiting;
+    expect((await stored(id)).choice).toBe(DONT_KNOW);
+  });
+
   it('is only for the user’s own cards', async () => {
     const [userId, other] = [await newUser(), await newUser()];
     const { id } = await cardFor(userId);
@@ -187,7 +201,7 @@ describe('the result of a card', () => {
       answer: first.options.indexOf(word),
       choice: DONT_KNOW,
       isRight: false,
-      gapDays: 0
+      gapMs: 5 * 60_000
     });
     await timePasses(userId, 1);
     const second = await answer(userId, true);
@@ -195,8 +209,8 @@ describe('the result of a card', () => {
     const third = await answer(userId, true);
     expect([first, second, third].map(row => row.word)).toEqual([word, word, word]);
     const gaps = [];
-    for (const { id } of [first, second, third]) gaps.push((await cardResult(db, log, userId, id)).gapDays);
-    expect(gaps).toEqual([0, 1, 3]);
+    for (const { id } of [first, second, third]) gaps.push((await cardResult(db, log, userId, id)).gapMs / 3_600_000);
+    expect(gaps).toEqual([5 / 60, 16, 64]);
     expect(await cardResult(db, log, userId, second.id)).toMatchObject({ isRight: true, choice: second.options.indexOf(word) });
   });
 });

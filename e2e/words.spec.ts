@@ -41,6 +41,9 @@ test('words are asked one after the other, and explained after each answer', asy
     await expect(page).toHaveURL('/words');
   }
   expect(seen.size).toBe(3);
+  const notice = page.waitForResponse(/open-english-wordnet/);
+  await page.getByRole('link', { name: 'License notice' }).click();
+  expect((await notice).status()).toBe(200);
 });
 
 test('an answer that was changed in another tab leads to the first one', async ({ page, context }) => {

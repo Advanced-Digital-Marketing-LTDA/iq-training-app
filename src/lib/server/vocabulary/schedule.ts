@@ -15,14 +15,15 @@ export interface Standing {
 }
 
 /** The days to the next review. 0 is the gap after a miss, which is five minutes. */
-export const GAP_DAYS = [0, 1, 3, 7, 16, 35, 75] as const;
+const GAP_DAYS = [0, 1, 3, 7, 16, 35, 75] as const;
 /** A word that is known at first sight begins here. */
 const KNOWN_STAGE = 3;
 const HOUR = 60 * MINUTE;
 /** A review is due this much before the full days are over, so that it is there when the next session starts a little earlier. */
 const HEAD_START = 8 * HOUR;
 
-const gapMs = (stage: number): number => (stage === 0 ? 5 * MINUTE : GAP_DAYS[stage]! * 24 * HOUR - HEAD_START);
+/** The time from an answer that leads to this stage to the next review. */
+export const gapMs = (stage: number): number => (stage === 0 ? 5 * MINUTE : GAP_DAYS[stage]! * 24 * HOUR - HEAD_START);
 
 function stageAfter(before: Standing | undefined, isRight: boolean): number {
   if (!isRight) return 0;

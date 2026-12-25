@@ -7,7 +7,7 @@ import { vocabularyCards } from '../db/schema.js';
 import { createRandom } from '../questions/random.js';
 import { refuse as refuseRequest, type RefusalReason } from '../refusal.js';
 import { type Direction, directionAfter, DONT_KNOW, drawOptions } from './cards.js';
-import { GAP_DAYS, nextWord, spentMs, type Standing, standings } from './schedule.js';
+import { gapMs, nextWord, spentMs, type Standing, standings } from './schedule.js';
 import { type Word, wordNamed, WORDS } from './words.js';
 
 type Row = typeof vocabularyCards.$inferSelect;
@@ -30,8 +30,8 @@ export interface CardResult {
   answer: number;
   choice: number;
   isRight: boolean;
-  /** The days from the answer to the next review. 0 stands for five minutes. */
-  gapDays: number;
+  /** The time from the answer to the next review. */
+  gapMs: number;
 }
 
 function refuse(logger: Logger, userId: string, cardId: number, reason: RefusalReason): never {
@@ -92,7 +92,7 @@ async function askNew(db: Transaction, logger: Logger, userId: string, word: str
   return show(logger, row!);
 }
 
-async function ownCard(db: Database, logger: Logger, userId: string, cardId: number): Promise<Row> {
+async function ownCard(db: Database | Transaction, logger: Logger, userId: string, cardId: number): Promise<Row> {
   if (!Number.isSafeInteger(cardId)) refuse(logger, userId, cardId, 'not-found');
   const [row] = await db
     .select()
@@ -102,20 +102,24 @@ async function ownCard(db: Database, logger: Logger, userId: string, cardId: num
 }
 
 /** Records the user's answer. It can't be changed, but the same one can be sent again. */
-export async function answerCard(db: Database, logger: Logger, userId: string, cardId: number, choice: number): Promise<void> {
-  const { word, options } = await ownCard(db, logger, userId, cardId);
-  if (choice !== DONT_KNOW && options[choice] === undefined) refuse(logger, userId, cardId, 'no-such-option');
-  const [saved] = await db
-    .update(vocabularyCards)
-    .set(answerNow(vocabularyCards.shownAt, choice, options[choice] === word))
-    .where(and(eq(vocabularyCards.id, cardId), eq(vocabularyCards.userId, userId), isNull(vocabularyCards.answeredAt)))
-    .returning();
-  if (saved) {
-    logger.debug({ userId, cardId, word, choice, isRight: saved.isRight, timeTakenMs: saved.timeTakenMs }, 'Word card answered');
-    return;
-  }
-  if ((await ownCard(db, logger, userId, cardId)).choice !== choice) refuse(logger, userId, cardId, 'already-answered');
-  logger.debug({ userId, cardId, choice }, 'Word answer sent again');
+export function answerCard(db: Database, logger: Logger, userId: string, cardId: number, choice: number): Promise<void> {
+  return db.transaction(async tx => {
+    // Without the lock, a card that is being looked up could be for the word that is answered here.
+    await lockUser(tx, logger, userId);
+    const card = await ownCard(tx, logger, userId, cardId);
+    if (choice !== DONT_KNOW && card.options[choice] === undefined) refuse(logger, userId, cardId, 'no-such-option');
+    if (card.choice === choice) {
+      logger.debug({ userId, cardId, choice }, 'Word answer sent again');
+      return;
+    }
+    if (card.choice !== null) refuse(logger, userId, cardId, 'already-answered');
+    const [saved] = await tx
+      .update(vocabularyCards)
+      .set(answerNow(vocabularyCards.shownAt, choice, card.options[choice] === card.word))
+      .where(eq(vocabularyCards.id, card.id))
+      .returning();
+    logger.debug({ userId, cardId, word: card.word, choice, isRight: saved!.isRight, timeTakenMs: saved!.timeTakenMs }, 'Word card answered');
+  });
 }
 
 /** A card the user has answered, with the meanings. Refused before that, so nobody gets help first. */
@@ -133,7 +137,7 @@ export async function cardResult(db: Database, logger: Logger, userId: string, c
     answer: options.indexOf(word),
     choice,
     isRight: isRight!,
-    gapDays: GAP_DAYS[stage]!
+    gapMs: gapMs(stage)
   };
 }
 

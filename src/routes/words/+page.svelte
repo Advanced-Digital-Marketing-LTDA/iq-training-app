@@ -23,6 +23,7 @@
     {/key}
   {:else}
     <h1>No words to review now</h1>
+    {#if form}<p class="error" role="alert">{@render alert()}</p>{/if}
     <p>The next one is due in {sayWait(data.waitMs)}.</p>
     <p><a class="button primary" href="/">Go to today’s session</a></p>
   {/if}

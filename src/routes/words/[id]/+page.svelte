@@ -1,12 +1,12 @@
 <script lang="ts">
   import { sayDone } from '#lib/planner/words.js';
   import MarkedChoices from '#lib/practice/MarkedChoices.svelte';
-  import { sayGap } from '#lib/vocabulary/say.js';
+  import { sayWait } from '#lib/vocabulary/say.js';
   import WordSource from '#lib/vocabulary/WordSource.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
-  const { entry, options, answer, choice, isRight, gapDays, progress } = $derived(data);
+  const { entry, options, answer, choice, isRight, gapMs, progress } = $derived(data);
   const isDone = $derived(progress !== null && progress.done === progress.total);
 </script>
 
@@ -22,7 +22,7 @@
     <dd>{entry.meaning}</dd>
     {#if entry.example}<dd class="muted">“{entry.example}”</dd>{/if}
   </dl>
-  <p>This word is due again {sayGap(gapDays)} after your answer.</p>
+  <p>This word is due again {sayWait(gapMs)} after your answer.</p>
   {#if progress}<p>Vocabulary: <strong>{sayDone(progress)}</strong></p>{/if}
   <!-- Not loaded ahead of the click: loading it starts the clock of the next word. -->
   <p class="actions">

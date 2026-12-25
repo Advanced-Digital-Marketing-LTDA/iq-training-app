@@ -10,6 +10,3 @@ export function sayWait(ms: number): string {
   if (ms <= DAY - HOUR) return counted(Math.ceil(ms / HOUR), 'hour');
   return counted(Math.ceil(ms / DAY), 'day');
 }
-
-/** The time from an answer to the next review, where 0 days stands for five minutes. */
-export const sayGap = (days: number): string => (days === 0 ? '5 minutes' : counted(days, 'day'));

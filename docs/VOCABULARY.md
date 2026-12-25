@@ -15,4 +15,4 @@ New words go at the end, so nobody's order changes. Never remove or rename a wor
 
 ## Reviews
 
-A word that is due always comes before a new one, and the one that has waited longest comes first. After a miss, a word is due again in 5 minutes, and each right answer from then on moves it to the next gap: 1, 3, 7, 16, 35 and 75 days. Another miss starts it over. A word that is known at first sight begins at 7 days. Every gap in days is 8 hours shorter, so the word is there when the next session starts a little earlier. Cards ask in turn for the meaning of the word and for the word with the meaning.
+A word that is due always comes before a new one, and the one that has waited longest comes first. After a miss, a word is due again in 5 minutes, and each right answer from then on moves it to the next gap: 1, 3, 7, 16, 35 and 75 days. Another miss starts it over. A word that is known at first sight begins at 7 days. Every gap in days is 8 hours shorter, so the word is there when the next session starts a little earlier, and the page shows that shorter time. Cards ask in turn for the meaning of the word and for the word with the meaning.
