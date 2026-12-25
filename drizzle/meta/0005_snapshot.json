@@ -1,5 +1,5 @@
 {
-  "id": "7b3ec4ab-5064-419a-a263-6c181e15e1e3",
+  "id": "9973e5cc-0fa4-4ac6-bb82-6952245fa723",
   "prevId": "5d7db31a-cd4f-4efd-973b-34e3bc3613c7",
   "version": "7",
   "dialect": "postgresql",
@@ -384,12 +384,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "option_count": {
-          "name": "option_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "asked_at": {
           "name": "asked_at",
           "type": "timestamp with time zone",
@@ -720,6 +714,176 @@
         "users_email_lower_case": {
           "name": "users_email_lower_case",
           "value": "\"users\".\"email\" = lower(\"users\".\"email\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.vocabulary_cards": {
+      "name": "vocabulary_cards",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "vocabulary_cards_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "word": {
+          "name": "word",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "direction": {
+          "name": "direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "options": {
+          "name": "options",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "shown_at": {
+          "name": "shown_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "times_shown": {
+          "name": "times_shown",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "choice": {
+          "name": "choice",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_right": {
+          "name": "is_right",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "time_taken_ms": {
+          "name": "time_taken_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_at": {
+          "name": "answered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "vocabulary_cards_one_open_each": {
+          "name": "vocabulary_cards_one_open_each",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "word",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"vocabulary_cards\".\"answered_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "vocabulary_cards_by_user": {
+          "name": "vocabulary_cards_by_user",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "answered_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "vocabulary_cards_user_id_users_id_fk": {
+          "name": "vocabulary_cards_user_id_users_id_fk",
+          "tableFrom": "vocabulary_cards",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "vocabulary_cards_answer_whole": {
+          "name": "vocabulary_cards_answer_whole",
+          "value": "num_nulls(\"vocabulary_cards\".\"choice\", \"vocabulary_cards\".\"is_right\", \"vocabulary_cards\".\"time_taken_ms\", \"vocabulary_cards\".\"answered_at\") in (0, 4)"
+        },
+        "vocabulary_cards_options": {
+          "name": "vocabulary_cards_options",
+          "value": "cardinality(\"vocabulary_cards\".\"options\") = 4 and \"vocabulary_cards\".\"word\" = any(\"vocabulary_cards\".\"options\") and \"vocabulary_cards\".\"direction\" in ('meaning', 'word')"
+        },
+        "vocabulary_cards_ranges": {
+          "name": "vocabulary_cards_ranges",
+          "value": "\"vocabulary_cards\".\"times_shown\" >= 1 and \"vocabulary_cards\".\"choice\" between 0 and 4 and \"vocabulary_cards\".\"time_taken_ms\" >= 0"
         }
       },
       "isRLSEnabled": false

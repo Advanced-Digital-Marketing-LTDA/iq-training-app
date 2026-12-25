@@ -40,8 +40,15 @@
     {
       "idx": 5,
       "version": "7",
-      "when": 1798220441533,
-      "tag": "0005_practice_options",
+      "when": 1798218545061,
+      "tag": "0005_vocabulary",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798231209012,
+      "tag": "0006_practice_options",
       "breakpoints": true
     }
   ]

@@ -34,6 +34,9 @@ export interface TimePlan {
 
 /** The minutes a day of practice that the four areas share: rule coaching and mixed problems. */
 export const PRACTICE_MINUTES = 30;
+export const MINUTE = 60_000;
+/** A question that took longer was left open, so the rest of its time does not count as practice. */
+export const MOST_COUNTED = 5 * MINUTE;
 const LEAST = PRACTICE_MINUTES / 10;
 /** What an area gives when time moves. The other three give 4.5 minutes together, which keeps to half minutes and below 5. */
 const GIVEN = 1.5;

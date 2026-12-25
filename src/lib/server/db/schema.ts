@@ -127,3 +127,33 @@ export const checkQuestions = pgTable(
     check('check_questions_ranges', sql`${table.place} >= 1 and ${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.optionCount} >= 2 and ${table.timesShown} >= 0 and ${table.choice} between 0 and ${table.optionCount} - 1 and ${table.timeTakenMs} >= 0`)
   ]
 );
+
+/** Every vocabulary card a user was given, with the answer once there is one. When each word is due again follows from these. */
+export const vocabularyCards = pgTable(
+  'vocabulary_cards',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    word: text().notNull(),
+    /** What it asks for: the `meaning` of the word, or the `word` for the meaning. */
+    direction: text().notNull(),
+    /** The words that it offers, or whose meanings it offers, in the order shown. */
+    options: text().array().notNull(),
+    askedAt: timestamp('asked_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When it was last shown. The time taken counts from here. */
+    shownAt: timestamp('shown_at', { withTimezone: true }).notNull().defaultNow(),
+    timesShown: integer('times_shown').notNull().default(1),
+    /** The place in `options`, counted from 0. One past the last means "I don't know". */
+    choice: integer(),
+    isRight: boolean('is_right'),
+    timeTakenMs: bigint('time_taken_ms', { mode: 'number' }),
+    answeredAt: timestamp('answered_at', { withTimezone: true })
+  },
+  table => [
+    uniqueIndex('vocabulary_cards_one_open_each').on(table.userId, table.word).where(sql`${table.answeredAt} is null`),
+    index('vocabulary_cards_by_user').on(table.userId, table.answeredAt),
+    check('vocabulary_cards_answer_whole', sql`num_nulls(${table.choice}, ${table.isRight}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 4)`),
+    check('vocabulary_cards_options', sql`cardinality(${table.options}) = 4 and ${table.word} = any(${table.options}) and ${table.direction} in ('meaning', 'word')`),
+    check('vocabulary_cards_ranges', sql`${table.timesShown} >= 1 and ${table.choice} between 0 and 4 and ${table.timeTakenMs} >= 0`)
+  ]
+);

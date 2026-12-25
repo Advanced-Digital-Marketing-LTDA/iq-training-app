@@ -1,13 +1,15 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
-import { practiceQuestions, trainingSessions, users } from '../db/schema.js';
+import { practiceQuestions, trainingSessions, users, vocabularyCards } from '../db/schema.js';
 import type { LessonName } from '../lessons/lessons.js';
 import { answerQuestion, currentQuestion } from '../practice/practice.js';
 import { areaOf } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
 import { checkTaker, type IsRight } from '../testing/checks.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
-import { currentPlan, mixedAnswers, mixedProgress, startSession, todayOf } from './session.js';
+import { answerCard, currentCard } from '../vocabulary/reviews.js';
+import { WORDS } from '../vocabulary/words.js';
+import { currentPlan, mixedAnswers, mixedProgress, startSession, todayOf, vocabularyProgress } from './session.js';
 
 const { pool, db, logs } = appConnection();
 const log = logs.logger;
@@ -38,6 +40,13 @@ async function practise(userId: string, seconds: number): Promise<PracticeType> 
 /** Answers this many questions of a lesson. */
 async function follow(userId: string, lesson: LessonName, count: number) {
   for (let i = 0; i < count; i++) await answerQuestion(db, log, userId, (await currentQuestion(db, log, userId, lesson)).id, 0, lesson);
+}
+
+/** Answers a vocabulary card that was on the screen for this long, as "I don't know". */
+async function review(userId: string, seconds: number) {
+  const { card } = await currentCard(db, log, userId);
+  await answerCard(db, log, userId, card!.id, 4);
+  await db.update(vocabularyCards).set({ timeTakenMs: seconds * 1000 }).where(eq(vocabularyCards.id, card!.id));
 }
 const coachingOf = async (userId: string) => {
   const { lesson, parts } = await today(userId);
@@ -80,7 +89,7 @@ describe('today', () => {
   it('is 45 minutes in four parts', async () => {
     const { parts } = await today(await newUser());
     expect(parts.map(({ name, minutes }) => [name, minutes])).toEqual([['coaching', 15], ['mixed', 15], ['vocabulary', 5], ['experimental', 10]]);
-    expect(parts.filter(({ isBuilt }) => isBuilt).map(({ name }) => name)).toEqual(['coaching', 'mixed']);
+    expect(parts.filter(({ isBuilt }) => isBuilt).map(({ name }) => name)).toEqual(['coaching', 'mixed', 'vocabulary']);
   });
 
   it('counts the time on the questions answered since the session started, in whole minutes', async () => {
@@ -127,8 +136,24 @@ describe('today', () => {
     await follow(userId, 'chain', 7);
     expect((await today(userId)).isDone).toBe(false);
     await follow(userId, 'chain', 1);
-    expect(await today(userId)).toMatchObject({ hasSession: true, isDone: true });
+    expect((await today(userId)).isDone).toBe(false);
     expect((await today(userId)).parts.map(({ done }) => done)).toEqual([8, 15, 0, 0]);
+    await review(userId, 290);
+    expect(await vocabularyProgress(db, log, userId)).toEqual({ done: 4, total: 5, unit: 'minutes' });
+    expect((await today(userId)).isDone).toBe(false);
+    await review(userId, 70);
+    expect(await today(userId)).toMatchObject({ hasSession: true, isDone: true });
+    expect((await today(userId)).parts.map(({ done }) => done)).toEqual([8, 15, 5, 0]);
+  });
+
+  it('has no more vocabulary to do once every word waits for its review', async () => {
+    const userId = await newUser();
+    expect(await vocabularyProgress(db, log, userId)).toBeNull();
+    await db.insert(vocabularyCards).values(WORDS.slice(1).map(({ word }) => ({ userId, word, direction: 'meaning', options: [word, '', '', ''], choice: 0, isRight: true, timeTakenMs: 0, answeredAt: sql`now()` })));
+    await start(userId);
+    expect(await vocabularyProgress(db, log, userId)).toEqual({ done: 0, total: 5, unit: 'minutes' });
+    await review(userId, 1);
+    expect(await vocabularyProgress(db, log, userId)).toEqual({ done: 5, total: 5, unit: 'minutes' });
   });
 
   it('coaches one lesson a day, and goes on with the one that is under way', async () => {

@@ -4,10 +4,11 @@ import { render } from 'svelte/server';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { User } from '#lib/server/accounts/sessions.js';
 import type { Connection } from '#lib/server/db/client.js';
-import { practiceQuestions, trainingSessions, users } from '#lib/server/db/schema.js';
+import { practiceQuestions, trainingSessions, users, vocabularyCards } from '#lib/server/db/schema.js';
 import { connectWebDatabase } from '#lib/server/db/web.js';
 import type { Today } from '#lib/server/planner/session.js';
 import { answerQuestion, currentQuestion } from '#lib/server/practice/practice.js';
+import { answerCard, currentCard } from '#lib/server/vocabulary/reviews.js';
 import { checkTaker } from '#lib/server/testing/checks.js';
 import { captureLogs } from '#lib/server/testing/log-capture.js';
 import { formPost, localsFor, outcomeOf, requestEvent } from '#lib/server/testing/request-event.js';
@@ -72,6 +73,8 @@ describe('a session that is done', () => {
     expect(await html()).toContain('<form');
     await start(user);
     for (let i = 0; i < 8; i++) await answerQuestion(web.db, logs.logger, user.id, (await currentQuestion(web.db, logs.logger, user.id, 'chain')).id, 0, 'chain');
+    for (let i = 0; i < 2; i++) await answerCard(web.db, logs.logger, user.id, (await currentCard(web.db, logs.logger, user.id)).card!.id, 0);
+    await web.db.update(vocabularyCards).set({ timeTakenMs: 150_000 }).where(eq(vocabularyCards.userId, user.id));
     for (let i = 0; i < 3; i++) {
       expect(await html()).not.toContain('Done for today');
       const { id } = await currentQuestion(web.db, logs.logger, user.id);

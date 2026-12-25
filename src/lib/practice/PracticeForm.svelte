@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ShownQuestion } from '#lib/server/practice/practice.js';
+  import AnswerAlert from './AnswerAlert.svelte';
   import AnswerForm from './AnswerForm.svelte';
   import QuestionPrompt from './QuestionPrompt.svelte';
   import { TASKS } from './words.js';
@@ -12,7 +13,4 @@
 <QuestionPrompt {question} />
 <AnswerForm {question} button="Submit answer" sending="Checking…" alert={form ? alert : undefined} />
 
-{#snippet alert()}
-  {form?.message}
-  {#if form?.answered !== undefined}<a href="/practice/{form.answered}">See your answer</a>{/if}
-{/snippet}
+{#snippet alert()}{#if form}<AnswerAlert {form} path="/practice" />{/if}{/snippet}

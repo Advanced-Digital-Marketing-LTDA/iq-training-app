@@ -13,7 +13,7 @@ const ANSWERS = {
 
 export type RefusalReason = keyof typeof ANSWERS;
 
-/** A request that practice, a check, a session or a lesson does not allow. */
+/** A request that practice, a check, a session, a lesson or a word does not allow. */
 export class Refusal extends Error {
   constructor(
     readonly reason: RefusalReason,
@@ -24,7 +24,7 @@ export class Refusal extends Error {
 }
 
 /** Logs the refusal, and throws it. */
-export function refuse(logger: Logger, feature: 'Practice' | 'Check' | 'Session' | 'Lesson', reason: RefusalReason, context: Record<string, unknown>): never {
+export function refuse(logger: Logger, feature: 'Practice' | 'Check' | 'Session' | 'Lesson' | 'Word', reason: RefusalReason, context: Record<string, unknown>): never {
   const err = new Refusal(reason, feature);
   logger.warn({ ...context, reason, err }, `${feature} request refused`);
   throw err;
