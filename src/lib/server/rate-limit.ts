@@ -17,7 +17,7 @@ function networkOf(address: string): string {
   const mapped = /^::ffff:([\d.]+)$/i.exec(address);
   if (mapped) return mapped[1]!;
   const [before, after] = address.split('::').map(part => part.split(':').filter(group => group !== '')) as [string[], string[]?];
-  const zeros = after ? Array<string>(8 - before.length - after.length).fill('0') : [];
+  const zeros = after ? new Array<string>(8 - before.length - after.length).fill('0') : [];
   return [...before, ...zeros, ...(after ?? [])]
     .slice(0, 4)
     .map(group => Number.parseInt(group, 16).toString(16))

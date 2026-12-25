@@ -28,7 +28,7 @@ export function passwordProblem(password: string, email: string): string | null 
   return null;
 }
 
-const withoutPadding = (bytes: Buffer) => bytes.toString('base64').replace(/=+$/, '');
+const withoutPadding = (bytes: Buffer) => bytes.toString('base64').replaceAll('=', '');
 
 /** Argon2id with a new salt, in the usual text form, which records the settings. */
 export async function hashPassword(password: string): Promise<string> {
