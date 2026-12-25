@@ -2,6 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { isSealed, planCheck } from '../checks/plan.js';
 import { AREA_NAMES, type AreaName, AREAS, areaOf } from '../questions/areas.js';
+import type { PracticeType } from '../questions/index.js';
 import { createRandom } from '../questions/random.js';
 import { FIRST_STEP, levelAt, stepAfter } from '../practice/difficulty.js';
 import { type AreaCheck, type AreaMinutes, gainingMost, isFlat, moveTime, planTime, PRACTICE_MINUTES, type PracticeAnswer } from './time.js';
@@ -166,6 +167,50 @@ describe('practice, as evidence of which area gains most', () => {
       return { ...answer, type, isRight: answer.level <= (type === 'ordering' ? 7 : 5) };
     });
     expect(gainingMost(slight, easier)).toBeNull();
+  });
+
+  describe('of several types', () => {
+    const [first, second] = AREAS.logic.practice;
+    // An area can have any number of types, so this borrows the name of one more.
+    const third = 'paper-folding';
+    type LevelIn = (area: AreaName, week: number) => number;
+    const still: LevelIn = area => (area === 'logic' ? 5 : 2);
+    /** Practice of one type, with each answer given this many times. */
+    const of = (type: PracticeType, levelIn: LevelIn, from: number, times = 1): PracticeAnswer[] =>
+      Array.from({ length: times }, () => sharpPractice(levelIn, from, 4).map(answer => ({ ...answer, type }))).flat();
+    /** Two types all the time, and a third from week 1 on that is this many levels easier in logic. */
+    const withThird = (levelIn: LevelIn, easier: number) => [
+      ...of(first, levelIn, 0),
+      ...of(second, levelIn, 0),
+      ...of(third, (area, week) => levelIn(area, week) + (area === 'logic' ? easier : 0), 1, 3)
+    ];
+
+    it.each([-4, 0, 4])('finds the same area when a type that starts midway is %s levels easier', easier => {
+      expect(gainingMost(slight, withThird(rise, easier))).toBe('logic');
+      expect(gainingMost(slight, withThird(() => 5, easier))).toBeNull();
+    });
+
+    it('counts each of them, whichever one shows the gain', () => {
+      const both = [...of(first, still, 0), ...of(second, still, 0)];
+      expect(gainingMost(slight, both)).toBeNull();
+      expect(gainingMost(slight, [...both, ...of(third, rise, 1, 3)])).toBe('logic');
+      expect(gainingMost(slight, [...of(first, rise, 0, 3), ...of(second, still, 0), ...of(third, still, 1)])).toBe('logic');
+    });
+
+    it('is surer of a gain that two of them show than of one', () => {
+      const slow: LevelIn = (area, week) => (area === 'logic' ? 2 + 0.5 * week : 2);
+      expect(gainingMost(slight, of(first, slow, 0))).toBeNull();
+      expect(gainingMost(slight, [...of(first, slow, 0), ...of(second, slow, 0)])).toBe('logic');
+    });
+
+    it('counts the one with more answers for more', () => {
+      expect(gainingMost(slight, [...of(first, still, 0, 10), ...of(second, rise, 0)])).toBeNull();
+      expect(gainingMost(slight, [...of(first, still, 0), ...of(second, rise, 0, 10)])).toBe('logic');
+    });
+
+    it('takes the gain of a type that started later as the pace of all the weeks', () => {
+      expect(gainingMost(slight, of(first, (area, week) => (area === 'logic' ? 1 + week : 2), 1))).toBe('logic');
+    });
   });
 });
 

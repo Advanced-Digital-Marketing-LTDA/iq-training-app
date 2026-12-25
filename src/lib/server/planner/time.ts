@@ -1,5 +1,5 @@
 import { type CheckAnswer, type Points, trendOf } from '../checks/score.js';
-import { AREA_NAMES, type AreaName, AREAS } from '../questions/areas.js';
+import { AREA_NAMES, type AreaName } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
 
 export interface AreaCheck {
@@ -45,7 +45,8 @@ const HALF = 6;
 /** A smaller drop than this many points says nothing. Of simulated users who gain 10 points in 12 weeks, fewer than 6 of 100 drop more, wherever they start. */
 const CHANCE_DROP = 2;
 
-const meanOf = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+const sumOf = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
+const meanOf = (values: readonly number[]) => sumOf(values) / values.length;
 
 export function moveTime(minutes: AreaMinutes, to: AreaName): AreaMinutes {
   const moved = { ...minutes };
@@ -68,31 +69,37 @@ interface Gain {
 const gainOf = (area: AreaName, { points, low, high }: Points): Gain => ({ area, points, error: (high - low) / 2 });
 
 /**
- * What an area gained by its practice in this many weeks, as if it went on at the same pace all the time.
- * Null when the practice covers less than half of them, because a pace seen for a short time says too little about the rest.
+ * What the practice of one type gained in this many weeks, as if it went on at the same pace all the time.
+ * Null when it covers less than half of them, because a pace seen for a short time says too little about the rest.
  */
-function practiceGain(area: AreaName, answers: readonly PracticeAnswer[], weeks: number): Gain | null {
-  const own = answers.filter(answer => answer.area === area).sort((a, b) => a.answeredAt.getTime() - b.answeredAt.getTime());
-  if (own.length === 0) return null;
-  const weekOf = ({ answeredAt }: PracticeAnswer) => (answeredAt.getTime() - own[0]!.answeredAt.getTime()) / WEEK;
-  // One type can be harder than the other at the same level, just as sealed types can in a check.
-  const [first] = AREAS[area].practice;
-  const practised = [...Map.groupBy(own, answer => Math.floor(weekOf(answer))).values()].map(ofWeek => ({
+function typeGain(area: AreaName, answers: readonly PracticeAnswer[], weeks: number): Gain | null {
+  const inOrder = answers.toSorted((a, b) => a.answeredAt.getTime() - b.answeredAt.getTime());
+  const weekOf = ({ answeredAt }: PracticeAnswer) => (answeredAt.getTime() - inOrder[0]!.answeredAt.getTime()) / WEEK;
+  const practiced = [...Map.groupBy(inOrder, answer => Math.floor(weekOf(answer))).values()].map(ofWeek => ({
     week: meanOf(ofWeek.map(weekOf)),
-    answers: ofWeek.map(answer => ({ ...answer, isSealed: answer.type !== first }))
+    answers: ofWeek.map(answer => ({ ...answer, isSealed: false }))
   }));
-  const start = practised[0]!.week;
-  const covered = practised.at(-1)!.week - start;
+  const start = practiced[0]!.week;
+  const covered = practiced.at(-1)!.week - start;
   if (covered < weeks / 2) return null;
-  const { points, error } = gainOf(area, trendOf(practised.map(({ week, answers: ofWeek }) => ({ week: week - start, answers: ofWeek }))).gain!);
+  const { points, error } = gainOf(area, trendOf(practiced.map(({ week, answers: ofWeek }) => ({ week: week - start, answers: ofWeek }))).gain!);
   return { area, points: (points * weeks) / covered, error: (error * weeks) / covered };
 }
 
-/** Two measures of the same gain as one, in which the surer one counts for more. */
-function together(a: Gain, b: Gain): Gain {
-  const [weightA, weightB] = [a.error ** -2, b.error ** -2];
-  const weight = weightA + weightB;
-  return { area: a.area, points: (a.points * weightA + b.points * weightB) / weight, error: weight ** -0.5 };
+/**
+ * What an area gained by each of its types of practice. Types differ in how hard they are at the same level and can start at any time,
+ * so each is compared only with itself, and one that covers too little time says nothing.
+ */
+function practiceGains(area: AreaName, answers: readonly PracticeAnswer[], weeks: number): Gain[] {
+  const byType = Map.groupBy(answers.filter(answer => answer.area === area), ({ type }) => type);
+  return [...byType.values()].map(ofType => typeGain(area, ofType, weeks)).filter(gain => gain !== null);
+}
+
+/** Several measures of the same gain as one, in which the surer ones count for more. */
+function together(area: AreaName, gains: readonly Gain[]): Gain {
+  const weights = gains.map(({ error }) => error ** -2);
+  const weight = sumOf(weights);
+  return { area, points: sumOf(gains.map(({ points }, i) => points * weights[i]!)) / weight, error: weight ** -0.5 };
 }
 
 /**
@@ -103,11 +110,8 @@ function together(a: Gain, b: Gain): Gain {
 export function gainingMost(checks: readonly AreaCheck[], practice: readonly PracticeAnswer[]): AreaName | null {
   const weeks = checks.at(-1)!.week;
   const checked = AREA_NAMES.map(area => gainOf(area, trendOf(checks.map(({ week, answers }) => ({ week, answers: answers.filter(answer => answer.area === area) }))).gain!));
-  const gains = checked.map(gain => {
-    const practised = practiceGain(gain.area, practice, weeks);
-    return practised ? together(gain, practised) : gain;
-  });
-  const best = gains.reduce((most, gain) => (gain.points > most.points ? gain : most));
+  const gains = checked.map(gain => together(gain.area, [gain, ...practiceGains(gain.area, practice, weeks)]));
+  const best = gains.toSorted((a, b) => b.points - a.points)[0]!;
   const others = gains.filter(gain => gain !== best);
   const lead = best.points - meanOf(others.map(({ points }) => points));
   const error = Math.hypot(best.error, ...others.map(gain => gain.error / others.length));
@@ -137,7 +141,7 @@ export function planTime(checks: readonly AreaCheck[], practice: readonly Practi
 /** The points that several checks agree on. One with a narrow range counts for more, as the square of how narrow it is. */
 function levelOf(checks: readonly Points[]): number {
   const weights = checks.map(({ low, high }) => 1 / (high - low) ** 2);
-  return checks.reduce((sum, { points }, i) => sum + points * weights[i]!, 0) / weights.reduce((sum, weight) => sum + weight, 0);
+  return sumOf(checks.map(({ points }, i) => points * weights[i]!)) / sumOf(weights);
 }
 
 /** Whether the last six checks came out lower than the six before them, by more than chance explains in a user who gains. */
