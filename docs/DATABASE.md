@@ -46,7 +46,7 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 `training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each.
 
-The plan is not stored either. The minutes a day for each area are worked out from the finished checks: the first check from week 4 on and the first from week 8 on each move up to 5 minutes a day to the area that gained more than the other three, if the difference is bigger than its error. Practice picks its questions so that the time spent since then follows those minutes.
+The plan is not stored either. The minutes a day for each area are worked out from the finished checks: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
 
 ## Checks
 

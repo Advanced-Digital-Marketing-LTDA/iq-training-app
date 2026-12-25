@@ -73,9 +73,9 @@ test.describe('a link that was replaced', () => {
 test('practice shows every type of question on this screen, explains each answer and moves on', async ({ page }) => {
   await join(page);
   await page.getByRole('link', { name: 'Practice', exact: true }).click();
-  // Two rounds of the four areas bring all seven types.
+  // Two rounds of the four areas bring all seven types. The next area depends on how long the answers took, so some take a few questions more.
   const tasks = new Set<string>();
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 16 && tasks.size < 7; i++) {
     const options = page.getByRole('radio');
     await expect(options.first()).toBeVisible();
     expect(await fitsTheScreen(page)).toBe(true);

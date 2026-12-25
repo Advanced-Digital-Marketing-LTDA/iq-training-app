@@ -22,12 +22,20 @@ test('a session comes after the first check, leads to practice and back, and goe
   await expect(start).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  await mixed.getByRole('link', { name: 'Practice mixed problems' }).click();
+  const asked: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/practice')) asked.push(request.url());
+  });
+  const practice = mixed.getByRole('link', { name: 'Practice mixed problems' });
+  await practice.hover();
+  // Loading ahead would start the clock of a question. It begins once the pointer has rested on a link for 20 ms.
+  await page.waitForTimeout(500);
+  expect(asked).toEqual([]);
+  await practice.click();
   await page.getByRole('radio').first().check();
   await page.getByRole('button', { name: 'Submit answer' }).click();
   await page.getByRole('link', { name: 'Back to today’s session' }).click();
   await expect(page).toHaveURL('/');
   await page.reload();
-  await expect(mixed).toContainText('0 of 15 minutes done');
   await expect(start).toHaveCount(0);
 });

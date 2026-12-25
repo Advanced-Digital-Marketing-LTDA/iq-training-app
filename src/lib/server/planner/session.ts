@@ -55,7 +55,7 @@ export const practicedMs = (since: Date | null) =>
 export async function currentPlan(db: Database | Transaction, logger: Logger, userId: string): Promise<{ minutes: AreaMinutes; since: Date | null }> {
   const checks = await finishedChecks(db, logger, userId);
   const { minutes, reviews } = planTime(checks);
-  const last = reviews.at(-1);
+  const last = reviews.findLast(({ to }) => to !== null);
   const since = last ? checks.find(({ week }) => week === last.week)!.finishedAt : null;
   logger.debug({ userId, minutes, since }, 'Practice time planned');
   return { minutes, since };

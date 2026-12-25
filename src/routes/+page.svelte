@@ -26,11 +26,11 @@
   {:else}
     <h1>Today’s session</h1>
     {#if check}
-      <p>{check === 'open' ? 'You are in the middle of a check.' : 'Your next check is open.'} Take it before you train. <a href="/checks">Go to your checks</a></p>
+      <p>{check === 'open' ? 'You are in the middle of a check.' : 'Your next check is open.'} It is best to take it before you train. <a href="/checks">Go to your checks</a></p>
     {/if}
     {#if today.isDone}
       <p class="success"><strong>Done for today.</strong></p>
-      <p>Train 5 days a week. Your next session can start tomorrow.</p>
+      <p>Train 5 days a week. Come back tomorrow for the next session.</p>
     {:else if !today.hasSession}
       <p>{minutes} minutes in four parts. You can stop and come back to it today.</p>
       <SendingForm>

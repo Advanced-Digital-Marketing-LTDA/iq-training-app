@@ -10,7 +10,7 @@ import { mixedProgress, startSession, todayOf } from './session.js';
 
 const { pool, db, logs } = appConnection();
 const log = logs.logger;
-const { takeCheck, daysPass } = checkTaker(db, log);
+const { startOnly, takeCheck, daysPass } = checkTaker(db, log);
 afterAll(() => pool.end());
 
 const EVEN = { patterns: 7.5, numbers: 7.5, spatial: 7.5, logic: 7.5 };
@@ -57,6 +57,10 @@ describe('today', () => {
     expect(await today(userId)).toMatchObject({ isReady: false, hasSession: false, isDone: false, plan: { minutes: EVEN, reviews: [] } });
     await expect(start(userId)).rejects.toMatchObject({ reason: 'no-first-check' });
     expect(logs.lines().at(-1)).toMatchObject({ level: 40, userId, reason: 'no-first-check', msg: 'Session request refused' });
+    // Starting the check is not enough.
+    await startOnly(userId);
+    expect(await today(userId)).toMatchObject({ isReady: false });
+    await expect(start(userId)).rejects.toMatchObject({ reason: 'no-first-check' });
     expect(await sessionsOf(userId)).toHaveLength(0);
     await takeCheck(userId);
     expect(await today(userId)).toMatchObject({ isReady: true, hasSession: false });
@@ -172,6 +176,22 @@ describe('the plan', () => {
     const next = new Set<string>();
     for (let i = 0; i < 4; i++) next.add(areaOf(await practise(userId, 60)));
     expect(next).toEqual(new Set(['patterns', 'numbers', 'spatial', 'logic']));
+  });
+
+  it('goes on counting practice when a later look moves no time', { timeout: 30_000 }, async () => {
+    const userId = await newUser(false);
+    await riseIn(userId, 'numbers', 4);
+    for (let i = 0; i < 4; i++) await practise(userId, 60);
+    // The plan stays the same, so the area with this much time behind it has to wait.
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('syllogism', 'ordering')`);
+    for (let week = 5; week <= 8; week++) {
+      await daysPass(userId, 7);
+      await takeCheck(userId, () => true);
+    }
+    expect((await today(userId)).plan.reviews).toEqual([{ week: 4, to: 'numbers', minutes: 4.5 }, { week: 8, to: null, minutes: 0 }]);
+    const areas: string[] = [];
+    for (let i = 0; i < 8; i++) areas.push(areaOf(await practise(userId, 60)));
+    expect(areas).not.toContain('logic');
   });
 
   it('says that the score stands still when it fell over the last six checks', { timeout: 60_000 }, async () => {

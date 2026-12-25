@@ -51,7 +51,7 @@ export function moveTime(minutes: AreaMinutes, to: AreaName): AreaMinutes {
 /** The area that gained more than the other three did on average, by more than the error of that difference. Null when none did, or when it did not gain at all. */
 export function gainingMost(checks: readonly AreaCheck[]): AreaName | null {
   const gains = AREA_NAMES.map(area => ({ area, ...trendOf(checks.map(({ week, answers }) => ({ week, answers: answers.filter(answer => answer.area === area) }))).gain! }));
-  const best = gains.reduce((most, gain) => (gain.points > most.points ? gain : most));
+  const best = gains.reduce((most, gain) => (gain.points > most.points ? gain : most), gains[0]!);
   const others = gains.filter(gain => gain !== best);
   const lead = best.points - meanOf(others.map(({ points }) => points));
   const error = Math.hypot(best.points - best.low, ...others.map(({ points, high }) => (high - points) / others.length));
