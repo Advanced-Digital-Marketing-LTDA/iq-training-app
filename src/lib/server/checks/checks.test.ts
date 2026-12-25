@@ -110,7 +110,7 @@ describe('the open question', () => {
     expect(await currentCheckQuestion(db, log, userId)).toMatchObject({ place: 2, count: 100 });
   });
 
-  it('counts the questions that the check was started with, whatever a check has now', async () => {
+  it('counts the questions that the open check really has, also when a new check of that week would have more', async () => {
     const userId = await newUser();
     await startCheck(db, log, userId);
     await db.delete(checkQuestions).where(and(eq(checkQuestions.checkId, (await checksOf(userId))[0]!.id), gt(checkQuestions.place, 60)));

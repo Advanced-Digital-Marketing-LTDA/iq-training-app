@@ -113,6 +113,7 @@ describe('the trend over the checks', () => {
     // The range is meant to hold the true gain 95 times out of 100.
     expect(gains.filter(({ low, high }) => low <= points && points <= high).length).toBeGreaterThanOrEqual(many.length * 0.88);
     expect(Math.abs(mean(gains.map(gain => gain.points)) - points)).toBeLessThan(1.5);
+    // About 16.5 in runs of 250 users. With 60 questions in the first and last checks it is about 20.
     const width = mean(gains.map(({ low, high }) => high - low));
     expect(width).toBeGreaterThan(15.5);
     expect(width).toBeLessThan(18.5);
@@ -160,18 +161,22 @@ describe('the trend over the checks', () => {
   }, 180_000);
 
   it('shows most gains of 10 points as clearly going up, with the questions the app would plan', () => {
-    const shown = Array.from({ length: 100 }, (_, i) => {
+    const rising = Array.from({ length: 60 }, (_, i) => {
       const random = createRandom(`rising user ${i}`);
       const chance = () => random.int(0, 999_999) / 1_000_000;
-      const taken = WEEKS.map(week => {
+      const taken: ScoredCheck[] = [];
+      let known: number | null = null;
+      for (const week of WEEKS) {
+        // The app estimates it anew for every check. Three times is enough here, and far faster.
+        if ([1, 6, 12].includes(week)) known = trendOf(taken).ability;
         const ability = steady(3 + (i % 5), 10)(week);
-        const plan = planCheck(random, { week, isLong: LONG_WEEKS.includes(week) }, week === 0 ? null : ability);
-        return { week, answers: plan.map(({ type, level }) => ({ level, isSealed: isSealed(type), options: 5, isRight: chance() < 0.2 + 0.8 / (1 + Math.exp(level - ability)) })) };
-      });
+        const plan = planCheck(random, { week, isLong: LONG_WEEKS.includes(week) }, known);
+        taken.push({ week, answers: plan.map(({ type, level }) => ({ level, isSealed: isSealed(type), options: 5, isRight: chance() < 0.2 + 0.8 / (1 + Math.exp(level - ability)) })) });
+      }
       return trendOf(taken).gain!.low > 0;
     });
-    // With 60 questions at each end and levels two to each side, it is about 45 of 100.
-    expect(shown.filter(Boolean).length).toBeGreaterThanOrEqual(58);
+    // In runs of 1,650 users it is 70 of 100. This is two standard errors below that, and well above the 44 of the plan with 60 questions at each end.
+    expect(rising.filter(Boolean).length / rising.length).toBeGreaterThanOrEqual(0.58);
   }, 180_000);
 
   it.each([2, 8.5])('recovers the gain of simulated users who start at %s and get the questions the app would plan', from => {

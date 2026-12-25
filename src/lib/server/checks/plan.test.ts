@@ -79,6 +79,15 @@ describe('the plan of a check', () => {
     });
   });
 
+  it.each([
+    { ability: 6.5, levels: [5, 6, 6, 7, 7] },
+    { ability: 1, levels: [1, 2, 2, 3, 3] },
+    { ability: 12, levels: [8, 9, 9, 10, 10] }
+  ])('asks a user at $ability the levels $levels in every area', ({ ability, levels }) => {
+    const plan = planCheck(createRandom('levels'), { week: 1, isLong: false }, ability);
+    for (const area of Object.keys(AREAS)) expect(plan.filter(question => areaOf(question) === area).map(({ level }) => level).sort((a, b) => a - b)).toEqual(levels);
+  });
+
   it('has the levels and types in no fixed order', () => {
     const plans = Array.from({ length: 50 }, (_, i) => planCheck(createRandom(`plan ${i}`), { week: 6, isLong: true }, 6.5));
     expect(new Set(plans.map(plan => plan[0]!.type)).size).toBeGreaterThan(5);

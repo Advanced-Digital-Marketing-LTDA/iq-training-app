@@ -124,7 +124,7 @@ describe('simulated users', () => {
   it.each([4, 8])('who gain the same in every area seldom get time moved in week %s', { timeout: 180_000 }, week => {
     const some = users.slice(0, 120);
     const moved = some.filter(user => gainingMost(simulate(user, 10, week)) !== null);
-    // Of 1,000 simulated users, it moves for 13 to 14 of 100.
+    // In a separate run of 1,000 users it moves for 14 of 100. The limit is two standard errors of these 120 users above that.
     expect(moved.length / some.length).toBeLessThan(0.2);
   });
 
@@ -136,7 +136,7 @@ describe('simulated users', () => {
   it('who gain are seldom told that they stand still, and more often when they don’t gain', { timeout: 180_000 }, () => {
     const flat = (points: number, among: string[]) => among.filter(user => isFlat(simulate(user, points, 11))).length / among.length;
     expect(flat(10, users)).toBeLessThanOrEqual(0.06);
-    // Of 1,000 simulated users without a gain, 26 of 100 are told.
+    // In a separate run of 1,000 users without a gain, 26 of 100 are told. The limit is just under two standard errors of these 150 users below that.
     expect(flat(0, users.slice(0, 150))).toBeGreaterThan(0.2);
   });
 });
