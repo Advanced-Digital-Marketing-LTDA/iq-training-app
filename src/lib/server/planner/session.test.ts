@@ -1,9 +1,9 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { practiceQuestions, trainingSessions, users, vocabularyCards } from '../db/schema.js';
 import type { LessonName } from '../lessons/lessons.js';
 import { answerQuestion, currentQuestion } from '../practice/practice.js';
-import { areaOf } from '../questions/areas.js';
+import { type AreaName, AREAS, areaOf } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
 import { checkTaker, type IsRight } from '../testing/checks.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
@@ -211,13 +211,16 @@ describe('today', () => {
   });
 });
 
+/** The practice questions of a user in one area. */
+const practicedIn = (userId: string, area: AreaName) => and(eq(practiceQuestions.userId, userId), inArray(practiceQuestions.type, [...AREAS[area].practice]));
+
 describe('the plan', () => {
   it('moves time after the check of week 4, and practice follows it from then on', { timeout: 30_000 }, async () => {
     const userId = await newUser(false);
     // All the time so far went to one area. It was planned for that time, so it does not count against the new plan.
     for (let i = 0; i < 4; i++) await practise(userId, 60);
     await db.update(practiceQuestions).set({ answeredAt: sql`now() - interval '60 days'` }).where(eq(practiceQuestions.userId, userId));
-    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('number-series', 'number-grid')`);
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(practicedIn(userId, 'numbers'));
     await riseIn(userId, 'numbers', 4);
     const { plan, isFlat } = await today(userId);
     expect(plan).toEqual({ minutes: { patterns: 6, numbers: 12, spatial: 6, logic: 6 }, reviews: [{ week: 4, to: 'numbers', minutes: 4.5 }] });
@@ -232,7 +235,7 @@ describe('the plan', () => {
 
     // Practice under this plan does not count against the next one either.
     await db.update(practiceQuestions).set({ answeredAt: sql`now() - interval '10 days'` }).where(eq(practiceQuestions.userId, userId));
-    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('syllogism', 'ordering')`);
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(practicedIn(userId, 'logic'));
     for (let week = 5; week <= 8; week++) {
       await daysPass(userId, 7);
       await takeCheck(userId, riseOnlyIn('numbers'));
@@ -292,7 +295,7 @@ describe('the plan', () => {
     await riseIn(userId, 'numbers', 4);
     for (let i = 0; i < 4; i++) await practise(userId, 60);
     // The plan stays the same, so the area with this much time behind it has to wait.
-    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('syllogism', 'ordering')`);
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(practicedIn(userId, 'logic'));
     for (let week = 5; week <= 8; week++) {
       await daysPass(userId, 7);
       await takeCheck(userId, () => true);

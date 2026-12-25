@@ -1,8 +1,8 @@
+import { NAMES } from './names.js';
 import { type Choice, choicesCosting, type Clue, type Draft, NOTHING, placeAnswer, rulesOf } from './question.js';
 import { type Random, redrawUntil } from './random.js';
 
 const FEWEST_NAMES = 4;
-const NAMES = ['Ana', 'Ben', 'Cara', 'Dan', 'Eva', 'Finn', 'Gia', 'Hugo', 'Ivy', 'Jack', 'Kira', 'Leo', 'Mia', 'Noah', 'Olga', 'Paul', 'Rosa', 'Sam', 'Tara', 'Victor'];
 
 const EXTRA_NAMES: readonly Choice[] = [0, 1, 2].map(extra => ({ rules: new Array<string>(extra).fill('extra-name'), cost: 2 * extra }));
 

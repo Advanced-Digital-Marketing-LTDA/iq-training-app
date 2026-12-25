@@ -93,7 +93,7 @@ describe('the current question', () => {
       expect(level).toBe(levelAt(step));
       steps.set(type, stepAfter(step, isRight));
     }
-    expect(steps.size).toBe(7);
+    expect(steps.size).toBe(10);
   });
 
   it('waits while another request of the same user asks', async () => {
