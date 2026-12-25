@@ -298,12 +298,23 @@ describe('number options that are multiples of each other', () => {
 describe('balance-puzzle', () => {
   const costs: Record<string, number> = { swap: 1, share: 2, cancel: 3 };
   type Scale = { left: number[]; right: number[] };
-  /** Every total the asked side could have, in units, over all whole weights up to `heaviest` that keep every scale level. Stops once it has `enough`. */
-  function totals(scales: Scale[], ask: number[], unit: number, heaviest = 40, enough = Number.POSITIVE_INFINITY): Set<number> {
+  /** Every total the asked side could have, in units, over all whole weights up to `heaviest` that keep every scale level. Stops once it has `enough`. With `tryAll` it works no weight out from a scale. */
+  function totals(scales: Scale[], ask: number[], unit: number, { heaviest = 40, enough = Number.POSITIVE_INFINITY, tryAll = false } = {}): Set<number> {
     const weights = new Map([[unit, 1]]);
     const found = new Set<number>();
     const weigh = (side: number[]) => side.reduce((sum, symbol) => sum + weights.get(symbol)!, 0);
     const known = (side: number[]) => side.every(symbol => weights.has(symbol));
+    const all = Array.from({ length: heaviest }, (_, i) => i + 1);
+    /** The weights to try: just the one that levels a scale on which only this symbol is unknown, or all of them. */
+    const possible = (symbol: number) => {
+      if (tryAll) return all;
+      const count = (side: number[]) => side.filter(other => other === symbol).length;
+      const rest = (side: number[]) => side.filter(other => other !== symbol);
+      const scale = scales.find(({ left, right }) => known(rest(left)) && known(rest(right)) && count(left) !== count(right));
+      if (!scale) return all;
+      const weight = (weigh(rest(scale.right)) - weigh(rest(scale.left))) / (count(scale.left) - count(scale.right));
+      return Number.isInteger(weight) && weight >= 1 && weight <= heaviest ? [weight] : [];
+    };
     const search = () => {
       if (found.size >= enough) return;
       if (scales.some(({ left, right }) => known(left) && known(right) && weigh(left) !== weigh(right))) return;
@@ -314,7 +325,7 @@ describe('balance-puzzle', () => {
         found.add(weigh(ask));
         return;
       }
-      for (let weight = 1; weight <= heaviest; weight++) {
+      for (const weight of possible(symbol)) {
         weights.set(symbol, weight);
         search();
       }
@@ -323,6 +334,18 @@ describe('balance-puzzle', () => {
     search();
     return found;
   }
+
+  it('has the same totals whether weights are worked out from the scales or all tried', () => {
+    for (const level of levels) {
+      for (let seed = 0; seed < 10; seed++) {
+        const { prompt } = draw('balance-puzzle', level, seed);
+        for (const scales of [prompt.scales, ...prompt.scales.map((_, dropped) => prompt.scales.filter((_, i) => i !== dropped))]) {
+          const [workedOut, tried] = [false, true].map(tryAll => totals(scales, prompt.weigh, prompt.unit, { heaviest: 12, tryAll }));
+          expect(workedOut, `level ${level} seed ${seed}`).toEqual(tried);
+        }
+      }
+    }
+  });
 
   it('has exactly one total that keeps every scale level', () => {
     everyQuestion('balance-puzzle', ({ prompt, options, answer }, name) => {
@@ -335,7 +358,7 @@ describe('balance-puzzle', () => {
     for (const level of levels) {
       for (let seed = 0; seed < 15; seed++) {
         const { prompt } = draw('balance-puzzle', level, seed);
-        prompt.scales.forEach((_, dropped) => expect(totals(prompt.scales.filter((_, i) => i !== dropped), prompt.weigh, prompt.unit, 100, 2).size, `level ${level} seed ${seed}`).toBeGreaterThan(1));
+        prompt.scales.forEach((_, dropped) => expect(totals(prompt.scales.filter((_, i) => i !== dropped), prompt.weigh, prompt.unit, { heaviest: 100, enough: 2 }).size, `level ${level} seed ${seed}`).toBeGreaterThan(1));
       }
     }
   });

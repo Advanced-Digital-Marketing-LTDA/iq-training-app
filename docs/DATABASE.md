@@ -18,4 +18,14 @@ The web server refuses to start if `DATABASE_URL` is missing or invalid, or the 
 
 ## Migrations
 
-Migrations live in `drizzle/`. There are none yet; the first arrives with the first table. A migration is never edited, renamed or deleted once it exists; a correction is a new migration.
+Migrations live in `drizzle/`. A migration is never edited, renamed or deleted once it exists; a correction is a new migration.
+
+The tables are described in `src/lib/server/db/schema.ts`. After changing it, write the next migration from a scratch folder that has `drizzle-kit@0.31.11`, `drizzle-orm` and `pg` installed:
+
+```sh
+<scratch folder>/node_modules/.bin/drizzle-kit generate --dialect postgresql --schema src/lib/server/db/schema.ts --out drizzle --name <what it does>
+```
+
+## Practice
+
+`practice_questions` has one row for every question a user was given. A row without an answer is the open question, and a user has at most one, so practice always resumes there. The type, level and seed give the same question again, so scores can be worked out from the rows at any time. `time_taken_ms` counts from the last time the question was shown; `times_shown` above 1 marks the ones that were shown more than once.

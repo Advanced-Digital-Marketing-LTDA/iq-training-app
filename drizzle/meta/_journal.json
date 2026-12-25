@@ -1,5 +1,13 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798154666566,
+      "tag": "0000_practice",
+      "breakpoints": true
+    }
+  ]
 }
