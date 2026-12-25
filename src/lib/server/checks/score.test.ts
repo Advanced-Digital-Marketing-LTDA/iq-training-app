@@ -48,6 +48,18 @@ describe('the trend over the checks', () => {
     expect(gain!.high).toBeGreaterThan(10);
   });
 
+  it('has a range as far below 0 as above it when two checks have the same answers', () => {
+    const { answers } = simulate('same twice', () => 5.5, [0])[0]!;
+    const { points, low, high } = trendOf([{ week: 0, answers }, { week: 1, answers }]).gain!;
+    expect(points).toBe(0);
+    expect(low).toBe(-high);
+  });
+
+  it('refuses answers that no ability explains', () => {
+    const answers = [{ level: 5, isSealed: false, options: 1, isRight: false }];
+    expect(() => trendOf([{ week: 0, answers }])).toThrow('No ability explains the answers');
+  });
+
   it('has no gain to tell of after one check', () => {
     const trend = trendOf(simulate('new', () => 6, [0]));
     expect(trend.gain).toBeNull();
@@ -145,6 +157,21 @@ describe('the trend over the checks', () => {
     expect(mean(all.map(holds))).toBeLessThan(0.98);
     const inWeeks = (weeks: number[]) => mean(all.filter(({ week }) => weeks.includes(week)).map(({ points }) => points));
     expect(Math.abs(inWeeks([6]) - inWeeks([4, 5, 7, 8]))).toBeLessThan(2.5);
+  }, 60_000);
+
+  it('shows most gains of 10 points as clearly going up, with the questions the app would plan', () => {
+    const shown = Array.from({ length: 100 }, (_, i) => {
+      const random = createRandom(`rising user ${i}`);
+      const chance = () => random.int(0, 999_999) / 1_000_000;
+      const taken = WEEKS.map(week => {
+        const ability = steady(3 + (i % 5), 10)(week);
+        const plan = planCheck(random, { week, isLong: LONG_WEEKS.includes(week) }, week === 0 ? null : ability);
+        return { week, answers: plan.map(({ type, level }) => ({ level, isSealed: isSealed(type), options: 5, isRight: chance() < 0.2 + 0.8 / (1 + Math.exp(level - ability)) })) };
+      });
+      return trendOf(taken).gain!.low > 0;
+    });
+    // With 60 questions at each end and levels two to each side, it is about 45 of 100.
+    expect(shown.filter(Boolean).length).toBeGreaterThanOrEqual(58);
   }, 60_000);
 
   it.each([2, 8.5])('recovers the gain of simulated users who start at %s and get the questions the app would plan', from => {

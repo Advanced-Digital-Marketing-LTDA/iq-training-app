@@ -77,6 +77,7 @@ const meanOf = (chances: Float64Array, valueAt: (i: number) => number) => chance
 function placeBelow(chances: Float64Array, share: number): number {
   let below = 0;
   const i = chances.findIndex(chance => (below += chance) >= share);
+  if (i < 0) throw new RangeError('No ability explains the answers');
   return i + 0.5 - (below - share) / chances[i]!;
 }
 

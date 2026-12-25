@@ -1,8 +1,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { CHECK_TYPES, type CheckType } from '../questions/index.js';
+import { CHECK_TYPES, checkQuestion, type CheckType } from '../questions/index.js';
 import { createRandom } from '../questions/random.js';
-import { isSealed, planCheck, type PlannedQuestion, questionCount } from './plan.js';
+import { drawQuestions, isSealed, planCheck, type PlannedQuestion, questionCount } from './plan.js';
+import { captureLogs } from '../testing/log-capture.js';
 import type { TakenCheck } from './schedule.js';
 
 const AREAS: Record<string, CheckType[]> = {
@@ -68,22 +69,35 @@ describe('the plan of a check', () => {
   });
 
   it('stays within one level of a point half a level below what the user can do, as far as there are levels', async () => {
-    await forAnyPlan(anyWeekly, (plan, ability) => {
+    await forAnyPlan(anyCheck, (plan, ability) => {
       if (ability === null) return;
       const middle = Math.min(Math.max(ability - 0.5, 2), 9);
-      for (const area of Object.keys(AREAS)) {
-        const levels = plan.filter(question => areaOf(question) === area).map(({ level }) => level).sort((a, b) => a - b);
-        expect(levels).toEqual([-1, -0.5, 0, 0.5, 1].map(step => Math.round(middle + step)));
+      for (const type of new Set(plan.map(question => question.type))) {
+        const levels = plan.filter(question => question.type === type).map(({ level }) => level).sort((a, b) => a - b);
+        expect(levels).toEqual(levels.map((_, i) => Math.round(middle - 1 + (2 * i) / (levels.length - 1))));
       }
     });
   });
 
-  it('has the levels and types in no fixed order, and seeds that differ', () => {
+  it('has the levels and types in no fixed order', () => {
     const plans = Array.from({ length: 50 }, (_, i) => planCheck(createRandom(`plan ${i}`), { week: 6, isLong: true }, 6.5));
     expect(new Set(plans.map(plan => plan[0]!.type)).size).toBeGreaterThan(5);
     expect(new Set(plans.map(plan => plan[0]!.level)).size).toBe(3);
-    const seeds = plans.flatMap(plan => plan.map(({ seed }) => seed));
-    expect(new Set(seeds).size).toBeGreaterThan(seeds.length - 5);
+  });
+
+  it('is drawn without asking the same twice, also at the lowest levels, where few balance puzzles differ', () => {
+    const { logger } = captureLogs();
+    const seeds: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      const random = createRandom(`drawn ${i}`);
+      const plan = planCheck(random, { week: 12, isLong: true }, i % 3 === 0 ? 5 : 1);
+      const drawn = drawQuestions(logger, random, plan);
+      expect(drawn.map(({ type, level }) => ({ type, level }))).toEqual(plan);
+      const questions = drawn.map(({ type, level, seed }) => checkQuestion(logger, type, level, seed));
+      expect(new Set(questions.map(({ type, prompt }) => JSON.stringify([type, prompt]))).size).toBe(100);
+      expect(drawn.map(({ optionCount }) => optionCount)).toEqual(questions.map(({ options }) => options.length));
+      seeds.push(...drawn.map(({ seed }) => seed));
+    }
     expect(Math.min(...seeds)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...seeds)).toBeGreaterThan(2 ** 31);
     expect(Math.max(...seeds)).toBeLessThan(2 ** 32);

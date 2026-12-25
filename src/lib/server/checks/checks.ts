@@ -11,7 +11,7 @@ import { createRandom } from '../questions/random.js';
 import { type Shown, shownAs } from '../questions/shown.js';
 import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
-import { isSealed, planCheck, questionCount } from './plan.js';
+import { drawQuestions, isSealed, planCheck, questionCount } from './plan.js';
 import { nextCheck, type TakenCheck } from './schedule.js';
 import { type Trend, trendOf } from './score.js';
 
@@ -95,11 +95,12 @@ export function startCheck(db: Database, logger: Logger, userId: string): Promis
     if (!next || next.opensInDays > 0) return refuse(logger, 'Check', 'not-due', { userId });
     const { week, isLong } = next.check;
     const finished = await finishedChecks(tx, logger, userId);
-    const plan = planCheck(createRandom(randomUUID()), next.check, finished.length === 0 ? null : trendOf(finished).ability);
+    const random = createRandom(randomUUID());
+    const plan = planCheck(random, next.check, finished.length === 0 ? null : trendOf(finished).ability);
     const [check] = await tx.insert(checks).values({ userId, week, isLong }).returning();
     const checkId = check!.id;
     // Every question is drawn here, so a check with one that can't be drawn never starts.
-    const questions = plan.map((planned, i) => ({ checkId, place: i + 1, ...planned, optionCount: checkQuestion(logger, planned.type, planned.level, planned.seed).options.length }));
+    const questions = drawQuestions(logger, random, plan).map((drawn, i) => ({ checkId, place: i + 1, ...drawn }));
     await tx.insert(checkQuestions).values(questions);
     logger.debug({ userId, checkId, week, isLong, count: plan.length }, 'Check started');
   });

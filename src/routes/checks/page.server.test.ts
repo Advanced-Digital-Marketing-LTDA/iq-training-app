@@ -79,6 +79,15 @@ describe('the checks page', () => {
   });
 });
 
+describe('the words of the checks page', () => {
+  it('tell how long the next check is', async () => {
+    const user = await newUser();
+    const { data } = (await overview(user)) as { data: Overview };
+    const { body } = render(ChecksPage, { props: { data: { ...data, email: user.email }, form: null, params: {} } });
+    expect(body).toContain(`${data.next!.count} questions and takes about 75 minutes`);
+  });
+});
+
 describe('the score on the checks page', () => {
   it('has a trend only from the second check on', async () => {
     const { user } = await inCheck();
