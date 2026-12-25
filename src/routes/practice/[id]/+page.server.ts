@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   const { question } = explained;
   return {
     ...explained,
-    missed: missed.map(use => ({ ...use, lesson: lessonOf(question.type, use.rule) })),
+    missed: missed.map(use => ({ ...use, lesson: lessonOf(locals.log, question.type, use.rule) })),
     lesson: name && { name, total: LESSON_QUESTIONS, ...(await roundOf(db, locals.log, user.id, name, question.id)) },
     progress: await mixedProgress(db, locals.log, user.id)
   };

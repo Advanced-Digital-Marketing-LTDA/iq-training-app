@@ -77,7 +77,7 @@ async function answer(userId: string, lesson: LessonName | null, ...results: boo
     const { id } = await currentQuestion(db, log, userId, lesson);
     const { type, level, seed } = await storedRow(id);
     const question = practiceQuestion(type, level, seed);
-    await answerQuestion(db, log, userId, id, isRight ? question.answer : (question.answer + 1) % question.options.length);
+    await answerQuestion(db, log, userId, id, isRight ? question.answer : (question.answer + 1) % question.options.length, lesson);
     // Equal times, so that every area gets its turn among the mixed problems.
     const [row] = await db.update(practiceQuestions).set({ timeTakenMs: 1000 }).where(eq(practiceQuestions.id, id)).returning();
     rows.push(row!);
@@ -144,9 +144,18 @@ describe('what is done of the lessons', () => {
     expect(await roundOf(db, log, userId, 'chain', rows[4]!.id)).toEqual({ place: 5, right: 2 });
     expect(await roundOf(db, log, userId, 'chain', rows[7]!.id)).toEqual({ place: 8, right: 5 });
     expect(await roundOf(db, log, userId, 'chain', rows[9]!.id)).toEqual({ place: 2, right: 1 });
-    await expect(roundOf(db, log, userId, 'no', rows[0]!.id)).rejects.toThrow(`Question ${rows[0]!.id} does not belong to the lesson "no"`);
     const later = await answer(userId, 'chain', W, W, W, W, W, R);
     expect((await lessonStates(db, log, userId)).chain).toEqual({ answered: 16, finishedAt: [rows[7]!.answeredAt, later[5]!.answeredAt], lastRight: 2, lastId: later[5]!.id });
+  });
+
+  it('gives no place to a question from elsewhere, also when the lesson has earlier ones', async () => {
+    const userId = await newUser();
+    const [[earlier], [mixed], [chain], [others]] = [await answer(userId, 'no', R), await answer(userId, null, R), await answer(userId, 'chain', R), await answer(await newUser(), 'no', R)];
+    expect(await roundOf(db, log, userId, 'no', earlier!.id)).toEqual({ place: 1, right: 1 });
+    for (const { id } of [mixed!, chain!, others!]) {
+      await expect(roundOf(db, log, userId, 'no', id)).rejects.toThrow(`Question ${id} does not belong to the lesson "no"`);
+      expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, lesson: 'no', questionId: id, msg: 'Lesson question could not be placed' });
+    }
   });
 
   it('fails loudly on a stored lesson that is not known', async () => {

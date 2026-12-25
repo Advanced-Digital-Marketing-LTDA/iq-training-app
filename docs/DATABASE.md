@@ -44,7 +44,7 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 ## Lessons
 
-`lesson` on `practice_questions` names the lesson a question was asked in, and is empty for the mixed problems. Lesson questions leave the difficulty of the mixed problems and the time per area as they are. Every 8 answers in a lesson finish it once, so its progress is worked out from the rows. The lessons, the rules each one teaches and its worked example are in `src/lib/server/lessons/lessons.ts`, and its words in `src/lib/lessons/words.ts`. When a question type gets a new rule, a lesson has to teach it: the tests fail until one does.
+`lesson` on `practice_questions` names the lesson a question was asked in, and is empty for the mixed problems. Lesson questions leave the difficulty of the mixed problems and the time per area as they are. Every 8 answers in a lesson finish it once, so its progress is worked out from the rows. The lessons, the rules each one teaches and its worked example are in `src/lib/server/lessons/lessons.ts`, and its words in `src/lib/lessons/lessons.json`. When a question type gets a new rule, a lesson has to teach it: the tests fail until one does.
 
 ## Sessions
 

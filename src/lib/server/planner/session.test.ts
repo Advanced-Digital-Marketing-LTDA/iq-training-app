@@ -37,7 +37,7 @@ async function practise(userId: string, seconds: number): Promise<PracticeType> 
 
 /** Answers this many questions of a lesson. */
 async function follow(userId: string, lesson: LessonName, count: number) {
-  for (let i = 0; i < count; i++) await answerQuestion(db, log, userId, (await currentQuestion(db, log, userId, lesson)).id, 0);
+  for (let i = 0; i < count; i++) await answerQuestion(db, log, userId, (await currentQuestion(db, log, userId, lesson)).id, 0, lesson);
 }
 const coachingOf = async (userId: string) => {
   const { lesson, parts } = await today(userId);

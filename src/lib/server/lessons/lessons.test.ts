@@ -10,6 +10,8 @@ import { drawLessonQuestion, fits, LESSON_NAMES, LESSONS, type LessonName, lesso
 
 const taughtRules = (name: LessonName, type: string): readonly string[] => (LESSONS[name].teaches as Record<string, readonly string[]>)[type] ?? [];
 
+const { logger, lines } = captureLogs('web', { LOG_LEVEL: 'warn' });
+
 describe('the lessons', () => {
   it('are twenty, one for each training day of four weeks, with some in every area', () => {
     expect(LESSON_NAMES).toHaveLength(20);
@@ -21,18 +23,19 @@ describe('the lessons', () => {
       const question = practiceQuestion(type, level, seed);
       const missed = question.options.flatMap((_, choice) => missedRules(question, choice));
       expect(missed.length).toBeGreaterThan(0);
-      for (const { rule } of missed) expect(LESSONS[lessonOf(type, rule)].area).toBe(areaOf(type));
+      for (const { rule } of missed) expect(LESSONS[lessonOf(logger, type, rule)].area).toBe(areaOf(type));
     });
   });
 
   it('each teach something of their own', () => {
     const taught = LESSON_NAMES.flatMap(name => Object.entries(LESSONS[name].teaches).flatMap(([type, rules]: [string, readonly string[]]) => rules.map(rule => ({ name, type, rule }))));
-    for (const { name, type, rule } of taught) expect(lessonOf(type as Parameters<typeof lessonOf>[0], rule)).toBe(name);
+    for (const { name, type, rule } of taught) expect(lessonOf(logger, type as Parameters<typeof lessonOf>[1], rule)).toBe(name);
     expect(new Set(taught.map(({ name }) => name))).toEqual(new Set(LESSON_NAMES));
   });
 
   it('don’t cover a rule that no question misses', () => {
-    expect(() => lessonOf('ordering', 'extra-name')).toThrow('No lesson for the ordering rule "extra-name"');
+    expect(() => lessonOf(logger, 'ordering', 'extra-name')).toThrow('No lesson for the ordering rule "extra-name"');
+    expect(lines().at(-1)).toMatchObject({ level: 50, type: 'ordering', rule: 'extra-name', msg: 'Missed rule has no lesson' });
   });
 
   it.each(LESSON_NAMES)('work through an example that needs their rule: %s', name => {
@@ -42,7 +45,6 @@ describe('the lessons', () => {
 });
 
 describe('a question of a lesson', () => {
-  const { logger } = captureLogs('web', { LOG_LEVEL: 'warn' });
   const anyLesson = fc.constantFrom(...LESSON_NAMES);
 
   it('needs the rule of the lesson, and is the same one for the same draws', { timeout: 20_000 }, async () => {
@@ -63,8 +65,8 @@ describe('a question of a lesson', () => {
       const { type, level, seed } = await drawLessonQuestion(createRandom(`${name} ${wanted}`), logger, name, () => wanted);
       const later = LESSON_NAMES.slice(LESSON_NAMES.indexOf(name) + 1);
       const rules = practiceQuestion(type, level, seed).rules.map(({ rule }) => rule);
-      // The rules of turned shapes show only in the wrong answers.
-      if (type !== 'mental-rotation') expect(taughtRules(name, type).some(rule => rules.includes(rule))).toBe(true);
+      // The rules of a lesson that asks any question show only in the wrong answers.
+      if (!('asksAny' in LESSONS[name])) expect(taughtRules(name, type).some(rule => rules.includes(rule))).toBe(true);
       for (const rule of rules) for (const other of later) expect(taughtRules(other, type)).not.toContain(rule);
     }
   });

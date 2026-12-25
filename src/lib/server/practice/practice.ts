@@ -133,9 +133,10 @@ function explainAnswered(logger: Logger, row: Row, question: Question, choice: n
   return explanation;
 }
 
-/** Records the user's answer. It can't be changed, but sending the same one again gives the same result. */
-export async function answerQuestion(db: Database, logger: Logger, userId: string, questionId: number, choice: number): Promise<Explanation> {
+/** Records the user's answer to a question of a lesson or, without one, of the mixed problems. It can't be changed, but sending the same one again gives the same result. */
+export async function answerQuestion(db: Database, logger: Logger, userId: string, questionId: number, choice: number, lesson: LessonName | null = null): Promise<Explanation> {
   const row = await ownQuestion(db, logger, userId, questionId);
+  if (row.lesson !== lesson) refuseRequest(logger, 'Practice', 'not-found', { userId, questionId, lesson, askedIn: row.lesson });
   const question = questionOf(logger, row);
   if (!Number.isInteger(choice) || question.options[choice] === undefined) refuse(logger, userId, questionId, 'no-such-option');
   const result = explain(logger, row, question, choice);

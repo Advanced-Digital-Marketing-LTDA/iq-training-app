@@ -19,7 +19,7 @@ interface Lesson {
   asks: Partial<Record<PracticeType, readonly number[]>>;
   /** Whether any question of the type will do, because its rules show only in the wrong answers. */
   asksAny?: true;
-  /** The question that the lesson works through. Its words are in `#lib/lessons/words.js`. */
+  /** The question that the lesson works through. Its words are in `#lib/lessons/lessons.json`. */
   example: QuestionKey;
 }
 
@@ -53,13 +53,15 @@ export type LessonName = keyof typeof LESSONS;
 export const LESSON_NAMES = Object.keys(LESSONS) as LessonName[];
 
 /** The lesson about a rule that an answer missed. */
-export function lessonOf(type: PracticeType, rule: string): LessonName {
+export function lessonOf(logger: Logger, type: PracticeType, rule: string): LessonName {
   const lesson = LESSON_NAMES.find(name => {
     const { teaches }: Lesson = LESSONS[name];
     return teaches[type]?.includes(rule);
   });
-  if (!lesson) throw new Error(`No lesson for the ${type} rule "${rule}"`);
-  return lesson;
+  if (lesson) return lesson;
+  const err = new Error(`No lesson for the ${type} rule "${rule}"`);
+  logger.error({ type, rule, err }, 'Missed rule has no lesson');
+  throw err;
 }
 
 /** Whether a question needs the rule of the lesson, and no rule that is taught only later. */

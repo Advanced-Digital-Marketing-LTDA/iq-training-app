@@ -78,11 +78,11 @@ export function nextLesson(states: LessonStates, minutes: AreaMinutes): LessonNa
 /** The place of a question among the ones of its lesson, and the right answers there up to it. */
 export async function roundOf(db: Database | Transaction, logger: Logger, userId: string, lesson: LessonName, questionId: number): Promise<{ place: number; right: number }> {
   const rows = await db
-    .select({ isRight: practiceQuestions.isRight })
+    .select({ id: practiceQuestions.id, isRight: practiceQuestions.isRight })
     .from(practiceQuestions)
     .where(and(eq(practiceQuestions.userId, userId), eq(practiceQuestions.lesson, lesson), lte(practiceQuestions.id, questionId)))
     .orderBy(asc(practiceQuestions.id));
-  if (rows.length === 0) {
+  if (rows.at(-1)?.id !== questionId) {
     const err = new Error(`Question ${questionId} does not belong to the lesson "${lesson}"`);
     logger.error({ userId, lesson, questionId, err }, 'Lesson question could not be placed');
     throw err;

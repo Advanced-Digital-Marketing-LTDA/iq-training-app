@@ -71,7 +71,7 @@ describe('a session that is done', () => {
     const html = async () => render(HomePage, { props: { data: { ...(await pageOf(user)), email: user.email } as never, form: undefined as never, params: {} } }).body;
     expect(await html()).toContain('<form');
     await start(user);
-    for (let i = 0; i < 8; i++) await answerQuestion(web.db, logs.logger, user.id, (await currentQuestion(web.db, logs.logger, user.id, 'chain')).id, 0);
+    for (let i = 0; i < 8; i++) await answerQuestion(web.db, logs.logger, user.id, (await currentQuestion(web.db, logs.logger, user.id, 'chain')).id, 0, 'chain');
     for (let i = 0; i < 3; i++) {
       expect(await html()).not.toContain('Done for today');
       const { id } = await currentQuestion(web.db, logs.logger, user.id);

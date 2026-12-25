@@ -6,10 +6,11 @@ import type { Connection } from '#lib/server/db/client.js';
 import { practiceQuestions, users } from '#lib/server/db/schema.js';
 import { connectWebDatabase } from '#lib/server/db/web.js';
 import { fits, LESSON_NAMES, LESSONS, type LessonName } from '#lib/server/lessons/lessons.js';
-import type { ShownQuestion } from '#lib/server/practice/practice.js';
+import { currentQuestion, type ShownQuestion } from '#lib/server/practice/practice.js';
 import { captureLogs } from '#lib/server/testing/log-capture.js';
 import { practiceQuestion } from '#lib/server/testing/questions.js';
 import { formPost, localsFor, outcomeOf, requestEvent } from '#lib/server/testing/request-event.js';
+import { actions as mixedActions } from '../practice/+page.server.js';
 import { load as loadAnswered } from '../practice/[id]/+page.server.js';
 import { load as loadList } from './+page.server.js';
 import { load as loadLesson } from './[name]/+page.server.js';
@@ -59,7 +60,7 @@ describe('the lessons', () => {
     expect(await openList(null)).toEqual(signIn);
     expect(await openLesson(null, 'chain')).toEqual(signIn);
     expect(await openQuestion(null, 'chain')).toEqual(signIn);
-    expect(await submit(null, 'chain', { question: '1', choice: '0' })).toEqual(signIn);
+    for (const name of ['chain', 'other']) expect(await submit(null, name, { question: '1', choice: '0' })).toEqual(signIn);
   });
 
   it('are listed by area with how far this user is, and which one comes next', async () => {
@@ -122,6 +123,22 @@ describe('a lesson', () => {
     expect((await stored(question.id)).answeredAt).toBeNull();
     await submit(user, 'no', { question: String(question.id), choice: '0' });
     expect(await submit(user, 'no', { question: String(question.id), choice: '1' })).toEqual({ status: 409, data: { message: 'You already answered this question.', answered: question.id } });
+  });
+});
+
+describe('a question from elsewhere', () => {
+  it('is not answered on the page of a lesson, and a lesson question not among the mixed problems', async () => {
+    const user = await newUser();
+    const mixed = await currentQuestion(web.db, logs.logger, user.id);
+    const chain = await currentQuestion(web.db, logs.logger, user.id, 'chain');
+    const missing = { status: 404, message: 'There is no such question' };
+    for (const { id } of [mixed, chain]) {
+      expect(await submit(user, 'no', { question: String(id), choice: '0' })).toEqual(missing);
+      expect(logs.lines()).toContainEqual(expect.objectContaining({ level: 40, userId: user.id, questionId: id, lesson: 'no', reason: 'not-found', msg: 'Practice request refused' }));
+    }
+    const toMixed = requestEvent(formPost('https://a.example/practice', { question: String(chain.id), choice: '0' }), '/practice', localsFor(logs.logger, 'request', user));
+    expect(await outcomeOf(() => mixedActions.default(toMixed as Parameters<typeof mixedActions.default>[0]))).toEqual(missing);
+    for (const { id } of [mixed, chain]) expect((await stored(id)).answeredAt).toBeNull();
   });
 });
 

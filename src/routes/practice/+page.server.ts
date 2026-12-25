@@ -9,4 +9,4 @@ export const load: PageServerLoad = async ({ locals }) => {
   return { question: await currentQuestion(webDatabase().db, locals.log, user.id) };
 };
 
-export const actions = { default: takeAnswer } satisfies Actions;
+export const actions = { default: event => takeAnswer(event) } satisfies Actions;

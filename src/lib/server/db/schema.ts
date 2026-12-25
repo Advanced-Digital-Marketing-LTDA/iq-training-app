@@ -42,7 +42,7 @@ export const practiceQuestions = pgTable(
     id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     type: text().notNull(),
-    /** The lesson it was asked in. None for the mixed problems, and only these move the step. */
+    /** The lesson it was asked in. None for the mixed problems. Those move the step, and lesson questions leave it as it is. */
     lesson: text(),
     /** Where the user stood for this type. Several steps share a level. */
     step: integer().notNull(),
