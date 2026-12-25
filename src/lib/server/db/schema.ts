@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { Exercise } from '../experimental/rotation.js';
 
 export const users = pgTable(
   'users',
@@ -72,9 +73,14 @@ export const trainingSessions = pgTable(
   {
     id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow()
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The experimental exercise whose turn it was, done or not. None for sessions from before there was one. */
+    exercise: text().$type<Exercise>()
   },
-  table => [index('training_sessions_by_user').on(table.userId, table.startedAt)]
+  table => [
+    index('training_sessions_by_user').on(table.userId, table.startedAt),
+    check('training_sessions_exercise', sql`${table.exercise} in ('n-back', 'relational')`)
+  ]
 );
 
 /** The checks a user has started. The questions are set when it starts, and `finished_at` when the last one is answered. */
@@ -153,5 +159,65 @@ export const vocabularyCards = pgTable(
     check('vocabulary_cards_answer_whole', sql`num_nulls(${table.choice}, ${table.isRight}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 4)`),
     check('vocabulary_cards_options', sql`cardinality(${table.options}) = 4 and ${table.word} = any(${table.options}) and ${table.direction} in ('meaning', 'word')`),
     check('vocabulary_cards_ranges', sql`${table.timesShown} >= 1 and ${table.choice} between 0 and 4 and ${table.timeTakenMs} >= 0`)
+  ]
+);
+
+/** The order in which users started their first session. Every second one begins with the other experimental exercise. */
+export const experimentalOrders = pgTable('experimental_orders', {
+  place: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  userId: uuid('user_id').notNull().unique().references(() => users.id, { onDelete: 'cascade' })
+});
+
+/** Every n-back round a user was given, with what they pressed once it is over. The level and seed always give the same round again. */
+export const nBackRounds = pgTable(
+  'n_back_rounds',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    level: integer().notNull(),
+    /** A new one each time the open round is shown, so nobody sees the start of a round twice. */
+    seed: bigint({ mode: 'number' }).notNull(),
+    askedAt: timestamp('asked_at', { withTimezone: true }).notNull().defaultNow(),
+    shownAt: timestamp('shown_at', { withTimezone: true }).notNull().defaultNow(),
+    timesShown: integer('times_shown').notNull().default(1),
+    /** The trials, counted from 0, where the user pressed for the same place and for the same letter. */
+    placePresses: integer('place_presses').array(),
+    letterPresses: integer('letter_presses').array(),
+    placeMistakes: integer('place_mistakes'),
+    letterMistakes: integer('letter_mistakes'),
+    timeTakenMs: bigint('time_taken_ms', { mode: 'number' }),
+    answeredAt: timestamp('answered_at', { withTimezone: true })
+  },
+  table => [
+    uniqueIndex('n_back_rounds_one_open').on(table.userId).where(sql`${table.answeredAt} is null`),
+    index('n_back_rounds_by_user').on(table.userId, table.answeredAt),
+    check('n_back_rounds_answer_whole', sql`num_nulls(${table.placePresses}, ${table.letterPresses}, ${table.placeMistakes}, ${table.letterMistakes}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 6)`),
+    check('n_back_rounds_ranges', sql`${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.placeMistakes} >= 0 and ${table.letterMistakes} >= 0 and ${table.timeTakenMs} >= 0`)
+  ]
+);
+
+/** Every relational question a user was given, with the answer once there is one. The level and seed always give the same question again. */
+export const relationalQuestions = pgTable(
+  'relational_questions',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** Where the user stood. Several steps share a level. */
+    step: integer().notNull(),
+    level: integer().notNull(),
+    seed: bigint({ mode: 'number' }).notNull(),
+    askedAt: timestamp('asked_at', { withTimezone: true }).notNull().defaultNow(),
+    shownAt: timestamp('shown_at', { withTimezone: true }).notNull().defaultNow(),
+    timesShown: integer('times_shown').notNull().default(1),
+    choice: integer(),
+    isRight: boolean('is_right'),
+    timeTakenMs: bigint('time_taken_ms', { mode: 'number' }),
+    answeredAt: timestamp('answered_at', { withTimezone: true })
+  },
+  table => [
+    uniqueIndex('relational_questions_one_open').on(table.userId).where(sql`${table.answeredAt} is null`),
+    index('relational_questions_by_user').on(table.userId, table.answeredAt),
+    check('relational_questions_answer_whole', sql`num_nulls(${table.choice}, ${table.isRight}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 4)`),
+    check('relational_questions_ranges', sql`${table.step} >= 0 and ${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.choice} >= 0 and ${table.timeTakenMs} >= 0`)
   ]
 );

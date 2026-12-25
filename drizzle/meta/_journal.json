@@ -43,6 +43,13 @@
       "when": 1798218545061,
       "tag": "0005_vocabulary",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798220380307,
+      "tag": "0006_experimental",
+      "breakpoints": true
     }
   ]
 }

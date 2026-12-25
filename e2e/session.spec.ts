@@ -61,4 +61,19 @@ test('a session comes after the first check, leads to practice and back, and goe
   expect(words).toEqual([]);
   await page.getByRole('link', { name: 'Back to today’s session' }).click();
   await expect(page).toHaveURL('/');
+
+  const experimental = page.getByRole('listitem').filter({ hasText: 'Experimental slot' });
+  await expect(experimental).toContainText('0 of 10 minutes done');
+  const drawn: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/exercise')) drawn.push(request.url());
+  });
+  const exercise = experimental.getByRole('link', { name: 'Go to the exercise' });
+  await exercise.hover();
+  await page.waitForTimeout(500);
+  expect(drawn).toEqual([]);
+  const isNBack = (await experimental.textContent())!.includes('Harder n-back');
+  await exercise.click();
+  await expect(page).toHaveURL(isNBack ? '/exercise/n-back' : '/exercise/relational');
+  await expect(page.getByRole('button', { name: isNBack ? 'Start the round' : 'Submit answer' })).toBeVisible();
 });

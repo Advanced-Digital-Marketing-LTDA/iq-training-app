@@ -1,7 +1,12 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
-import { practiceQuestions, trainingSessions, users, vocabularyCards } from '../db/schema.js';
+import { checkOverview, checkToTake } from '../checks/checks.js';
+import { experimentalOrders, nBackRounds, practiceQuestions, relationalQuestions, trainingSessions, users, vocabularyCards } from '../db/schema.js';
+import { answerRelational, openRelational } from '../experimental/questions.js';
+import type { Exercise } from '../experimental/rotation.js';
+import { finishRound, openRound } from '../experimental/rounds.js';
 import type { LessonName } from '../lessons/lessons.js';
+import { FIRST_STEP } from '../practice/difficulty.js';
 import { answerQuestion, currentQuestion } from '../practice/practice.js';
 import { areaOf } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
@@ -9,7 +14,7 @@ import { checkTaker, type IsRight } from '../testing/checks.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
 import { answerCard, currentCard } from '../vocabulary/reviews.js';
 import { WORDS } from '../vocabulary/words.js';
-import { mixedProgress, startSession, todayOf, vocabularyProgress } from './session.js';
+import { currentExercise, experimentalProgress, mixedProgress, startSession, todayOf, vocabularyProgress } from './session.js';
 
 const { pool, db, logs } = appConnection();
 const log = logs.logger;
@@ -48,6 +53,25 @@ async function review(userId: string, seconds: number) {
   await answerCard(db, log, userId, card!.id, 4);
   await db.update(vocabularyCards).set({ timeTakenMs: seconds * 1000 }).where(eq(vocabularyCards.id, card!.id));
 }
+
+/** Does the exercise of the session once, or another one, as if it took this long. */
+async function exercise(userId: string, seconds: number, other?: Exercise) {
+  const name = other ?? sessionExercise(await sessionsOf(userId));
+  const timeTakenMs = seconds * 1000;
+  if (name === 'n-back') {
+    const { id, seed } = await openRound(db, log, userId);
+    await finishRound(db, log, userId, id, seed, { place: [], letter: [] });
+    await db.update(nBackRounds).set({ timeTakenMs }).where(eq(nBackRounds.id, id));
+  } else {
+    const { id } = await openRelational(db, log, userId);
+    await answerRelational(db, log, userId, id, 0);
+    await db.update(relationalQuestions).set({ timeTakenMs }).where(eq(relationalQuestions.id, id));
+  }
+}
+
+const sessionExercise = (sessions: { exercise: Exercise | null }[]) => sessions.at(-1)!.exercise;
+const OTHER = { 'n-back': 'relational', relational: 'n-back' } as const;
+
 const coachingOf = async (userId: string) => {
   const { lesson, parts } = await today(userId);
   const { done, total, unit } = parts.find(({ name }) => name === 'coaching')!;
@@ -89,7 +113,6 @@ describe('today', () => {
   it('is 45 minutes in four parts', async () => {
     const { parts } = await today(await newUser());
     expect(parts.map(({ name, minutes }) => [name, minutes])).toEqual([['coaching', 15], ['mixed', 15], ['vocabulary', 5], ['experimental', 10]]);
-    expect(parts.filter(({ isBuilt }) => isBuilt).map(({ name }) => name)).toEqual(['coaching', 'mixed', 'vocabulary']);
   });
 
   it('counts the time on the questions answered since the session started, in whole minutes', async () => {
@@ -142,8 +165,13 @@ describe('today', () => {
     expect(await vocabularyProgress(db, log, userId)).toEqual({ done: 4, total: 5, unit: 'minutes' });
     expect((await today(userId)).isDone).toBe(false);
     await review(userId, 70);
+    await exercise(userId, 299);
+    await exercise(userId, 299);
+    expect((await today(userId)).parts.map(({ done }) => done)).toEqual([8, 15, 5, 9]);
+    expect((await today(userId)).isDone).toBe(false);
+    await exercise(userId, 2);
     expect(await today(userId)).toMatchObject({ hasSession: true, isDone: true });
-    expect((await today(userId)).parts.map(({ done }) => done)).toEqual([8, 15, 5, 0]);
+    expect((await today(userId)).parts.map(({ done }) => done)).toEqual([8, 15, 5, 10]);
   });
 
   it('has no more vocabulary to do once every word waits for its review', async () => {
@@ -208,6 +236,99 @@ describe('today', () => {
     });
     await waiting;
     expect(await sessionsOf(userId)).toHaveLength(1);
+  });
+});
+
+describe('the experimental exercise', () => {
+  it('is recorded with every session, and changes every two weeks from the first check on', async () => {
+    const userId = await newUser(false);
+    /** Goes on by these days, takes the check of the week when there is one, and starts a session. */
+    const goOn = async (days: number) => {
+      await daysPass(userId, days);
+      await hoursPass(userId, days * 24);
+      if (await checkToTake(db, log, userId)) await takeCheck(userId);
+      await start(userId);
+      await start(userId);
+      return (await sessionsOf(userId)).toSorted((a, b) => a.id - b.id).map(({ exercise }) => exercise);
+    };
+    await goOn(0);
+    await goOn(7);
+    await goOn(6);
+    await goOn(1);
+    const recorded = await goOn(14);
+    // Every second user begins with the other one. Who is first depends on the other tests.
+    const [order] = await db.select().from(experimentalOrders).where(eq(experimentalOrders.userId, userId));
+    const [one, other] = order!.place % 2 === 1 ? ['n-back', 'relational'] : ['relational', 'n-back'];
+    expect(recorded).toEqual([one, one, one, other, one]);
+  });
+
+  it('keeps the place of a user in the order', async () => {
+    const userId = await newUser();
+    await start(userId);
+    const [order] = await db.select().from(experimentalOrders).where(eq(experimentalOrders.userId, userId));
+    await hoursPass(userId, 16);
+    await start(userId);
+    expect(await db.select().from(experimentalOrders).where(eq(experimentalOrders.userId, userId))).toEqual([order]);
+  });
+
+  it('stays the same for the whole session, and is none without one', async () => {
+    const userId = await newUser();
+    await daysPass(userId, 13);
+    expect(await currentExercise(db, log, userId)).toBeNull();
+    expect(await experimentalProgress(db, log, userId)).toBeNull();
+    expect((await today(userId)).exercise).toBeNull();
+    await start(userId);
+    const [session] = await sessionsOf(userId);
+    await daysPass(userId, 1);
+    expect(await currentExercise(db, log, userId)).toBe(session!.exercise);
+    expect((await today(userId)).exercise).toBe(session!.exercise);
+    await hoursPass(userId, 16);
+    expect(await currentExercise(db, log, userId)).toBeNull();
+  });
+
+  it('counts its own time since the session started, for each of the two', async () => {
+    for (const own of ['n-back', 'relational'] as const) {
+      const userId = await newUser();
+      await exercise(userId, 60, 'n-back');
+      await exercise(userId, 60, 'relational');
+      // The start of a session is read in whole milliseconds, which these could share with it.
+      for (const table of [nBackRounds, relationalQuestions]) await db.update(table).set({ answeredAt: sql`${table.answeredAt} - interval '1 second'` }).where(eq(table.userId, userId));
+      await db.insert(trainingSessions).values({ userId, exercise: own });
+      await exercise(userId, 60, OTHER[own]);
+      expect(await experimentalProgress(db, log, userId)).toEqual({ done: 0, total: 10, unit: 'minutes' });
+      await exercise(userId, 130);
+      expect(await experimentalProgress(db, log, userId)).toEqual({ done: 2, total: 10, unit: 'minutes' });
+      await exercise(userId, 3600);
+      expect((await today(userId)).parts.at(-1)).toMatchObject({ name: 'experimental', done: 7, total: 10 });
+    }
+  });
+
+  it('is not a part of a session that started before there was one', async () => {
+    const userId = await newUser();
+    await db.insert(trainingSessions).values({ userId });
+    expect((await today(userId)).parts.map(({ name }) => name)).toEqual(['coaching', 'mixed', 'vocabulary']);
+    expect(await experimentalProgress(db, log, userId)).toBeNull();
+    expect(await currentExercise(db, log, userId)).toBeNull();
+  });
+
+  it('is one of the two in the database as well', async () => {
+    const userId = await newUser();
+    await expect(db.insert(trainingSessions).values({ userId, exercise: 'other' as Exercise })).rejects.toMatchObject({ cause: { constraint: 'training_sessions_exercise' } });
+  });
+
+  it('changes neither the score nor the plan nor the difficulty of practice', async () => {
+    const userId = await newUser();
+    await start(userId);
+    const state = async () => {
+      const { plan, isFlat, lesson, parts } = await today(userId);
+      return { trend: (await checkOverview(db, log, userId)).trend, plan, isFlat, lesson, parts: parts.slice(0, 3) };
+    };
+    const before = await state();
+    for (let i = 0; i < 4; i++) for (const name of ['n-back', 'relational'] as const) await exercise(userId, 200, name);
+    expect(await state()).toEqual(before);
+    await practise(userId, 1);
+    const [first] = await db.select().from(practiceQuestions).where(eq(practiceQuestions.userId, userId));
+    expect(first!.step).toBe(FIRST_STEP);
   });
 });
 

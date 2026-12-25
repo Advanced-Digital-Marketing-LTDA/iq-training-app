@@ -12,10 +12,11 @@ export async function lockUser(db: Transaction, logger: Logger, userId: string):
   throw err;
 }
 
-/** What to store for an answer given now. The time taken counts from when the question was last shown. */
-export const answerNow = (shownAt: Column, choice: number, isRight: boolean) => ({
-  choice,
-  isRight,
+/** When an answer given now was given, and the time taken, which counts from when the question was last shown. */
+export const timeNow = (shownAt: Column) => ({
   answeredAt: sql`clock_timestamp()`,
   timeTakenMs: sql`round(extract(epoch from clock_timestamp() - ${shownAt}) * 1000)`
 });
+
+/** What to store for a choice made now. */
+export const answerNow = (shownAt: Column, choice: number, isRight: boolean) => ({ choice, isRight, ...timeNow(shownAt) });
