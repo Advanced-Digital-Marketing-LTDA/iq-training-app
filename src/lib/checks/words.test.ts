@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { sayOpening, sayRange, sayTrend, signed } from './words.js';
+import { minutesFor, sayOpening, sayRange, sayTrend, signed } from './words.js';
 
 const anyPoints = fc.tuple(fc.integer({ min: -170, max: 170 }), fc.nat(100), fc.nat(100)).map(([points, below, above]) => ({ points, low: points - below, high: points + above }));
 
@@ -28,6 +28,10 @@ describe('points in words', () => {
   it('do not call a trend clear that may just as well be none', () => {
     expect(sayTrend({ points: 5, low: 0, high: 9 })).toBe('No clear change yet');
     expect(sayTrend({ points: -5, low: -9, high: 0 })).toBe('No clear change yet');
+  });
+
+  it('give 45 seconds for each question', () => {
+    expect([20, 60, 100].map(minutesFor)).toEqual([15, 45, 75]);
   });
 
   it('count one day as a day', () => {

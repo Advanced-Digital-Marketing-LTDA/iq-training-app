@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sayOpening, sayRange, sayTrend, signed } from '#lib/checks/words.js';
+  import { minutesFor, sayOpening, sayRange, sayTrend, signed } from '#lib/checks/words.js';
   import TrendChart from '#lib/checks/TrendChart.svelte';
   import SendingForm from '#lib/SendingForm.svelte';
   import type { PageProps } from './$types';
@@ -20,7 +20,7 @@
     <!-- Not loaded ahead of the click: loading it starts the clock of the question. -->
     <p><a class="button primary" href="/checks/question" data-sveltekit-preload-data="off">Go on with the check</a></p>
   {:else if next?.opensInDays === 0}
-    <p>This check has {next.count} questions and takes about {next.isLong ? 45 : 15} minutes. You can stop and come back to it, but finish it within a few days: it shows where you stand this week. It never shows whether an answer was right.</p>
+    <p>This check has {next.count} questions and takes about {minutesFor(next.count)} minutes. You can stop and come back to it, but finish it within a few days: it shows where you stand this week. It never shows whether an answer was right.</p>
     <SendingForm>
       {#snippet children(isSending)}
         <button class="primary" disabled={isSending}>{isSending ? 'Starting…' : 'Start the check'}</button>

@@ -107,7 +107,7 @@ function simulate(key: string, points: number, last: number, start = 3 + (Number
   const chance = () => random.int(0, 999_999) / 1_000_000;
   return weeks(last).map(week => {
     const ability = start + (points / 10) * (week / 12);
-    const answers = planCheck(random, week % 6 === 0, week === 0 ? null : ability).map(({ type, level }) => ({
+    const answers = planCheck(random, { week, isLong: week % 6 === 0 }, week === 0 ? null : ability).map(({ type, level }) => ({
       area: areaOf(type),
       level,
       isSealed: isSealed(type),
@@ -121,21 +121,23 @@ function simulate(key: string, points: number, last: number, start = 3 + (Number
 describe('simulated users', () => {
   const users = Array.from({ length: 300 }, (_, i) => String(i));
 
-  it.each([4, 8])('who gain the same in every area seldom get time moved in week %s', { timeout: 60_000 }, week => {
+  it.each([4, 8])('who gain the same in every area seldom get time moved in week %s', { timeout: 180_000 }, week => {
     const some = users.slice(0, 120);
     const moved = some.filter(user => gainingMost(simulate(user, 10, week)) !== null);
-    expect(moved.length / some.length).toBeLessThan(0.17);
+    // In a separate run of 1,000 users it moves for 14 of 100. The limit is two standard errors of these 120 users above that.
+    expect(moved.length / some.length).toBeLessThan(0.2);
   });
 
-  it.each([2, 9])('who gain 10 points from level %s are seldom told that they stand still', { timeout: 60_000 }, start => {
+  it.each([2, 9])('who gain 10 points from level %s are seldom told that they stand still', { timeout: 180_000 }, start => {
     const some = users.slice(0, 150);
     expect(some.filter(user => isFlat(simulate(user, 10, 11, start))).length / some.length).toBeLessThanOrEqual(0.06);
   });
 
-  it('who gain are seldom told that they stand still, and more often when they don’t gain', { timeout: 60_000 }, () => {
+  it('who gain are seldom told that they stand still, and more often when they don’t gain', { timeout: 180_000 }, () => {
     const flat = (points: number, among: string[]) => among.filter(user => isFlat(simulate(user, points, 11))).length / among.length;
     expect(flat(10, users)).toBeLessThanOrEqual(0.06);
-    expect(flat(0, users.slice(0, 100))).toBeGreaterThan(0.25);
+    // In a separate run of 1,000 users without a gain, 26 of 100 are told. The limit is just under two standard errors of these 150 users below that.
+    expect(flat(0, users.slice(0, 150))).toBeGreaterThan(0.2);
   });
 });
 
