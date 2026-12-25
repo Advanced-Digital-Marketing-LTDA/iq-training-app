@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Attribute, Figure } from './figure.js';
-import { checkQuestion, practiceQuestion } from '../testing/questions.js';
+import { checkQuestion, practiceQuestion, SEEDS } from '../testing/questions.js';
 import { MAX_LEVEL, MIN_LEVEL } from './index.js';
 
 // These tests solve each question their own way, from completed grids and lines, and share no rule code with the app.
 const attributes: Attribute[] = ['shape', 'count', 'shade', 'angle', 'marks'];
-const SEEDS = 60;
 type Holds = (values: number[], attribute: Attribute) => boolean;
 interface Spec { cost: number; holds: Holds }
 

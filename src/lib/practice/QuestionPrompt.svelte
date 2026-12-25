@@ -7,7 +7,8 @@
   import { reachOf } from './reach.js';
   import ShapePicture from './ShapePicture.svelte';
   import SymbolPicture from './SymbolPicture.svelte';
-  import { sayClue, sayFigure, sayShape, sayStatement } from './words.js';
+  import WordGroupSource from './WordGroupSource.svelte';
+  import { sayAttendanceClue, sayClue, sayFigure, sayPlace, sayPointsClue, sayShape, sayStatement } from './words.js';
 
   let { question }: { question: Shown } = $props();
 </script>
@@ -41,6 +42,18 @@
     {#each question.prompt.clues as clue}<li>{sayClue(clue)}</li>{/each}
   </ul>
   <p><strong>Who is at place {question.prompt.place}?</strong></p>
+{:else if question.type === 'comparison'}
+  <p>{question.prompt.names.length} people played a game: {question.prompt.names.join(', ')}. No two have the same number of points.</p>
+  <ul class="lines">
+    {#each question.prompt.clues as clue}<li>{sayPointsClue(clue)}</li>{/each}
+  </ul>
+  <p><strong>{sayPlace(question.prompt.place)}</strong></p>
+{:else if question.type === 'deduction'}
+  <ul class="lines">
+    {#each question.prompt.clues as clue}<li>{sayAttendanceClue(clue)}</li>{/each}
+  </ul>
+{:else if question.type === 'odd-word-out'}
+  <WordGroupSource />
 {:else if question.type === 'figure-sequence'}
   <ol class="sequence" aria-label="Six figures in a line; the seventh is missing">
     {#each question.prompt.figures as figure}

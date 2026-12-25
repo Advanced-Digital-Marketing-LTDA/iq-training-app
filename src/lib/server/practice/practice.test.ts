@@ -46,6 +46,8 @@ describe('the current question', () => {
     const { type, level, prompt, options } = await solved(shown.id);
     expect(level).toBe(5);
     expect(shown).toStrictEqual({ id: shown.id, type, level, prompt, options });
+    const [row] = await db.select().from(practiceQuestions).where(eq(practiceQuestions.id, shown.id));
+    expect(row!.optionCount).toBe(options.length);
   });
 
   it('stays the same until it is answered, also from a new connection', async () => {
@@ -91,7 +93,7 @@ describe('the current question', () => {
       expect(level).toBe(levelAt(step));
       steps.set(type, stepAfter(step, isRight));
     }
-    expect(steps.size).toBe(7);
+    expect(steps.size).toBe(10);
   });
 
   it('waits while another request of the same user asks', async () => {

@@ -1,6 +1,6 @@
 {
-  "id": "4af3975a-4106-40e4-b3d0-7a5913b7f3ad",
-  "prevId": "6bb183b5-55fa-4023-b7a3-3f9cc5c42102",
+  "id": "3d3ad980-72e9-4465-9e44-df1f9461b09e",
+  "prevId": "a75b1f94-5cbc-4ac0-96c8-ce428a51ad9b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -607,6 +607,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "option_count": {
+          "name": "option_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "asked_at": {
           "name": "asked_at",

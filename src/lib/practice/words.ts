@@ -1,6 +1,6 @@
 import type { Attribute, Figure } from '#lib/server/questions/figure.js';
 import type { PracticeType } from '#lib/server/practice/next-type.js';
-import type { Cell, Clue, Contents, Fold, QuestionType, RuleUse, Statement } from '#lib/server/questions/question.js';
+import type { Attendance, AttendanceClue, Cell, Clue, Contents, Fold, PointsClue, PointsPlace, QuestionType, RuleUse, Statement } from '#lib/server/questions/question.js';
 import type { Shown } from '#lib/server/questions/shown.js';
 import { capital, sayCards, sayCube } from './check-words.js';
 import { TURNING } from './symbols.js';
@@ -14,6 +14,9 @@ export const TASKS: Record<QuestionType, string> = {
   'paper-folding': 'The paper is folded and then punched. Where are the holes when it is opened again?',
   syllogism: 'Which of these must be true?',
   ordering: 'Who stands there?',
+  comparison: 'Who is it?',
+  deduction: 'Which of these has to be true?',
+  'odd-word-out': 'Which word does not belong with the others?',
   'figure-sequence': 'Which figure comes next?',
   'odd-one-out': 'Which figure does not belong with the others?',
   'missing-operator': 'Which signs make this true?',
@@ -39,6 +42,42 @@ export function sayClue(clue: Clue): string {
       return `${clue.name} is somewhere between ${clue.others[0]} and ${clue.others[1]}.`;
     case 'not-at':
       return `${clue.name} is not at place ${clue.place}.`;
+  }
+}
+
+const sayAttendance = ({ name, isComing }: Attendance): string => `${name} is ${isComing ? '' : 'not '}coming`;
+
+export function sayAttendanceClue(clue: AttendanceClue): string {
+  const first = sayAttendance(clue.first);
+  if (clue.form === 'fact') return `${first}.`;
+  const second = sayAttendance(clue.second);
+  switch (clue.form) {
+    case 'if':
+      return `If ${first}, then ${second}.`;
+    case 'either':
+      return `${first}, or ${second}, or both.`;
+    case 'not-both':
+      return `It can’t be that ${first} and ${second}.`;
+  }
+}
+
+const sayTimes = (times: number): string => (times === 2 ? 'twice' : `${times} times`);
+
+const pointWord = (points: number): string => (points === 1 ? 'point' : 'points');
+
+export const sayPlace = (place: PointsPlace): string => `Who has the ${place.replace('-', ' ')} points?`;
+
+export function sayPointsClue(clue: PointsClue): string {
+  switch (clue.kind) {
+    case 'more':
+    case 'fewer':
+      return `${clue.name} has ${clue.by} ${clue.kind} ${pointWord(clue.by)} than ${clue.other}.`;
+    case 'times':
+      return `${clue.name} has ${sayTimes(clue.times)} as many points as ${clue.other}.`;
+    case 'total':
+      return `${clue.names[0]} and ${clue.names[1]} have ${clue.total} ${pointWord(clue.total)} together.`;
+    case 'known':
+      return `${clue.name} has ${clue.points} ${pointWord(clue.points)}.`;
   }
 }
 
@@ -75,6 +114,9 @@ const SAY_OPTION: { [T in QuestionType]: (option: Contents[T]['option'], prompt:
   'paper-folding': sayHoles,
   syllogism: sayStatement,
   ordering: option => option,
+  comparison: option => option,
+  deduction: sayAttendance,
+  'odd-word-out': option => option,
   'figure-sequence': sayFigure,
   'odd-one-out': sayFigure,
   'missing-operator': option => option.join('  '),
@@ -104,6 +146,53 @@ const GRID_RULES: Record<string, (feature: string) => string> = {
   add: () => 'The third figure has every mark of the first two.',
   overlap: () => 'The third figure has only the marks that the first two share.',
   cancel: () => 'The third figure has the marks that only one of the first two has.'
+};
+
+/** What four words can have in common, by the name of their group or field. */
+const WORD_GROUPS: Record<string, string> = {
+  animals: 'animals',
+  bird: 'birds',
+  insect: 'insects',
+  reptile: 'reptiles',
+  dog: 'kinds of dog',
+  food: 'things to eat',
+  vegetable: 'vegetables',
+  fruit: 'fruits',
+  herb: 'herbs',
+  pasta: 'kinds of pasta',
+  clothing: 'things to wear',
+  hat: 'worn on the head',
+  footwear: 'worn on the feet',
+  coat: 'coats and jackets',
+  jewelry: 'jewelry',
+  instruments: 'musical instruments',
+  strings: 'instruments with strings',
+  wind: 'instruments you blow into',
+  percussion: 'instruments you strike or shake',
+  vehicles: 'vehicles',
+  boat: 'boats',
+  car: 'cars',
+  aircraft: 'aircraft',
+  jobs: 'jobs',
+  doctor: 'doctors',
+  athlete: 'athletes',
+  musician: 'musicians',
+  feelings: 'feelings',
+  happiness: 'kinds of happiness',
+  sadness: 'kinds of sadness',
+  fear: 'kinds of fear',
+  anger: 'kinds of anger',
+  buildings: 'buildings',
+  house: 'houses',
+  worship: 'places of worship',
+  shop: 'shops',
+  movement: 'ways to move',
+  walk: 'ways to walk',
+  run: 'ways to run',
+  jump: 'ways to jump',
+  voice: 'sounds people make',
+  laugh: 'ways to laugh',
+  shout: 'ways to shout'
 };
 
 const RULES: Record<Exclude<PracticeType, 'grid-puzzle'>, Record<string, string>> = {
@@ -145,7 +234,19 @@ const RULES: Record<Exclude<PracticeType, 'grid-puzzle'>, Record<string, string>
     'not-at': 'A clue about where someone is not rules out one place.',
     beside: '“Right next to” can be on either side.',
     between: '“Somewhere between” works in either order, and leaves room for others.'
-  }
+  },
+  comparison: {
+    more: '“3 more than” and “3 fewer than” give the distance between two people. Put them on one line.',
+    times: '“Twice as many” multiplies. The distance between the two depends on how many they have.',
+    total: 'With a total, take away the distance between the two and halve what is left. That gives the smaller one.'
+  },
+  deduction: {
+    forward: '“If A, then B” gives you B once you know A. Without A, it tells you nothing about B.',
+    backward: '“If A, then B” also works backward: without B, there is no A. Knowing B tells you nothing about A.',
+    either: '“A or B, or both” gives you one of them only when the other is ruled out.',
+    'not-both': '“It can’t be that A and B” rules one out only when you know the other is true.'
+  },
+  'odd-word-out': Object.fromEntries(Object.entries(WORD_GROUPS).map(([group, words]) => [group, `Four of the words are ${words}.`]))
 };
 
 /** A missed rule in a sentence. */

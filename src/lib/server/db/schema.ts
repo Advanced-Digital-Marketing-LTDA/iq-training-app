@@ -49,6 +49,8 @@ export const practiceQuestions = pgTable(
     step: integer().notNull(),
     level: integer().notNull(),
     seed: bigint({ mode: 'number' }).notNull(),
+    /** How many options it has, which sets the chance of a lucky guess. Null for questions asked before this was stored. */
+    optionCount: integer('option_count'),
     askedAt: timestamp('asked_at', { withTimezone: true }).notNull().defaultNow(),
     /** When it was last shown. The time taken counts from here, so a break between two visits is left out. */
     shownAt: timestamp('shown_at', { withTimezone: true }).notNull().defaultNow(),

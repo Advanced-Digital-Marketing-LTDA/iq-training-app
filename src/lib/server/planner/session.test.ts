@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkOverview, checkToTake } from '../checks/checks.js';
 import { experimentalOrders, nBackRounds, practiceQuestions, relationalQuestions, trainingSessions, users, vocabularyCards } from '../db/schema.js';
@@ -10,13 +10,13 @@ import { finishRound, openRound } from '../experimental/rounds.js';
 import type { LessonName } from '../lessons/lessons.js';
 import { FIRST_STEP, levelAt, stepAfter } from '../practice/difficulty.js';
 import { answerQuestion, currentQuestion } from '../practice/practice.js';
-import { areaOf } from '../questions/areas.js';
+import { type AreaName, AREAS, areaOf } from '../questions/areas.js';
 import { PRACTICE_TYPES, type PracticeType } from '../questions/index.js';
 import { checkTaker, type IsRight } from '../testing/checks.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
 import { answerCard, currentCard } from '../vocabulary/reviews.js';
 import { WORDS } from '../vocabulary/words.js';
-import { currentExercise, experimentalProgress, mixedProgress, startSession, todayOf, vocabularyProgress } from './session.js';
+import { currentExercise, currentPlan, experimentalProgress, mixedAnswers, mixedProgress, startSession, todayOf, vocabularyProgress } from './session.js';
 
 const { pool, db, logs } = appConnection();
 const log = logs.logger;
@@ -346,13 +346,16 @@ describe('the experimental exercise', () => {
   });
 });
 
+/** The practice questions of a user in one area. */
+const practicedIn = (userId: string, area: AreaName) => and(eq(practiceQuestions.userId, userId), inArray(practiceQuestions.type, [...AREAS[area].practice]));
+
 describe('the plan', () => {
   it('moves time after the check of week 4, and practice follows it from then on', { timeout: 30_000 }, async () => {
     const userId = await newUser(false);
     // All the time so far went to one area. It was planned for that time, so it does not count against the new plan.
     for (let i = 0; i < 4; i++) await practise(userId, 60);
     await db.update(practiceQuestions).set({ answeredAt: sql`now() - interval '60 days'` }).where(eq(practiceQuestions.userId, userId));
-    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('number-series', 'number-grid')`);
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(practicedIn(userId, 'numbers'));
     await riseIn(userId, 'numbers', 4);
     const { plan, isFlat } = await today(userId);
     expect(plan).toEqual({ minutes: { patterns: 6, numbers: 12, spatial: 6, logic: 6 }, reviews: [{ week: 4, to: 'numbers', minutes: 4.5 }] });
@@ -367,7 +370,7 @@ describe('the plan', () => {
 
     // Practice under this plan does not count against the next one either.
     await db.update(practiceQuestions).set({ answeredAt: sql`now() - interval '10 days'` }).where(eq(practiceQuestions.userId, userId));
-    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('syllogism', 'ordering')`);
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(practicedIn(userId, 'logic'));
     for (let week = 5; week <= 8; week++) {
       await daysPass(userId, 7);
       await takeCheck(userId, riseOnlyIn('numbers'));
@@ -379,12 +382,55 @@ describe('the plan', () => {
     expect(next).toEqual(new Set(['patterns', 'numbers', 'spatial', 'logic']));
   });
 
+  it('counts the mixed problems up to the check as evidence, but not lessons, later answers or another user', { timeout: 60_000 }, async () => {
+    const [userId, other] = [await newUser(false), await newUser(false)];
+    /** Stores five weeks of answers, in which only one area gets better. */
+    const store = (owner: string, lesson: LessonName | null, weeksAgo: number) =>
+      db.insert(practiceQuestions).values(
+        Array.from({ length: 5 }, (_, week) =>
+          (['grid-puzzle', 'number-series', 'mental-rotation', 'syllogism'] as const).flatMap(type =>
+            Array.from({ length: 20 }, (_, i) => {
+              const level = 1 + (i % 10);
+              const isRight = level <= (type === 'number-series' ? 2 + 2 * week : 2);
+              const answeredAt = sql`now() - make_interval(hours => ${Math.round((weeksAgo - week) * 168)})`;
+              return { userId: owner, type, lesson, step: 0, level, seed: i, optionCount: 6, shownAt: answeredAt, timesShown: 1, choice: 0, isRight, timeTakenMs: 1, answeredAt };
+            })
+          )
+        ).flat()
+      );
+    // A lead that the checks alone leave open.
+    for (let week = 0; week <= 4; week++) {
+      await takeCheck(userId, (_, level, type) => level <= (week > 0 && areaOf(type as PracticeType) === 'numbers' ? 3 : 2));
+      if (week < 4) await daysPass(userId, 7);
+    }
+    const movedTo = async () => (await today(userId)).plan.reviews.map(({ to }) => to);
+    expect(await movedTo()).toEqual([null]);
+    await store(other, null, 4.1);
+    await store(userId, 'same-step', 4.1);
+    await store(userId, null, -0.1);
+    expect(await movedTo()).toEqual([null]);
+    await store(userId, null, 4.1);
+    expect(await movedTo()).toEqual(['numbers']);
+    // The questions that come next follow the same plan.
+    expect((await currentPlan(db, log, userId)).minutes).toEqual((await today(userId)).plan.minutes);
+  });
+
+  it('counts the options of questions asked before their number was stored', async () => {
+    const userId = await newUser(false);
+    for (let i = 0; i < 24; i++) await practise(userId, 60);
+    const stored = await mixedAnswers(db, log, userId);
+    expect(stored).toHaveLength(24);
+    expect(new Set(stored.map(({ options }) => options)).size).toBeGreaterThan(2);
+    await db.update(practiceQuestions).set({ optionCount: null }).where(eq(practiceQuestions.userId, userId));
+    expect(new Set(await mixedAnswers(db, log, userId))).toEqual(new Set(stored));
+  });
+
   it('goes on counting practice when a later look moves no time', { timeout: 30_000 }, async () => {
     const userId = await newUser(false);
     await riseIn(userId, 'numbers', 4);
     for (let i = 0; i < 4; i++) await practise(userId, 60);
     // The plan stays the same, so the area with this much time behind it has to wait.
-    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('syllogism', 'ordering')`);
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(practicedIn(userId, 'logic'));
     for (let week = 5; week <= 8; week++) {
       await daysPass(userId, 7);
       await takeCheck(userId, () => true);

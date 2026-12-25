@@ -134,43 +134,63 @@ export function trendOf(checks: readonly ScoredCheck[]): Trend {
     };
   });
   const sealed = tables.flatMap(({ fromStart, fromEnd, sealed: table }) => (table ? [{ fromStart, fromEnd, table }] : []));
-  /** How likely the answers to the usual types are along the lines from each start to each end. */
-  const usualAlong = ABILITIES.map((_, s) => tables.reduce((row, { fromStart, fromEnd, usual }) => row.map((sum, e) => sum + usual[Math.round(fromStart[s]! + fromEnd[e]!)]!), new Float64Array(count)));
-  /** How likely the answers to the sealed types are along a line, for each offset. */
-  const sealedAlong = (s: number, e: number) =>
-    sealed.reduce((row, { fromStart, fromEnd, table }) => {
-      const place = Math.round(fromStart[s]! + fromEnd[e]!);
-      return row.map((sum, o) => sum + table[place - FINE_OFFSETS[o]!]!);
-    }, new Float64Array(OFFSETS.length));
+  // The loops run tens of thousands of times for each score, so they add to one array instead of making a new one each time.
+  /** How likely the answers to the usual types are along the line from each start to each end. */
+  const usualAlong = new Float64Array(count * count);
+  for (const { fromStart, fromEnd, usual } of tables) {
+    let line = 0;
+    for (const begin of fromStart) for (const end of fromEnd) usualAlong[line++]! += usual[Math.round(begin + end)]!;
+  }
+  /** How likely all the answers are along each of these lines, for each offset in turn. */
+  const allAlong = (lines: readonly { s: number; e: number }[]) => {
+    const logs = new Float64Array(lines.length * OFFSETS.length);
+    lines.forEach(({ s, e }, i) => logs.fill(usualAlong[s * count + e]!, i * OFFSETS.length, (i + 1) * OFFSETS.length));
+    for (const { fromStart, fromEnd, table } of sealed) {
+      let place = 0;
+      for (const { s, e } of lines) {
+        const usualPlace = Math.round(fromStart[s]! + fromEnd[e]!);
+        for (const offset of FINE_OFFSETS) logs[place++]! += table[usualPlace - offset]!;
+      }
+    }
+    return logs;
+  };
   // Most lines can't be right whatever the offset is. Leaving those out first saves most of the work.
-  const best = usualAlong.map(mostOf);
-  const s0 = best.indexOf(Math.max(...best));
-  const least = best[s0]! + Math.max(...sealedAlong(s0, usualAlong[s0]!.indexOf(best[s0]!))) + NEGLIGIBLE;
+  const lineAt = (i: number) => ({ s: Math.floor(i / count), e: i % count });
+  const least = mostOf(allAlong([lineAt(usualAlong.indexOf(mostOf(usualAlong)))])) + NEGLIGIBLE;
   const mostSealed = sealed.reduce((sum, { table }) => sum + mostOf(table), 0);
-  // After one check there is no line, only a place to stand.
-  const lines = usualAlong.flatMap((row, s) => Array.from(row, (usual, e) => ({ s, e, usual })).filter(({ e, usual }) => (lastWeek > 0 || s === e) && usual + mostSealed >= least)).map(({ s, e, usual }) => ({ s, e, logs: sealedAlong(s, e).map(log => usual + log) }));
-  const highest = lines.reduce((most, { logs }) => Math.max(most, mostOf(logs)), Number.NEGATIVE_INFINITY);
+  const lines: { s: number; e: number }[] = [];
+  usualAlong.forEach((usual, i) => {
+    if (usual + mostSealed < least) return;
+    const line = lineAt(i);
+    // After one check there is no line, only a place to stand.
+    if (lastWeek > 0 || line.s === line.e) lines.push(line);
+  });
+  const chances = chancesOf(allAlong(lines));
 
   const starts = new Float64Array(count);
   const ends = new Float64Array(count);
   const gains = new Float64Array(2 * count - 1);
-  let offsets = new Float64Array(OFFSETS.length);
-  for (const { s, e, logs } of lines) {
-    const byOffset = logs.map(log => Math.exp(log - highest));
-    const chance = sumOf(byOffset);
-    starts[s]! += chance;
-    ends[e]! += chance;
-    gains[e - s + count - 1]! += chance;
-    offsets = offsets.map((sum, o) => sum + byOffset[o]!);
+  const offsets = new Float64Array(OFFSETS.length);
+  let place = 0;
+  for (const { s, e } of lines) {
+    let along = 0;
+    for (let o = 0; o < OFFSETS.length; o++) {
+      const chance = chances[place++]!;
+      along += chance;
+      offsets[o]! += chance;
+    }
+    starts[s]! += along;
+    ends[e]! += along;
+    gains[e - s + count - 1]! += along;
   }
 
-  const offset = meanOf(sharesOf(offsets), i => OFFSETS[i]!);
+  const offset = meanOf(offsets, i => OFFSETS[i]!);
   const alone = tables.map(({ week, usual, sealed: table }) => ({
     week,
     chances: chancesOf(Float64Array.from(ABILITIES, ability => usual[fineAt(ability)]! + (table ? table[fineAt(ability - offset)]! : 0)))
   }));
   // A single check is its own start.
-  const start = meanOf(lastWeek === 0 ? alone[0]!.chances : sharesOf(starts), i => ABILITIES[i]!);
+  const start = meanOf(lastWeek === 0 ? alone[0]!.chances : starts, i => ABILITIES[i]!);
   const each = alone.map(({ week, chances }) => ({ week, ...pointsOf(chances, i => (abilityAt(i) - start) * POINTS_PER_LEVEL) }));
-  return { ability: meanOf(sharesOf(ends), i => ABILITIES[i]!), gain: lastWeek === 0 ? null : pointsOf(sharesOf(gains), i => ((i - (count - 1)) / STEPS_PER_LEVEL) * POINTS_PER_LEVEL), checks: each };
+  return { ability: meanOf(ends, i => ABILITIES[i]!), gain: lastWeek === 0 ? null : pointsOf(gains, i => ((i - (count - 1)) / STEPS_PER_LEVEL) * POINTS_PER_LEVEL), checks: each };
 }

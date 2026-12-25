@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { checkQuestion, practiceQuestion } from '../testing/questions.js';
+import { checkQuestion, practiceQuestion, range, SEEDS } from '../testing/questions.js';
 import { MAX_LEVEL, MIN_LEVEL, type Question, type QuestionType } from './index.js';
 
 // These tests solve each question by trying every small number, and share no rule code with the app.
-const SEEDS = 60;
 const levels = Array.from({ length: MAX_LEVEL - MIN_LEVEL + 1 }, (_, i) => MIN_LEVEL + i);
-const range = (min: number, max: number) => Array.from({ length: max - min + 1 }, (_, i) => min + i);
 
 function draw<T extends QuestionType>(type: T, level: number, seed: number) {
   const question = type === 'number-series' || type === 'number-grid' ? practiceQuestion(type, level, seed) : checkQuestion(type, level, seed);

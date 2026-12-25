@@ -19,7 +19,7 @@ CREATE TABLE "n_back_rounds" (
 	"time_taken_ms" bigint,
 	"answered_at" timestamp with time zone,
 	CONSTRAINT "n_back_rounds_answer_whole" CHECK (num_nulls("n_back_rounds"."place_presses", "n_back_rounds"."letter_presses", "n_back_rounds"."place_mistakes", "n_back_rounds"."letter_mistakes", "n_back_rounds"."time_taken_ms", "n_back_rounds"."answered_at") in (0, 6)),
-	CONSTRAINT "n_back_rounds_ranges" CHECK ("n_back_rounds"."level" >= 1 and "n_back_rounds"."seed" between 0 and 4294967295 and "n_back_rounds"."times_shown" >= 1 and "n_back_rounds"."place_mistakes" >= 0 and "n_back_rounds"."letter_mistakes" >= 0 and "n_back_rounds"."time_taken_ms" >= 0)
+	CONSTRAINT "n_back_rounds_ranges" CHECK ("n_back_rounds"."level" between 1 and 17 and "n_back_rounds"."seed" between 0 and 4294967295 and "n_back_rounds"."times_shown" >= 1 and "n_back_rounds"."place_mistakes" >= 0 and "n_back_rounds"."letter_mistakes" >= 0 and "n_back_rounds"."time_taken_ms" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "relational_questions" (
@@ -36,7 +36,7 @@ CREATE TABLE "relational_questions" (
 	"time_taken_ms" bigint,
 	"answered_at" timestamp with time zone,
 	CONSTRAINT "relational_questions_answer_whole" CHECK (num_nulls("relational_questions"."choice", "relational_questions"."is_right", "relational_questions"."time_taken_ms", "relational_questions"."answered_at") in (0, 4)),
-	CONSTRAINT "relational_questions_ranges" CHECK ("relational_questions"."step" >= 0 and "relational_questions"."level" >= 1 and "relational_questions"."seed" between 0 and 4294967295 and "relational_questions"."times_shown" >= 1 and "relational_questions"."choice" >= 0 and "relational_questions"."time_taken_ms" >= 0)
+	CONSTRAINT "relational_questions_ranges" CHECK ("relational_questions"."step" between 0 and 39 and "relational_questions"."level" between 1 and 10 and "relational_questions"."seed" between 0 and 4294967295 and "relational_questions"."times_shown" >= 1 and "relational_questions"."choice" between 0 and 2 and "relational_questions"."time_taken_ms" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "training_sessions" ADD COLUMN "exercise" text;--> statement-breakpoint

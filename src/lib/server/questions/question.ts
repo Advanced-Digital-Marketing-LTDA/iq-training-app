@@ -88,6 +88,24 @@ export interface CardRule {
   second: Condition;
 }
 
+/** Somebody who is coming, or not. */
+export interface Attendance {
+  name: string;
+  isComing: boolean;
+}
+
+/** What is known about who is coming. "either" allows both, and "not-both" allows neither. */
+export type AttendanceClue = { form: 'fact'; first: Attendance } | { form: 'if' | 'either' | 'not-both'; first: Attendance; second: Attendance };
+
+/** What is known about the points that people have. */
+export type PointsClue =
+  | { kind: 'more' | 'fewer'; name: string; other: string; by: number }
+  | { kind: 'times'; name: string; other: string; times: number }
+  | { kind: 'total'; names: [string, string]; total: number }
+  | { kind: 'known'; name: string; points: number };
+
+export type PointsPlace = 'most' | 'fewest' | 'second-most';
+
 /** What each question type shows, and what one of its options is. */
 export interface Contents {
   /** Eight figures of a three-by-three grid, row by row; the last is missing. */
@@ -116,6 +134,12 @@ export interface Contents {
   syllogism: { prompt: { statements: Statement[] }; option: Statement };
   /** Who stands at `place`, counted from 1 at the left. The names are in no special order. */
   ordering: { prompt: { names: string[]; clues: Clue[]; place: number }; option: string };
+  /** Who is at that place when everyone's points are compared. No two people have as many. The names are in no special order. */
+  comparison: { prompt: { names: string[]; clues: PointsClue[]; place: PointsPlace }; option: string };
+  /** The right option must be true when the clues are. */
+  deduction: { prompt: { clues: AttendanceClue[] }; option: Attendance };
+  /** Four of the words belong together. The options are the words themselves. */
+  'odd-word-out': { prompt: { words: string[] }; option: string };
   /** The third word goes with the right option as the first word goes with the second. */
   analogy: { prompt: { pair: [string, string]; word: string }; option: string };
   /** Every card has a letter on one side and a number on the other. An option lists the places of the cards to turn over to find out if the rule is broken. */
