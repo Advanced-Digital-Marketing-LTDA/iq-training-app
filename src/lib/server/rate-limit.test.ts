@@ -32,6 +32,26 @@ describe('rateLimiter', () => {
     expect([allow('a'), allow('a'), allow('a')]).toEqual([true, true, false]);
   });
 
+  it('counts the addresses that one IPv6 network gives out as one client, and IPv4 addresses each on their own', () => {
+    const sameClient = (one: string, other: string) => {
+      const { allow } = limiterAt({ perClient: 1, total: 100, windowMs: 1_000 });
+      return allow(one) && !allow(other);
+    };
+    expect(sameClient('2001:db8:1:2::1', '2001:0DB8:1:2:aaaa:bbbb:cccc:dddd')).toBe(true);
+    expect(sameClient('2001:db8:1:2::1', '2001:db8:1:3::1')).toBe(false);
+    expect(sameClient('2001:db8::1', '2001:db8:0:0:5::')).toBe(true);
+    expect(sameClient('2001:db8::1:0:0:0:1', '2001:db8:0:1::1')).toBe(true);
+    expect(sameClient('2001:db8::1', '2001:db8:0:1::1')).toBe(false);
+    expect(sameClient('::ffff:192.0.2.1', '::ffff:192.0.2.2')).toBe(false);
+    expect(sameClient('::FFFF:192.0.2.1', '192.0.2.1')).toBe(true);
+    expect(sameClient('192.0.2.1', '192.0.2.2')).toBe(false);
+    expect(sameClient('::ffff:c000:201', '192.0.2.1')).toBe(true);
+    expect(sameClient('::ffff:198.51.100.1', '::ffff:c633:6401')).toBe(true);
+    expect(sameClient('::ffff:c000:201', '::ffff:c000:202')).toBe(false);
+    expect(sameClient('0:0:0:0:0:ffff:192.0.2.1', '192.0.2.1')).toBe(true);
+    expect(sameClient('::ffff:1:0:0:0:0', '::ffff:2:0:0:0:0')).toBe(false);
+  });
+
   it('starts the next window when the first request after the last one arrives', () => {
     const { clock, allow } = limiterAt({ perClient: 1, total: 100, windowMs: 1_000 });
     expect(allow('a')).toBe(true);

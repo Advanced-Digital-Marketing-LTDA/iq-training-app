@@ -1,6 +1,7 @@
-import type { ServerInit } from '@sveltejs/kit/hooks';
+import { type ServerInit, sequence } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
-import { connectWebDatabase } from '#lib/server/db/web.js';
+import { createSessionHandle } from '#lib/server/accounts/request.js';
+import { connectWebDatabase, webDatabase } from '#lib/server/db/web.js';
 import { loadWebEnv } from '#lib/server/env.js';
 import { installProcessHandlers, log } from '#lib/server/log.js';
 import { createHandle, createHandleError } from '#lib/server/request-hooks.js';
@@ -13,5 +14,5 @@ export const init: ServerInit = async () => {
   await connectWebDatabase(env.DATABASE_URL, log);
 };
 
-export const handle = createHandle(log);
+export const handle = sequence(createHandle(log), createSessionHandle(() => webDatabase().db));
 export const handleError = createHandleError(log);

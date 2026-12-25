@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { connectionConfig, describeTarget } from './config.js';
 
 export type Database = NodePgDatabase;
+export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 export interface Connection {
   pool: pg.Pool;
   db: Database;

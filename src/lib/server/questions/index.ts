@@ -45,12 +45,15 @@ const QUESTIONS: { [T in QuestionType]: Ask<T> } = {
 };
 
 export const PRACTICE_TYPES = ['grid-puzzle', 'number-series', 'number-grid', 'mental-rotation', 'paper-folding', 'syllogism', 'ordering'] as const satisfies QuestionType[];
+export type PracticeType = (typeof PRACTICE_TYPES)[number];
+export type PracticeQuestion = Extract<Question, { type: PracticeType }>;
 /** Kept out of practice, so a check measures reasoning and not familiarity with the question type. */
 export const CHECK_TYPES = ['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator', 'cube-net', 'shape-assembly', 'analogy', 'rule-testing'] as const satisfies QuestionType[];
 
 /** The practice question that a type, level and seed always give. Refuses check types. */
-export function practiceQuestion(logger: Logger, type: string, level: number, seed: number): Question {
-  return ask(logger, 'practice', PRACTICE_TYPES, type, level, seed);
+export function practiceQuestion(logger: Logger, type: string, level: number, seed: number): PracticeQuestion {
+  // The list of types handed over is what narrows the question.
+  return ask(logger, 'practice', PRACTICE_TYPES, type, level, seed) as PracticeQuestion;
 }
 
 /** The check question that a type, level and seed always give. Refuses practice types. */

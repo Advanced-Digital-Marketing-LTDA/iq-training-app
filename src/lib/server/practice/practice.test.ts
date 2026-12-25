@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { practiceQuestions, users } from '../db/schema.js';
 import { practiceQuestion } from '../testing/questions.js';
-import { appConnection } from '../testing/database.js';
+import { appConnection, untilWaiting } from '../testing/database.js';
 import { FIRST_STEP, levelAt, stepAfter } from './difficulty.js';
 import { missedRules } from './missed-rules.js';
 import { areaOf, type PracticeType } from './next-type.js';
@@ -32,12 +32,6 @@ async function answerCurrent(userId: string, isRight: boolean) {
   const choice = isRight ? answer : (answer + 1) % options.length;
   return { id, choice, result: await answerQuestion(db, log, userId, id, choice) };
 }
-
-/** Resolves once a query like this waits for a lock. Watched from outside, since a transaction keeps seeing the activity as it first found it. */
-const watcher = appConnection();
-afterAll(() => watcher.pool.end());
-const untilWaiting = (query: string) =>
-  expect.poll(() => watcher.db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like ${query}`).then(({ rowCount }) => rowCount)).toBe(1);
 
 let user: string;
 beforeAll(async () => {
@@ -239,8 +233,9 @@ describe('the explanation', () => {
 
   it('is what the answer gave', async () => {
     const userId = await newUser();
+    const shown = await currentQuestion(db, log, userId);
     const { id, result } = await answerCurrent(userId, false);
-    expect(await explainQuestion(db, log, userId, id)).toEqual(result);
+    expect(await explainQuestion(db, log, userId, id)).toStrictEqual({ ...result, question: shown });
   });
 
   it('fails loudly when the question no longer gives the stored result', async () => {

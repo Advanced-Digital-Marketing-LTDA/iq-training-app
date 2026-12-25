@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { levelForStatus, reportFor, statusOf } from '#lib/errors.js';
 
+/** The same response with headers that can be changed. Those of responses passed through from fetch() or Response.redirect() can't be. */
+export const withOwnHeaders = ({ body, status, statusText, headers }: Response): Response => new Response(body, { status, statusText, headers: new Headers(headers) });
+
 /** Gives each request an id, logs it on arrival and completion at a level set by its status, and returns the id as x-request-id. */
 export function createHandle(logger: Logger, newId: () => string = randomUUID): Handle {
   return async ({ event, resolve }) => {
@@ -11,9 +14,7 @@ export function createHandle(logger: Logger, newId: () => string = randomUUID): 
     event.locals.requestId = requestId;
     event.locals.log = logger.child({ requestId, method: event.request.method, path: event.url.pathname });
     event.locals.log.debug({ route: event.route.id }, 'Request received');
-    const resolved = await resolve(event);
-    // Responses passed through from fetch() or Response.redirect() have immutable headers.
-    const response = new Response(resolved.body, { status: resolved.status, statusText: resolved.statusText, headers: new Headers(resolved.headers) });
+    const response = withOwnHeaders(await resolve(event));
     response.headers.set('x-request-id', requestId);
     event.locals.log[levelForStatus(response.status)]({ status: response.status, ms: Math.round(performance.now() - started) }, 'Request completed');
     return response;

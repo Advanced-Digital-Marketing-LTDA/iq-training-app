@@ -26,7 +26,7 @@ async function post(body: string, contentType: string | null = 'application/json
   const request = new Request('https://a.example/api/client-errors', { method: 'POST', headers, body: new TextEncoder().encode(body) });
   const event = requestEvent(request, '/api/client-errors', localsFor(capture.logger), address);
   try {
-    const response = await handler(event as RequestEvent<Record<string, never>, '/api/client-errors'>);
+    const response = await handler(event as unknown as RequestEvent<Record<string, never>, '/api/client-errors'>);
     return { status: response.status, lines: capture.lines() };
   } catch (thrown) {
     if (isHttpError(thrown)) return { status: thrown.status, message: thrown.body.message, lines: capture.lines() };

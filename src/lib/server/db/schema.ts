@@ -1,10 +1,39 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
-export const users = pgTable('users', {
-  id: uuid().primaryKey().defaultRandom(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+export const users = pgTable(
+  'users',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** In lower case, so that nobody has two accounts. */
+    email: text(),
+    /** Argon2id with its settings and salt. Null until the user has chosen a password. */
+    passwordHash: text('password_hash')
+  },
+  table => [uniqueIndex('users_email').on(table.email), check('users_email_lower_case', sql`${table.email} = lower(${table.email})`)]
+);
+
+/** Links for choosing a password, which work once. A user has at most one, so a new link ends the one before it. */
+export const passwordLinks = pgTable('password_links', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  /** SHA-256 of the token in the link. The token itself is not kept. */
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
 });
+
+/** The browsers that are signed in. */
+export const sessions = pgTable(
+  'sessions',
+  {
+    /** SHA-256 of the token in the cookie. The token itself is not kept. */
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
+  },
+  table => [index('sessions_by_user').on(table.userId)]
+);
 
 /** Every practice question a user was given, with the answer once there is one. The type, level and seed always give the same question again. */
 export const practiceQuestions = pgTable(

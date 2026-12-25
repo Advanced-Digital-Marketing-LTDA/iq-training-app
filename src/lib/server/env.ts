@@ -51,6 +51,7 @@ const coreSchema = z.object({
 });
 
 const webSchema = coreSchema.extend({ DATABASE_URL: databaseUrl });
+const inviteSchema = webSchema.pick({ LOG_LEVEL: true, ORIGIN: true, DATABASE_URL: true });
 const migrationSchema = z.object({ LOG_LEVEL: coreSchema.shape.LOG_LEVEL, MIGRATION_DATABASE_URL: databaseUrl });
 const setupSchema = z.object({ LOG_LEVEL: coreSchema.shape.LOG_LEVEL, DATABASE_SETUP_URL: databaseUrl, MIGRATION_DATABASE_URL: databaseUrl, DATABASE_URL: databaseUrl });
 
@@ -77,6 +78,11 @@ export function parseEnv<T extends z.ZodType>(schema: T, source: Record<string, 
 /** Everything the web server needs, validated together so one error names every bad variable. */
 export function loadWebEnv(source: Record<string, string | undefined> = process.env): WebEnv {
   return parseEnv(webSchema, source);
+}
+
+/** What making a password link needs: the site it leads to and the database. */
+export function loadInviteEnv(source: Record<string, string | undefined> = process.env): z.infer<typeof inviteSchema> {
+  return parseEnv(inviteSchema, source);
 }
 
 /** The owner-role connection that runs migrations; the web server never reads it. */

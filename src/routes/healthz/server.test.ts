@@ -7,7 +7,7 @@ import { GET } from './+server.js';
 
 async function get() {
   const capture = captureLogs();
-  const event = requestEvent(new Request('https://a.example/healthz'), '/healthz', localsFor(capture.logger)) as RequestEvent<Record<string, never>, '/healthz'>;
+  const event = requestEvent(new Request('https://a.example/healthz'), '/healthz', localsFor(capture.logger)) as unknown as RequestEvent<Record<string, never>, '/healthz'>;
   const response = await GET(event);
   return { response, lines: capture.lines() };
 }

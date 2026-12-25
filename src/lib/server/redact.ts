@@ -28,6 +28,8 @@ const TRANSPORT_KEYS = new Set(['config', 'request', 'response']);
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/g;
 /** The password in a URL's user info, such as postgres://role:password@host, up to the last @ before the host. */
 const URL_PASSWORD = /(:\/\/[^\s:/@]*:)[^\s/]*@/g;
+/** A stored password hash, which a failed query repeats among its values. */
+const PASSWORD_HASH = /\$argon2id\$[A-Za-z0-9+/=,$]*?p=\d+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+/g;
 const MAX_DEPTH = 8;
 /** Objects one log line may hold. Objects that all link to each other would otherwise be written again along every path. */
 const MAX_OBJECTS = 10_000;
@@ -41,6 +43,7 @@ export function isSecretKey(key: string): boolean {
 function scrubText(text: string): string {
   return text
     .replace(POSTGRES_KEY, `$1${REDACTED}`)
+    .replace(PASSWORD_HASH, REDACTED)
     .replace(BEARER, `$1 ${REDACTED}`)
     .replace(NAMED_HEADER, `$1${REDACTED}`)
     .replace(NAMED_SECRET, `$1${REDACTED}`)

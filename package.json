@@ -17,7 +17,8 @@
     "test:e2e": "playwright test",
     "scan:secrets": "secretlint \"**/*\"",
     "db:setup": "node --env-file-if-exists=.env build/cli/setup-database.js",
-    "db:migrate": "node --env-file-if-exists=.env build/cli/migrate.js"
+    "db:migrate": "node --env-file-if-exists=.env build/cli/migrate.js",
+    "user:invite": "node --env-file-if-exists=.env build/cli/invite.js"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
