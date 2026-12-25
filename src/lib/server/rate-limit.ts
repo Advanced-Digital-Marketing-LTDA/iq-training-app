@@ -8,13 +8,17 @@ export interface RateLimits {
   windowMs: number;
 }
 
+function groupsOfIPv4(address: string): string {
+  const [a, b, c, d] = address.split('.').map(Number) as [number, number, number, number];
+  return `${(a * 256 + b).toString(16)}:${(c * 256 + d).toString(16)}`;
+}
+
 /** The eight numbers of an IPv6 address, however it is written. */
 function groupsOf(address: string): number[] {
   // The last two can be written as an IPv4 address.
-  const inGroups = address.replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, ...bytes: string[]) => {
-    const [a, b, c, d] = bytes.map(Number) as [number, number, number, number];
-    return `${(a * 256 + b).toString(16)}:${(c * 256 + d).toString(16)}`;
-  });
+  const lastAt = address.lastIndexOf(':') + 1;
+  const last = address.slice(lastAt);
+  const inGroups = last.includes('.') ? address.slice(0, lastAt) + groupsOfIPv4(last) : address;
   const [before, after = []] = inGroups.split('::').map(part => part.split(':').filter(group => group !== '').map(group => Number.parseInt(group, 16))) as [number[], number[]?];
   return [...before, ...new Array<number>(8 - before.length - after.length).fill(0), ...after];
 }

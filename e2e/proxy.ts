@@ -8,7 +8,7 @@ export async function brokenProxy(path: string) {
   const server = createServer((incoming, outgoing) => {
     if (incoming.method === 'POST' && incoming.url === path) {
       broken += 1;
-      outgoing.setHeader('content-type', 'application/json').end(JSON.stringify({ type: 'redirect', status: 303, location: 'http://[' }));
+      outgoing.setHeader('content-type', 'application/json').end(JSON.stringify({ type: 'redirect', status: 303, location: 'https://[' }));
       return;
     }
     const { method, headers } = incoming;
