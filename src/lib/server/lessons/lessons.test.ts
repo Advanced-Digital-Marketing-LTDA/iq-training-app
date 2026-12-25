@@ -13,8 +13,8 @@ const taughtRules = (name: LessonName, type: string): readonly string[] => (LESS
 const { logger, lines } = captureLogs('web', { LOG_LEVEL: 'warn' });
 
 describe('the lessons', () => {
-  it('are twenty, one for each training day of four weeks, with some in every area', () => {
-    expect(LESSON_NAMES).toHaveLength(20);
+  it('are twenty-five, one for each training day of five weeks, with some in every area', () => {
+    expect(LESSON_NAMES).toHaveLength(25);
     for (const area of AREA_NAMES) expect(LESSON_NAMES.filter(name => LESSONS[name].area === area).length).toBeGreaterThanOrEqual(4);
   });
 

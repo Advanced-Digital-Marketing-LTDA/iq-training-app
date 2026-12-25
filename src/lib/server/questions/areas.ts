@@ -9,9 +9,9 @@ interface Area {
 
 export const AREAS = {
   patterns: { practice: ['grid-puzzle'], usual: 'figure-sequence', sealed: 'odd-one-out' },
-  numbers: { practice: ['number-series', 'number-grid'], usual: 'missing-operator', sealed: 'balance-puzzle' },
+  numbers: { practice: ['number-series', 'number-grid', 'comparison'], usual: 'missing-operator', sealed: 'balance-puzzle' },
   spatial: { practice: ['mental-rotation', 'paper-folding'], usual: 'shape-assembly', sealed: 'cube-net' },
-  logic: { practice: ['syllogism', 'ordering'], usual: 'rule-testing', sealed: 'analogy' }
+  logic: { practice: ['syllogism', 'ordering', 'deduction', 'odd-word-out'], usual: 'rule-testing', sealed: 'analogy' }
 } as const satisfies Record<string, Area>;
 
 export type AreaName = keyof typeof AREAS;

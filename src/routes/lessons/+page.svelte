@@ -13,7 +13,7 @@
 
 <main>
   <h1>Lessons</h1>
-  <p>Each lesson teaches one rule: how to spot it, a worked example and {data.total} questions. One lesson a day, 5 days a week, takes four weeks.</p>
+  <p>Each lesson teaches one rule: how to spot it, a worked example and {data.total} questions. One lesson a day, 5 days a week, takes five weeks.</p>
   <p><a class="button primary" href="/lessons/{data.next}">Next: {LESSON_WORDS[data.next].title}</a></p>
   {#each data.areas as { area, lessons }}
     <h2>{AREA_LABELS[area]}</h2>

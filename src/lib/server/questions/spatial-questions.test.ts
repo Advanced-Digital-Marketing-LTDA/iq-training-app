@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cannotBeGuessed, draw, forAnyQuestion, levels } from '../testing/questions.js';
+import { cannotBeGuessed, draw, forAnyQuestion, levels, SEEDS } from '../testing/questions.js';
 import type { Question } from './index.js';
 
 // These tests solve each question their own way, with points in space and full searches, and share no rule code with the app.
 type Cell = { x: number; y: number };
 type Point = [number, number];
-const SEEDS = 60;
-
 
 const key = ({ x, y }: Cell) => `${x},${y}`;
 const connected = (cells: Cell[]) => {

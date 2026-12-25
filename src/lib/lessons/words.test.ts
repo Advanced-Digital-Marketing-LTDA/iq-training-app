@@ -22,6 +22,8 @@ it('work through the questions they were written for', () => {
     'two-series 278220cfd228',
     'from-before 223555aa309c',
     'combine-line fdbf173ec22d',
+    'points-line e29935054832',
+    'points-total 140725352bb9',
     'mirror-image 3e70e666ab66',
     'count-arms b304b3bd08ad',
     'straight-fold 98b298117f0c',
@@ -31,7 +33,10 @@ it('work through the questions they were written for', () => {
     'in-between e611a67dc9c3',
     'some 495ef265cbbe',
     'next-to 7759bb6f0469',
-    'some-not d01354f698a1'
+    'some-not d01354f698a1',
+    'if-then 81e5d4d79e49',
+    'either-or ef0514d29080',
+    'word-groups 9c4893ab3b39'
   ]);
 });
 
