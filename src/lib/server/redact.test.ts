@@ -33,6 +33,17 @@ describe('scrub', () => {
     expect(scrub({ params: [hash, 'some-id'] })).toEqual({ params: ['[redacted]', 'some-id'] });
   });
 
+  it('leaves the values of a failed query on the daily logs out, however the query names the table', () => {
+    for (const table of ['"daily_logs"', 'daily_logs', 'public.daily_logs', 'DAILY_LOGS']) {
+      const query = `select * from ${table} where sleep_minutes = $1`;
+      const error = Object.assign(new Error(`Failed query: ${query}\nparams: 7531`), { query, params: [7531] });
+      expect(scrub(error)).toMatchObject({ message: `Failed query: ${query}\nparams: ${REDACTED}`, params: REDACTED, query });
+      expect(JSON.stringify(scrub(error))).not.toContain('7531');
+    }
+    const query = 'select * from "my_daily_logs_seen" where id = $1';
+    expect(scrub(Object.assign(new Error('Failed'), { query, params: [7531] }))).toMatchObject({ params: [7531] });
+  });
+
   it('keeps ordinary values unchanged', async () => {
     await fc.assert(
       fc.property(fc.constantFrom(...safeKeys), fc.integer({ min: 0, max: 6 }), fc.oneof(fc.integer(), fc.string().filter(s => !/(Bearer|Basic)\s/.test(s))), (key, depth, value) => {

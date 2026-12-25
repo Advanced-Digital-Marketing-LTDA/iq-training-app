@@ -84,6 +84,14 @@ describe('the progress page', () => {
     expect((await reportOf(other)).logs).toEqual([]);
   });
 
+  it('stores a log for the user who is signed in, whoever the form names', async () => {
+    const [user, other] = [await newUser(), await newUser()];
+    await submit(user, logFor({ sleep: '6' }));
+    await submit(other, logFor({ sleep: '9', userId: user.id, user_id: user.id, id: user.id }));
+    expect((await reportOf(user)).logs).toMatchObject([{ day: today(), sleepMinutes: 360 }]);
+    expect((await reportOf(other)).logs).toMatchObject([{ day: today(), sleepMinutes: 540 }]);
+  });
+
   it('refuses a log that is not whole, and says why', async () => {
     const user = await newUser();
     const refused = await submit(user, logFor({ sleep: '25' }));
@@ -105,6 +113,17 @@ describe('the progress page', () => {
     const [sleep, exercise] = await barsOf(user);
     [7.5, 6.5].forEach((hours, i) => expect(sleep![i]).toBeCloseTo(hours));
     for (const minutes of exercise!) expect(minutes).toBeCloseTo(12);
+  });
+
+  it('keeps the weeks where they began when the user travels', async () => {
+    const user = await newUser();
+    // The evening of March 1 at the first check, and already March 2 where the user logs later.
+    await web.db.insert(checks).values({ userId: user.id, week: 0, isLong: true, startedAt: new Date('2026-03-02T03:00:00Z') });
+    const save = (day: string, utcOffsetMinutes: number) => saveLog(web.db, logs.logger, user.id, { day, sleepMinutes: 480, exerciseMinutes: 0, utcOffsetMinutes });
+    await save('2026-02-28', 540);
+    await save('2026-03-01', -480);
+    await save('2026-03-08', 540);
+    expect((await reportOf(user)).habits.map(({ week, days }) => ({ week, days }))).toEqual([{ week: 0, days: 1 }, { week: 1, days: 1 }]);
   });
 
   it('shows a whole program of 12 weeks as it was stored', { timeout: 60_000 }, async () => {

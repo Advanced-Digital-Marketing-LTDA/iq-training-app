@@ -45,13 +45,13 @@ export async function progressOf(db: Database, logger: Logger, userId: string): 
   const practiced = await practicedMinutes(db, logger, userId);
   const logs = await logsOf(db, logger, userId);
   const [first] = await db.select({ startedAt: checks.startedAt }).from(checks).where(eq(checks.userId, userId)).orderBy(asc(checks.week)).limit(1);
-  // The logs tell where the user is.
-  const latest = logs[0];
+  // The first log from that check on tells where the user was then. Later ones can come from another time zone.
+  const start = first && logs.map(log => ({ log, day: dayOf(first.startedAt, log.utcOffsetMinutes) })).findLast(({ log, day }) => log.day >= day)?.day;
   const weeks = weeksShown(trend?.checks.at(-1)!.week ?? 0);
   const report = {
     trend,
     weeks,
-    habits: first && latest ? weeklyHabits(dayOf(first.startedAt, latest.utcOffsetMinutes), logs, weeks) : [],
+    habits: start ? weeklyHabits(start, logs, weeks) : [],
     logs,
     areas: AREA_NAMES.map(area => ({ area, planned: minutes[area], practiced: practiced[area] })),
     review: reviews.findLast(({ to }) => to !== null) ?? reviews.at(-1) ?? null

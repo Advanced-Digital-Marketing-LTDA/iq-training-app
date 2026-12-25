@@ -66,7 +66,7 @@ The plan is not stored either. The minutes a day for each area are worked out fr
 
 ## Sleep and exercise
 
-`daily_logs` has one row for every day a user logged: the sleep in the night before it and the exercise on it, in minutes. `day` is the day where the user is, and `utc_offset_minutes` how far their clock was ahead of UTC, so that the weeks begin with the day of the first check where they are. Sending a day again replaces it. A day can be logged for a week after it. When a query on this table fails, its values are left out of the logs.
+`daily_logs` has one row for every day a user logged: the sleep in the night before it and the exercise on it, in minutes. `day` is the day where the user is, and `utc_offset_minutes` how far their clock was ahead of UTC, so that the weeks begin with the day of the first check where they were: the first log from that check on tells it. Sending a day again replaces it. A day can be logged for a week after it. When a query on this table fails, its values are left out of the logs.
 
 The progress page stores nothing. The weekly averages, the minutes practiced in each area and the latest change of the plan are worked out from the rows each time.
 

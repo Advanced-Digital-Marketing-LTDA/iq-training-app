@@ -46,7 +46,7 @@ describe('a log from the form', () => {
     expect(read({ offset: '-360', day: '2026-03-01' }, morning)).toMatchObject({ log: { day: '2026-03-01' } });
   });
 
-  it.each(['', 'x', '1.5', '841', '-721'])('is refused with the time zone %j', offset => {
+  it.each(['x', '1.5', '841', '-721'])('is refused with the time zone %j', offset => {
     expect(read({ offset })).toEqual({ message: 'Your browser gave a time zone that does not exist.' });
   });
 
@@ -63,8 +63,11 @@ describe('a log from the form', () => {
     expect(read({ exercise })).toEqual({ message: 'Enter your exercise in whole minutes, from 0 to 1440.' });
   });
 
-  it('needs every field', () => {
-    expect(readLog(new FormData(), log, NOW)).toEqual({ message: 'Your browser gave a time zone that does not exist.' });
+  it('says so when the time zone was not sent', () => {
+    const message = 'Your browser did not send its time zone. Reload the page and save again.';
+    expect(read({ offset: '' })).toEqual({ message });
+    expect(readLog(new FormData(), log, NOW)).toEqual({ message });
+    expect(logs.lines().at(-1)).toMatchObject({ level: 40, msg: 'Daily log refused' });
   });
 });
 
