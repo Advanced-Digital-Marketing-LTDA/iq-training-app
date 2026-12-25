@@ -42,11 +42,11 @@ export function readLog(fields: FormData, logger: Logger, now: Date): { log: Dai
 }
 
 /** Stores the log of a day in place of the one it had. The time zone stays the first one sent, since a day can be corrected from elsewhere. */
-export async function saveLog(db: Database, logger: Logger, userId: string, { day, utcOffsetMinutes, ...values }: DailyLog): Promise<void> {
+export async function saveLog(db: Database, logger: Logger, userId: string, { day, sleepMinutes, exerciseMinutes, utcOffsetMinutes }: DailyLog): Promise<void> {
   await db
     .insert(dailyLogs)
-    .values({ userId, day, utcOffsetMinutes, ...values })
-    .onConflictDoUpdate({ target: [dailyLogs.userId, dailyLogs.day], set: { ...values, loggedAt: sql`now()` } });
+    .values({ userId, day, sleepMinutes, exerciseMinutes, utcOffsetMinutes })
+    .onConflictDoUpdate({ target: [dailyLogs.userId, dailyLogs.day], set: { sleepMinutes, exerciseMinutes, loggedAt: sql`now()` } });
   logger.debug({ userId, day }, 'Daily log saved');
 }
 

@@ -83,6 +83,14 @@ describe('the daily logs', () => {
     expect(await logsOf(db, log, other)).toEqual([entry('2026-03-01', 100)]);
   });
 
+  it('belong to the user they are saved for, whatever else the log carries', async () => {
+    const [userId, other] = [await newUser(), await newUser()];
+    const carrying = { day: '2026-03-01', sleepMinutes: 400, exerciseMinutes: 5, utcOffsetMinutes: 0, userId: other };
+    for (const sleepMinutes of [400, 410]) await saveLog(db, log, userId, { ...carrying, sleepMinutes });
+    expect(await logsOf(db, log, userId)).toMatchObject([{ day: '2026-03-01', sleepMinutes: 410 }]);
+    expect(await logsOf(db, log, other)).toEqual([]);
+  });
+
   it('leave what was logged out of the log lines when they can’t be stored', async () => {
     const userId = await newUser();
     const err: unknown = await saveLog(db, log, userId, { day: '2026-03-01', sleepMinutes: 7531, exerciseMinutes: 8642, utcOffsetMinutes: 0 }).catch((thrown: unknown) => thrown);

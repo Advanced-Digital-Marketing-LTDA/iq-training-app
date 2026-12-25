@@ -45,6 +45,8 @@
             {/each}
           </tbody>
         </table>
+      {:else}
+        <p>Weekly averages begin with the day of your first check.</p>
       {/if}
       <table>
         <caption>Last logged days</caption>
