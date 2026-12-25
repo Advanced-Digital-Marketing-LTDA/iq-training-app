@@ -3,7 +3,7 @@ import pino, { type DestinationStream, type Logger } from 'pino';
 import { logLevelOf } from './env.js';
 import { scrub } from './redact.js';
 
-export type Service = 'web' | 'migrate' | 'setup';
+export type Service = 'web' | 'migrate' | 'setup' | 'invite';
 
 /**
  * JSON logs on stdout. Every logged object is scrubbed of credentials, and errors are written with
@@ -29,10 +29,15 @@ function passThrough(value: unknown): unknown {
   return value;
 }
 
+type MakeChild = (this: Logger, bindings: pino.Bindings, options?: pino.ChildLoggerOptions) => Logger;
+
 /** pino does not pass child bindings through formatters, so scrub them on the way in, for children of children too. */
 function scrubChildBindings(logger: Logger): Logger {
-  const child = logger.child.bind(logger) as unknown as (bindings: pino.Bindings, options?: pino.ChildLoggerOptions) => Logger;
-  const scrubbed = (bindings: pino.Bindings, options?: pino.ChildLoggerOptions) => scrubChildBindings(child(scrub(bindings) as pino.Bindings, options));
+  // A child inherits this function, so it runs on whichever logger it is called on and that logger's fields are kept.
+  const child = logger.child as unknown as MakeChild;
+  const scrubbed: MakeChild = function (bindings, options) {
+    return child.call(this, scrub(bindings) as pino.Bindings, options);
+  };
   logger.child = scrubbed as unknown as Logger['child'];
   return logger;
 }

@@ -26,6 +26,18 @@ The tables are described in `src/lib/server/db/schema.ts`. After changing it, wr
 <scratch folder>/node_modules/.bin/drizzle-kit generate --dialect postgresql --schema src/lib/server/db/schema.ts --out drizzle --name <what it does>
 ```
 
+## Accounts
+
+There is no sign-up page. An account is made by inviting an email address, which prints a link where that person chooses a password:
+
+```sh
+npm run user:invite -- someone@example.com
+```
+
+In the container, run `node build/cli/invite.js someone@example.com`. A link works once, for 7 days, and a new link replaces the one before it. For a forgotten password, run the same command again: the old password works until a new one is chosen, and then every device is signed out.
+
+`users` holds the email address and an Argon2id hash of the password. `password_links` and `sessions` hold only the SHA-256 hash of each link's and each session's token, so neither can be used from a copy of the database. A session lasts 90 days.
+
 ## Practice
 
 `practice_questions` has one row for every question a user was given. A row without an answer is the open question, and a user has at most one, so practice always resumes there. The type, level and seed give the same question again, so scores can be worked out from the rows at any time. `time_taken_ms` counts from the last time the question was shown; `times_shown` above 1 marks the ones that were shown more than once.

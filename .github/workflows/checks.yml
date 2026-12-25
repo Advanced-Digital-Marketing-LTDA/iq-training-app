@@ -155,6 +155,8 @@ jobs:
           APP_URL: http://127.0.0.1:4330
           EXPECTED_COMMIT: ${{ github.sha }}
         run: |
+          # The tests invite people with the command that is in the image.
+          docker cp iq-training-app:/app/build ./build
           npx --no-install playwright install --with-deps chromium
           npm run test:e2e
       - name: Upload E2E report

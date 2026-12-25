@@ -1,6 +1,6 @@
-import type { PRACTICE_TYPES } from '../questions/index.js';
+import type { PracticeType } from '../questions/index.js';
 
-export type PracticeType = (typeof PRACTICE_TYPES)[number];
+export type { PracticeType };
 
 const AREAS = {
   patterns: ['grid-puzzle'],

@@ -1,9 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import type { Database } from '../db/client.js';
+import type { Database, Transaction } from '../db/client.js';
 import { practiceQuestions, users } from '../db/schema.js';
-import { PRACTICE_TYPES, practiceQuestion, type Question } from '../questions/index.js';
+import { PRACTICE_TYPES, type PracticeQuestion, practiceQuestion, type Question } from '../questions/index.js';
 import type { RuleUse } from '../questions/question.js';
 import { FIRST_STEP, levelAt, stepAfter } from './difficulty.js';
 import { missedRules } from './missed-rules.js';
@@ -11,11 +11,11 @@ import { nextType, type PracticeType, RECENT } from './next-type.js';
 
 const SEEDS = 2 ** 32;
 
-type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Row = typeof practiceQuestions.$inferSelect;
 
 /** What the user sees before answering. The answer, the rules and the seed they follow from stay on the server. */
-export type ShownQuestion = { id: number } & Pick<Question, 'type' | 'level' | 'prompt' | 'options'>;
+export type ShownQuestion = Shown<PracticeQuestion>;
+type Shown<Q> = Q extends PracticeQuestion ? { id: number } & Omit<Q, 'seed' | 'answer' | 'rules'> : never;
 
 /** What the user sees after answering. */
 export interface Explanation {
@@ -44,7 +44,7 @@ function refuse(logger: Logger, userId: string, questionId: number, reason: Refu
   throw err;
 }
 
-const questionOf = (logger: Logger, { type, level, seed }: Row): Question => practiceQuestion(logger, type, level, seed);
+const questionOf = (logger: Logger, { type, level, seed }: Row): PracticeQuestion => practiceQuestion(logger, type, level, seed);
 
 /** The type of a stored question. The column takes any text, so it is checked here. */
 function typeOf(logger: Logger, userId: string, { id, type }: Pick<Row, 'id' | 'type'>): PracticeType {
@@ -55,10 +55,11 @@ function typeOf(logger: Logger, userId: string, { id, type }: Pick<Row, 'id' | '
   throw err;
 }
 
-function show(logger: Logger, row: Row): ShownQuestion {
-  const { type, level, prompt, options } = questionOf(logger, row);
-  return { id: row.id, type, level, prompt, options };
+function shownAs(id: number, { seed: _seed, answer: _answer, rules: _rules, ...shown }: PracticeQuestion): ShownQuestion {
+  return { id, ...shown };
 }
+
+const show = (logger: Logger, row: Row): ShownQuestion => shownAs(row.id, questionOf(logger, row));
 
 /** The user's open question, or a new one. Practice resumes here after any break. */
 export function currentQuestion(db: Database, logger: Logger, userId: string): Promise<ShownQuestion> {
@@ -164,10 +165,11 @@ export async function answerQuestion(db: Database, logger: Logger, userId: strin
   return explainAnswered(logger, kept, question, choice);
 }
 
-/** Explains a question the user has answered. Refused before that, so nobody gets help first. */
-export async function explainQuestion(db: Database, logger: Logger, userId: string, questionId: number): Promise<Explanation> {
+/** A question the user has answered, with its explanation. Refused before that, so nobody gets help first. */
+export async function explainQuestion(db: Database, logger: Logger, userId: string, questionId: number): Promise<Explanation & { question: ShownQuestion }> {
   const row = await ownQuestion(db, logger, userId, questionId);
   if (row.choice === null) refuse(logger, userId, questionId, 'not-answered');
   logger.debug({ userId, questionId }, 'Practice question explained');
-  return explainAnswered(logger, row, questionOf(logger, row), row.choice);
+  const question = questionOf(logger, row);
+  return { ...explainAnswered(logger, row, question, row.choice), question: shownAs(row.id, question) };
 }

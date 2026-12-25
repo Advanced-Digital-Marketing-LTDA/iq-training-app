@@ -27,6 +27,12 @@ describe('scrub', () => {
     );
   });
 
+  it('removes a password hash that a database error repeats', () => {
+    const hash = '$argon2id$v=19$m=65536,t=3,p=4$MDEyMzQ1Njc4OWFiY2RlZg$69I7qCjDTsQwhQqFvpQJiqEI0lGQvxC84fXE0Ktxca4';
+    expect(scrub(new Error(`Failed query: update "users"\nparams: ${hash},some-id`))).toMatchObject({ message: 'Failed query: update "users"\nparams: [redacted],some-id' });
+    expect(scrub({ params: [hash, 'some-id'] })).toEqual({ params: ['[redacted]', 'some-id'] });
+  });
+
   it('keeps ordinary values unchanged', async () => {
     await fc.assert(
       fc.property(fc.constantFrom(...safeKeys), fc.integer({ min: 0, max: 6 }), fc.oneof(fc.integer(), fc.string().filter(s => !/(Bearer|Basic)\s/.test(s))), (key, depth, value) => {

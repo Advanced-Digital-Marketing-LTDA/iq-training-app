@@ -27,6 +27,13 @@ describe('createLogger', () => {
     expect(createLogger('web', undefined, { LOG_LEVEL: 'loud' }).level).toBe('trace');
   });
 
+  it('keeps the fields of every logger it descends from, and scrubs them all', () => {
+    const { logger, lines, raw } = captureLogs();
+    logger.child({ requestId: 'r-1', apiKey: 'FIRST-SECRET' }).child({ userId: 'u-1', token: 'SECOND-SECRET' }).child({ step: 3 }).info('deep');
+    expect(lines()[0]).toMatchObject({ service: 'web', requestId: 'r-1', userId: 'u-1', step: 3, msg: 'deep' });
+    expect(raw()).not.toMatch(/FIRST-SECRET|SECOND-SECRET/);
+  });
+
   it('scrubs secrets from log fields and from child bindings', () => {
     const { logger, raw } = captureLogs();
     logger.child({ apiKey: 'CHILD-SECRET' }).info({ token: 'TOP-SECRET', req: { headers: { authorization: 'Bearer HEADER-SECRET', cookie: 'sid=COOKIE-SECRET' } } }, 'call');

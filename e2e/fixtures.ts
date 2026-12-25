@@ -12,7 +12,7 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
   allowedStatuses: [[], { option: true }],
   causedError: [undefined, { option: true }],
   browserProblems: [
-    async ({ page, allowedStatuses, causedError }, use) => {
+    async ({ page, allowedStatuses, causedError, javaScriptEnabled }, use) => {
       const problems: string[] = [];
       const isCaused = (text: string) => causedError !== undefined && text.includes(causedError);
       page.on('pageerror', error => {
@@ -24,7 +24,11 @@ export const test = base.extend<Options & { browserProblems: string[] }>({
         if (status && allowedStatuses.includes(Number(status))) return;
         problems.push(`console error: ${message.text()} at ${message.location().url}`);
       });
-      page.on('requestfailed', request => problems.push(`request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText}`));
+      page.on('requestfailed', request => {
+        // A browser without JavaScript drops every script by design.
+        if (!javaScriptEnabled && request.resourceType() === 'script') return;
+        problems.push(`request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText}`);
+      });
       page.on('response', response => {
         if (response.status() >= 400 && !allowedStatuses.includes(response.status())) {
           problems.push(`response ${response.status()}: ${response.request().method()} ${response.url()}`);

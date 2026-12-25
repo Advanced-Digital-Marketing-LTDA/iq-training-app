@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { ConfigError, loadMigrationEnv, loadSetupEnv, loadWebEnv, logLevelOf, parseEnv, sourceCommitOf } from './env.js';
+import { ConfigError, loadInviteEnv, loadMigrationEnv, loadSetupEnv, loadWebEnv, logLevelOf, parseEnv, sourceCommitOf } from './env.js';
 
 const LOCAL_DB = 'postgres://app:secret@127.0.0.1:5432/iqtraining?sslmode=disable';
 const db = { DATABASE_URL: LOCAL_DB };
@@ -188,6 +188,13 @@ describe('database URLs', () => {
     expect(() => loadMigrationEnv({ MIGRATION_DATABASE_URL: verified, LOG_LEVEL: 'bogus' })).toThrow(/^Invalid environment: LOG_LEVEL: /);
     expect(() => loadSetupEnv({ DATABASE_SETUP_URL: verified, MIGRATION_DATABASE_URL: verified, DATABASE_URL: LOCAL_DB, LOG_LEVEL: 'bogus' })).toThrow(/^Invalid environment: LOG_LEVEL: /);
     expect(() => loadSetupEnv({})).toThrow(/DATABASE_SETUP_URL.*MIGRATION_DATABASE_URL.*DATABASE_URL/);
+  });
+});
+
+describe('loadInviteEnv', () => {
+  it('needs the site and the database, and nothing about the build', () => {
+    expect(loadInviteEnv({ ...db, ORIGIN: 'https://iqtraining.example' })).toEqual({ ...db, ORIGIN: 'https://iqtraining.example', LOG_LEVEL: 'debug' });
+    expect(() => loadInviteEnv({ LOG_LEVEL: 'bogus' })).toThrow(/LOG_LEVEL.*ORIGIN.*DATABASE_URL/);
   });
 });
 

@@ -6,10 +6,10 @@ Set these in Coolify for the app. Secrets are read at runtime only and never rea
 
 | Variable | Required | What it does |
 | --- | --- | --- |
-| `ORIGIN` | Yes | Public HTTPS origin, such as `https://iq.example.com`. |
+| `ORIGIN` | Yes | Public HTTPS origin, such as `https://iq.example.com`. Also the start of the links `user:invite` prints. |
 | `HOST` | Yes in Coolify | `0.0.0.0` in the container. |
 | `PORT` | Yes in Coolify | `3000`. |
-| `ADDRESS_HEADER` | Yes in Coolify | `X-Forwarded-For`, where Coolify's proxy puts the visitor's address. Browser error reports are limited by address; without this, all visitors share the proxy's address and one limit. Leave it unset when no proxy is in front, since a visitor could then write the header. |
+| `ADDRESS_HEADER` | Yes in Coolify | `X-Forwarded-For`, where Coolify's proxy puts the visitor's address. Sign-in attempts and browser error reports are limited by address; without this, all visitors share the proxy's address and one limit. Leave it unset when no proxy is in front, since a visitor could then write the header. |
 | `LOG_LEVEL` | No | `fatal`, `error`, `warn`, `info`, `debug` or `trace`. Unset means `debug`, so every request and error is logged. |
 | `SOURCE_COMMIT` | Yes | Full Git commit SHA the build came from, or `local` on a developer machine. A build argument of the Docker image, which sets it at runtime too; Coolify supplies it. Shown at `/build.json` and in the startup log. |
 
@@ -19,13 +19,13 @@ See [DATABASE.md](DATABASE.md) for the format each URL must have.
 
 | Variable | Required | What it does |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes | The web server's connection, as the app role. |
+| `DATABASE_URL` | Yes | The connection of the web server and `user:invite`, as the app role. |
 | `MIGRATION_DATABASE_URL` | Yes for `db:setup` and `db:migrate` | The owner role's connection. The web server never reads it. |
 | `DATABASE_SETUP_URL` | Yes for `db:setup` | A superuser connection. Remove it once setup has run. |
 
 ## Tests
 
-These are read only by the test tooling, never by the app.
+These are read only by the test tooling, never by the app. `npm run test:e2e` also needs the `ORIGIN` and `DATABASE_URL` of the running app and a build in `build/`, because it invites its own users.
 
 | Variable | Required | What it does |
 | --- | --- | --- |

@@ -1,4 +1,5 @@
-import { inject } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { expect, inject } from 'vitest';
 import { connect, type Connection } from '../db/client.js';
 import { captureLogs } from './log-capture.js';
 
@@ -6,6 +7,16 @@ import { captureLogs } from './log-capture.js';
 export function appConnection(): Connection & { logs: ReturnType<typeof captureLogs> } {
   const logs = captureLogs();
   return { ...connect(inject('databaseUrl'), logs.logger, { applicationName: 'iqtraining-test', max: 2 }), logs };
+}
+
+/** Resolves once a query like this waits for a lock. Watched from a connection of its own, since a transaction keeps seeing the activity as it first found it. */
+export async function untilWaiting(query: string): Promise<void> {
+  const { pool, db } = appConnection();
+  try {
+    await expect.poll(() => db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like ${query}`).then(({ rowCount }) => rowCount)).toBe(1);
+  } finally {
+    await pool.end();
+  }
 }
 
 /** A pool on the same database as the owner role, which runs migrations. */

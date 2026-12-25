@@ -1,6 +1,6 @@
 # IQ Training App
 
-A web app that trains adult reasoning in one adaptive 12-week program and measures progress on question types the user has not practiced. Training itself is not built yet; this is the foundation.
+A web app that trains adult reasoning in one adaptive 12-week program and measures progress on question types the user has not practiced. So far people can sign in and practice; the checks that measure progress are not built yet.
 
 Built on SvelteKit with adapter-node, Node 24.19.0 and npm 11.9.0.
 
@@ -13,8 +13,11 @@ npm run check
 npm run build
 npm run db:setup
 npm run db:migrate
+npm run user:invite -- someone@example.com
 npm run dev
 ```
+
+Open the link that `user:invite` prints to choose a password and sign in.
 
 This needs a local Postgres; see [docs/DATABASE.md](docs/DATABASE.md). Set the superuser connection in `TEST_DATABASE_SETUP_URL`, then run `npm test`. `npm run test:mutation` runs Stryker over `src`. Tests cover functionality, properties and mutation only.
 
