@@ -25,4 +25,5 @@ USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>{if(!r.ok)throw new Error('health check answered '+r.status)}).catch(e=>{console.error(e);process.exit(1)})"
-CMD ["node", "build/index.js"]
+# Migrations finish before the server starts, and a failed one stops the container. The server does not get the owner connection.
+CMD ["sh", "-c", "node build/cli/deploy-migrate.js && exec env -u MIGRATION_DATABASE_URL node build/index.js"]

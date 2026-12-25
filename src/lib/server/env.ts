@@ -53,6 +53,8 @@ const coreSchema = z.object({
 const webSchema = coreSchema.extend({ DATABASE_URL: databaseUrl });
 const inviteSchema = webSchema.pick({ LOG_LEVEL: true, ORIGIN: true, DATABASE_URL: true });
 const migrationSchema = z.object({ LOG_LEVEL: coreSchema.shape.LOG_LEVEL, MIGRATION_DATABASE_URL: databaseUrl });
+const deploySchema = z.object({ COOLIFY_BRANCH: z.string().min(1, 'must name the deployed branch') });
+const productionDeploySchema = webSchema.extend({ MIGRATION_DATABASE_URL: databaseUrl });
 const setupSchema = z.object({ LOG_LEVEL: coreSchema.shape.LOG_LEVEL, DATABASE_SETUP_URL: databaseUrl, MIGRATION_DATABASE_URL: databaseUrl, DATABASE_URL: databaseUrl });
 
 export type WebEnv = z.infer<typeof webSchema>;
@@ -88,6 +90,16 @@ export function loadInviteEnv(source: Record<string, string | undefined> = proce
 /** The owner-role connection that runs migrations; the web server never reads it. */
 export function loadMigrationEnv(source: Record<string, string | undefined> = process.env): z.infer<typeof migrationSchema> {
   return parseEnv(migrationSchema, source);
+}
+
+/** The branch the container was deployed from, which decides whether it runs migrations. */
+export function loadDeployEnv(source: Record<string, string | undefined> = process.env): z.infer<typeof deploySchema> {
+  return parseEnv(deploySchema, source);
+}
+
+/** Everything a deploy of the production branch needs, the web server's settings included, so a bad one is found before the database changes. */
+export function loadProductionDeployEnv(source: Record<string, string | undefined> = process.env): z.infer<typeof productionDeploySchema> {
+  return parseEnv(productionDeploySchema, source);
 }
 
 /** The one-time setup needs a superuser connection and the two role connections it creates. */

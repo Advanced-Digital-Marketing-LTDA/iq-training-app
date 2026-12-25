@@ -11,7 +11,7 @@ A connection to another machine must use TLS with the server's certificate check
 
 1. Set `DATABASE_SETUP_URL` to a superuser connection, and choose the role, password and database names in `MIGRATION_DATABASE_URL` and `DATABASE_URL`. Passwords are at least 24 letters and digits, for example from `openssl rand -hex 32`.
 2. Run `npm run build`, then `npm run db:setup`. It creates both roles and the database and sets every privilege. It is safe to run again, and a rerun sets the roles' passwords to the ones in the URLs.
-3. Run `npm run db:migrate`.
+3. Run `npm run db:migrate`. In production, skip this: the deploy does it.
 4. Remove `DATABASE_SETUP_URL`.
 
 The web server refuses to start if `DATABASE_URL` is missing or invalid, or the database does not answer. `/healthz` returns 503 and logs the error whenever the database stops answering.
@@ -19,6 +19,12 @@ The web server refuses to start if `DATABASE_URL` is missing or invalid, or the 
 ## Migrations
 
 Migrations live in `drizzle/`. A migration is never edited, renamed or deleted once it exists; a correction is a new migration.
+
+In production they run by themselves. When Coolify deploys `main`, the new container applies the pending migrations and only then starts the web server. If one fails, all pending ones are rolled back and the container exits with the error in its log. Each statement may take 15 seconds.
+
+With a rolling update, the version that is running stays up until the new container is healthy, so a migration must work with that version too. Coolify stops the old version first, and a failed migration then means downtime, when the app has a published host port, a fixed container name or a custom IP address.
+
+A container of any other branch, such as a pull request preview, runs no migrations and logs a warning. It still reads and writes the database in its `DATABASE_URL`, so give previews a database of their own.
 
 The tables are described in `src/lib/server/db/schema.ts`. After changing it, write the next migration from a scratch folder that has `drizzle-kit@0.31.11`, `drizzle-orm` and `pg` installed:
 

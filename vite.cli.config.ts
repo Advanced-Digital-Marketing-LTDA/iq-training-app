@@ -8,7 +8,7 @@ export default defineConfig({
     outDir: 'build/cli',
     emptyOutDir: true,
     rollupOptions: {
-      input: { invite: 'src/cli/invite.ts', migrate: 'src/cli/migrate.ts', 'setup-database': 'src/cli/setup-database.ts' },
+      input: { 'deploy-migrate': 'src/cli/deploy-migrate.ts', invite: 'src/cli/invite.ts', migrate: 'src/cli/migrate.ts', 'setup-database': 'src/cli/setup-database.ts' },
       output: { format: 'esm', entryFileNames: '[name].js' }
     }
   }
