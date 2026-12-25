@@ -7,7 +7,7 @@ import HabitChart from './HabitChart.svelte';
 
 const draw = (bars: { week: number; value: number }[], weeks: number) => readHabitChart(render(HabitChart, { props: { title: 'Sleep', weeks, bars: bars.map(bar => ({ ...bar, said: `${bar.week}` })) } }).body);
 const anyChart = fc
-  .integer({ min: 12, max: 16 })
+  .integer({ min: 12, max: 60 })
   .chain(weeks => fc.tuple(fc.constant(weeks), fc.uniqueArray(fc.record({ week: fc.integer({ min: 0, max: weeks }), value: fc.double({ min: 0, max: 1440, noNaN: true }) }), { selector: ({ week }) => week, minLength: 1 })));
 
 describe('the chart of a habit', () => {
@@ -16,11 +16,15 @@ describe('the chart of a habit', () => {
       fc.property(anyChart, ([weeks, bars]) => {
         const { axis, weeks: labels, bars: drawn, lines, width, height } = draw(bars, weeks);
         const checks = chartOf({ gain: null, checks: [...bars.map(({ week }) => week), weeks].map(week => ({ week, points: 0, low: -1, high: 1 })) });
+        const chartWidth = checks.checks.at(-1)!.x - chartOf({ gain: null, checks: [{ week: 0, points: 0, low: -1, high: 1 }] }).checks[0]!.x;
         expect(labels).toEqual(checks.weeks.map(({ week, x }) => ({ x, value: week })));
         expect(drawn).toHaveLength(bars.length);
         drawn.forEach(({ left, right, value, isOnAxis, isEven }, i) => {
           expect((left + right) / 2).toBeCloseTo(checks.checks[i]!.x);
-          expect(right - left).toBeCloseTo(22);
+          // Bars of neighbouring weeks never touch, and are no wider than in a short program.
+          expect(right - left).toBeLessThan((chartWidth / weeks) * 0.9);
+          expect(right - left).toBeLessThanOrEqual(22.001);
+          expect(right - left).toBeGreaterThan(Math.min(20, (chartWidth / weeks) * 0.6));
           expect(value).toBeCloseTo(bars[i]!.value, 4);
           expect([isOnAxis, isEven]).toEqual([true, true]);
         });

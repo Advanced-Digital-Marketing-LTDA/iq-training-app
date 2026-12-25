@@ -1,6 +1,6 @@
 # IQ Training App
 
-A web app that trains adult reasoning in one adaptive 12-week program and measures progress on question types the user has not practiced. So far people can sign in, take the checks that measure progress and train in daily sessions. Of a session, the rule lessons and the mixed problems are built so far.
+A web app that trains adult reasoning in one adaptive program of 12 weeks, or up to 36 while no gain is clear, and measures progress on question types the user has not practiced. So far people can sign in, take the checks that measure progress and train in daily sessions. Of a session, the rule lessons and the mixed problems are built so far.
 
 Built on SvelteKit with adapter-node, Node 24.19.0 and npm 11.9.0.
 

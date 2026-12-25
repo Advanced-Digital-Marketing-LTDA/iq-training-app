@@ -5,22 +5,36 @@ export interface TakenCheck {
   isLong: boolean;
 }
 
-const LONG_WEEKS = [0, 6, 12];
-const LAST_WEEK = 12;
+/** The program can end from this week on, and ends at the latest with the check of the last week. */
+const SHORTEST = 12;
+const LONGEST = 36;
+const LONG_EVERY = 6;
+const MAIN_EVERY = 12;
 /** A long check that was missed is made up for within this many weeks. Later than that it would come too close to the next one. */
 const CATCH_UP = 3;
 
-/** Whether a long check is the first or the last one, also when the last is made up for later. */
-export const isFirstOrLast = ({ week, isLong }: TakenCheck): boolean => isLong && (week === 0 || week >= LAST_WEEK);
+/** The week a long check belongs to, also when it is made up for later. */
+const longWeekOf = (week: number) => Math.min(week - (week % LONG_EVERY), LONGEST);
+
+/** Whether a check is one of the long ones, 12 weeks apart, that say the most about a gain. */
+export const isMain = ({ week, isLong }: TakenCheck): boolean => isLong && longWeekOf(week) % MAIN_EVERY === 0;
+
+/** Whether a check comes after the week in which the program could first end. */
+export const isExtra = ({ week }: TakenCheck): boolean => week > SHORTEST;
+
+/** Whether the program ends with this check when the gain is clear. */
+export const canEnd = ({ week, isLong }: TakenCheck): boolean => isLong && week >= SHORTEST;
 
 /** The check due in a week that has none yet. The last long check has no other after it, so it can always be made up for. */
-function dueIn(week: number, taken: readonly TakenCheck[]): TakenCheck | null {
-  const lastLong = taken.reduce((last, check) => (check.isLong ? Math.max(last, check.week) : last), -1);
-  const isLong = LONG_WEEKS.some(long => lastLong < long && long <= week && (long === LAST_WEEK || week <= long + CATCH_UP));
-  return isLong || week <= LAST_WEEK ? { week, isLong } : null;
+function dueIn(week: number, taken: readonly TakenCheck[]): TakenCheck {
+  const long = longWeekOf(week);
+  const isTaken = taken.some(check => check.isLong && check.week >= long);
+  return { week, isLong: !isTaken && (long === LONGEST || week <= long + CATCH_UP) };
 }
 
-/** The check that is due this week, or the first one after it. Null when the program is over. */
-export function nextCheck(week: number, taken: readonly TakenCheck[]): TakenCheck | null {
-  return dueIn(taken.some(check => check.week === week) ? week + 1 : week, taken);
+/** The check that is due this week, or the first one after it. Null when the program is over: the gain was clear in a long check, or the last week has its check. */
+export function nextCheck(week: number, taken: readonly TakenCheck[], isClear: boolean): TakenCheck | null {
+  const last = taken.at(-1);
+  if (last && canEnd(last) && (isClear || last.week >= LONGEST)) return null;
+  return dueIn(last?.week === week ? week + 1 : week, taken);
 }

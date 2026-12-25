@@ -63,11 +63,12 @@ const KNOWN = new Map<string, Float64Array>();
 
 /** The logarithm of how likely the answers are together at each ability. */
 function likelihoods(answers: readonly CheckAnswer[]): Float64Array {
-  return answers.reduce((table, answer) => {
-    const key = `${answer.level} ${answer.options} ${answer.isRight}`;
-    const one = KNOWN.get(key) ?? likelihoodOf(answer);
+  // Practice has thousands of answers but only a few kinds, so each kind is added once, times how many there are.
+  const kinds = Map.groupBy(answers, ({ level, options, isRight }) => `${level} ${options} ${isRight}`);
+  return [...kinds].reduce((table, [key, same]) => {
+    const one = KNOWN.get(key) ?? likelihoodOf(same[0]!);
     KNOWN.set(key, one);
-    return table.map((sum, i) => sum + one[i]!);
+    return table.map((sum, i) => sum + same.length * one[i]!);
   }, new Float64Array(FINE_COUNT));
 }
 

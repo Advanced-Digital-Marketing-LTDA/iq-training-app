@@ -66,19 +66,35 @@ describe('starting a check', () => {
     expect(levels[0]! - levels[1]!).toBeGreaterThan(3);
   });
 
-  it('brings the sealed types in weeks 0, 6 and 12 only, and ends after that', async () => {
+  it('goes on after week 12 until the gain is clear, with the sealed types every six weeks', { timeout: 60_000 }, async () => {
     const userId = await newUser();
-    for (let week = 0; week <= 12; week++) {
-      await takeCheck(userId);
+    for (let week = 0; week <= 18; week++) {
+      expect((await checkOverview(db, log, userId)).isExtended).toBe(week > 12);
+      // The same answers every week show no gain, until the last check shows a big one.
+      await takeCheck(userId, (_, level) => level <= (week === 18 ? 10 : 4));
       const check = (await checksOf(userId)).at(-1)!;
       const types = (await questionsOf(check.id)).map(({ type }) => type as (typeof CHECK_TYPES)[number]);
       expect(check).toMatchObject({ week, isLong: week % 6 === 0 });
-      expect([types.length, types.some(isSealed)]).toEqual([week === 6 ? 60 : week % 12 === 0 ? 100 : 20, week % 6 === 0]);
+      expect([types.length, types.some(isSealed)]).toEqual([week % 12 === 0 ? 100 : week % 6 === 0 ? 60 : 20, week % 6 === 0]);
       await daysPass(userId, 7);
     }
+    const { trend, next, isExtended } = await checkOverview(db, log, userId);
+    expect(trend!.gain!.low).toBeGreaterThan(0);
+    expect([next, isExtended]).toEqual([null, false]);
     await expect(startCheck(db, log, userId)).rejects.toMatchObject({ reason: 'not-due' });
-    expect((await checkOverview(db, log, userId)).next).toBeNull();
-  }, 60_000);
+  });
+
+  it('ends after week 12 when the gain is clear by then', async () => {
+    const userId = await newUser();
+    await takeCheck(userId, (_, level) => level <= 3);
+    await daysPass(userId, 7 * 11);
+    await takeCheck(userId, (_, level) => level <= 8);
+    // Clear, but not in a long check.
+    expect(await checkOverview(db, log, userId)).toMatchObject({ next: { count: 100, opensInDays: 7 }, isExtended: false });
+    await daysPass(userId, 7);
+    await takeCheck(userId, (_, level) => level <= 8);
+    expect(await checkOverview(db, log, userId)).toMatchObject({ next: null, isExtended: false });
+  });
 
   it('needs a user', async () => {
     const nobody = '00000000-0000-4000-8000-000000000000';
@@ -210,14 +226,14 @@ describe('answering a check', () => {
 
 describe('the overview', () => {
   it('offers the first check to a new user', async () => {
-    expect(await checkOverview(db, log, await newUser())).toStrictEqual({ open: null, next: { count: 100, opensInDays: 0 }, trend: null });
+    expect(await checkOverview(db, log, await newUser())).toStrictEqual({ open: null, next: { count: 100, opensInDays: 0 }, isExtended: false, trend: null });
   });
 
   it('tells how far an open check is, and scores it only when it is finished', async () => {
     const userId = await newUser();
     await startCheck(db, log, userId);
     await answerRest(userId, () => true, 97);
-    expect(await checkOverview(db, log, userId)).toStrictEqual({ open: { done: 3, count: 100 }, next: null, trend: null });
+    expect(await checkOverview(db, log, userId)).toStrictEqual({ open: { done: 3, count: 100 }, next: null, isExtended: false, trend: null });
     await answerRest(userId, place => place % 2 === 0);
     expect(await checkOverview(db, log, userId)).toMatchObject({ open: null, next: { count: 20, opensInDays: 7 }, trend: { gain: null, checks: [{ week: 0 }] } });
     await daysPass(userId, 5);
@@ -250,6 +266,17 @@ describe('the overview', () => {
   it('is of the user’s own checks', async () => {
     await takeCheck(await newUser());
     expect((await checkOverview(db, log, await newUser())).trend).toBeNull();
+  });
+});
+
+describe('a user who comes back late', () => {
+  it('is past week 12 also without a long check since then', async () => {
+    const userId = await newUser();
+    await takeCheck(userId);
+    await daysPass(userId, 7 * 16);
+    expect(await checkOverview(db, log, userId)).toMatchObject({ next: { count: 20, opensInDays: 0 }, isExtended: true });
+    await daysPass(userId, 7 * 29);
+    expect(await checkOverview(db, log, userId)).toMatchObject({ next: { count: 100, opensInDays: 0 }, isExtended: true });
   });
 });
 
@@ -367,7 +394,7 @@ describe('the log', () => {
       { ...same, questionId: last, choice: 0, timeTakenMs: final.timeTakenMs, msg: 'Check question answered' },
       { ...same, days: 0, msg: 'Check finished' },
       { level: 20, userId, msg: 'No check is open' },
-      { level: 20, userId, open: null, next: { check: { week: 1, isLong: false }, opensInDays: 7 }, msg: 'Checks looked up' },
+      { level: 20, userId, open: null, next: { check: { week: 1, isLong: false }, opensInDays: 7, isExtended: false }, msg: 'Checks looked up' },
       { level: 20, userId, checks: 1, gain: null, msg: 'Checks scored' }
     ]);
   });

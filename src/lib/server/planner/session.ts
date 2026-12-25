@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { finishedChecks } from '../checks/checks.js';
 import { inRound, LESSON_QUESTIONS, type LessonStates, lessonStates, nextLesson } from '../lessons/progress.js';
@@ -13,7 +13,7 @@ import { PRACTICE_TYPES, practiceQuestion } from '../questions/index.js';
 import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
 import { wordsSince } from '../vocabulary/reviews.js';
-import { isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type PracticeAnswer, type TimePlan } from './time.js';
+import { type AreaCheck, isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type PracticeAnswer, reviewChecks, type TimePlan } from './time.js';
 
 const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2 } as const;
 const VOCABULARY = { name: 'vocabulary', minutes: 5 } as const;
@@ -67,14 +67,14 @@ const countedMs = ({ timeTakenMs, answeredAt }: typeof practiceQuestions | typeo
 
 export const practicedMs = (since: Date | null) => countedMs(practiceQuestions, since);
 
-/** The answers to the mixed problems, which show the gains of each area together with the checks. Lessons teach the rule they then ask for, so they would show more than was gained. */
-export async function mixedAnswers(db: Database | Transaction, logger: Logger, userId: string): Promise<PracticeAnswer[]> {
+/** The answers to the mixed problems up to a time, which show the gains of each area together with the checks. Lessons teach the rule they then ask for, so they would show more than was gained. */
+export async function mixedAnswers(db: Database | Transaction, logger: Logger, userId: string, until: Date): Promise<PracticeAnswer[]> {
   const { id, type, level, seed, optionCount, isRight, answeredAt } = practiceQuestions;
   const rows = await db
     .select({ id, type, level, seed, optionCount, isRight, answeredAt })
     .from(practiceQuestions)
-    .where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson), isNotNull(answeredAt)));
-  logger.debug({ userId, answers: rows.length, optionsRecounted: rows.filter(({ optionCount }) => optionCount === null).length }, 'Mixed problems looked up');
+    .where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson), lt(answeredAt, new Date(until.getTime() + 1))));
+  logger.debug({ userId, until, answers: rows.length, optionsRecounted: rows.filter(({ optionCount }) => optionCount === null).length }, 'Mixed problems looked up');
   return rows.map(row => {
     const known = storedType(logger, 'Practice', PRACTICE_TYPES, userId, row);
     // A question is fully determined by its type, level and seed, so drawing it again gives the exact count.
@@ -83,10 +83,16 @@ export async function mixedAnswers(db: Database | Transaction, logger: Logger, u
   });
 }
 
+/** The plan that follows from the finished checks. Practice after the last look at it can't change it any more, so it is not read. */
+async function planFrom(db: Database | Transaction, logger: Logger, userId: string, checks: readonly AreaCheck[]): Promise<TimePlan> {
+  const last = reviewChecks(checks).at(-1);
+  return planTime(checks, last ? await mixedAnswers(db, logger, userId, last.finishedAt) : []);
+}
+
 /** How the practice time is shared out now, the looks at it so far, and since when. Practice from before that was for another plan. */
 export async function currentPlan(db: Database | Transaction, logger: Logger, userId: string): Promise<TimePlan & { since: Date | null }> {
   const checks = await finishedChecks(db, logger, userId);
-  const { minutes, reviews } = planTime(checks, await mixedAnswers(db, logger, userId));
+  const { minutes, reviews } = await planFrom(db, logger, userId, checks);
   const last = reviews.findLast(({ to }) => to !== null);
   const since = last ? checks.find(({ week }) => week === last.week)!.finishedAt : null;
   logger.debug({ userId, minutes, since }, 'Practice time planned');
@@ -163,7 +169,7 @@ function coachingProgress(states: LessonStates, lesson: LessonName, start: Date 
 /** Today's session with what is done of it, and the plan behind it. */
 export async function todayOf(db: Database, logger: Logger, userId: string): Promise<Today> {
   const checks = await finishedChecks(db, logger, userId);
-  const plan = planTime(checks, await mixedAnswers(db, logger, userId));
+  const plan = await planFrom(db, logger, userId, checks);
   const session = await currentSession(db, userId);
   const states = await lessonStates(db, logger, userId);
   const lesson = nextLesson(states, plan.minutes);
