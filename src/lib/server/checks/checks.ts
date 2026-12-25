@@ -4,6 +4,8 @@ import type { Logger } from 'pino';
 import { answerNow, lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { checkQuestions, checks } from '../db/schema.js';
+import type { AreaCheck } from '../planner/time.js';
+import { areaOf } from '../questions/areas.js';
 import { CHECK_TYPES, type CheckQuestion, checkQuestion } from '../questions/index.js';
 import { createRandom } from '../questions/random.js';
 import { type Shown, shownAs } from '../questions/shown.js';
@@ -11,7 +13,7 @@ import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
 import { isSealed, planCheck, questionCount } from './plan.js';
 import { nextCheck, type TakenCheck } from './schedule.js';
-import { type ScoredCheck, type Trend, trendOf } from './score.js';
+import { type Trend, trendOf } from './score.js';
 
 const DAY = 24 * 60 * 60;
 const WEEK = 7 * DAY;
@@ -35,6 +37,10 @@ export interface Overview {
   trend: Omit<Trend, 'ability'> | null;
 }
 
+export interface FinishedCheck extends AreaCheck {
+  finishedAt: Date;
+}
+
 const isOpenFor = (userId: string) => and(eq(checks.userId, userId), isNull(checks.finishedAt));
 
 /** Whether the answer in a finished check was right. Throws when there is none, which would otherwise count as a wrong answer. */
@@ -45,10 +51,10 @@ function resultOf(logger: Logger, userId: string, { id, isRight }: Pick<Row, 'id
   throw err;
 }
 
-/** The answers of every finished check, from which the score is worked out each time. */
-async function finishedChecks(db: Database | Transaction, logger: Logger, userId: string): Promise<ScoredCheck[]> {
+/** The answers of every finished check, from which the score and the plan are worked out each time. */
+export async function finishedChecks(db: Database | Transaction, logger: Logger, userId: string): Promise<FinishedCheck[]> {
   const rows = await db
-    .select({ week: checks.week, id: checkQuestions.id, type: checkQuestions.type, level: checkQuestions.level, options: checkQuestions.optionCount, isRight: checkQuestions.isRight })
+    .select({ week: checks.week, finishedAt: checks.finishedAt, id: checkQuestions.id, type: checkQuestions.type, level: checkQuestions.level, options: checkQuestions.optionCount, isRight: checkQuestions.isRight })
     .from(checkQuestions)
     .innerJoin(checks, eq(checks.id, checkQuestions.checkId))
     .where(and(eq(checks.userId, userId), isNotNull(checks.finishedAt)))
@@ -56,7 +62,11 @@ async function finishedChecks(db: Database | Transaction, logger: Logger, userId
   const byWeek = Map.groupBy(rows, ({ week }) => week);
   return [...byWeek].map(([week, answers]) => ({
     week,
-    answers: answers.map(row => ({ level: row.level, isSealed: isSealed(storedType(logger, 'Check', CHECK_TYPES, userId, row)), options: row.options, isRight: resultOf(logger, userId, row) }))
+    finishedAt: answers[0]!.finishedAt!,
+    answers: answers.map(row => {
+      const type = storedType(logger, 'Check', CHECK_TYPES, userId, row);
+      return { area: areaOf(type), level: row.level, isSealed: isSealed(type), options: row.options, isRight: resultOf(logger, userId, row) };
+    })
   }));
 }
 
@@ -170,8 +180,8 @@ export function answerCheck(db: Database, logger: Logger, userId: string, questi
   });
 }
 
-/** Where the user stands: the open or next check, and the points gained so far. */
-export async function checkOverview(db: Database, logger: Logger, userId: string): Promise<Overview> {
+/** The open or next check. */
+async function checkState(db: Database, logger: Logger, userId: string): Promise<Omit<Overview, 'trend'>> {
   const [open] = await db
     .select({ isLong: checks.isLong, done: count(checkQuestions.answeredAt) })
     .from(checks)
@@ -182,9 +192,18 @@ export async function checkOverview(db: Database, logger: Logger, userId: string
   logger.debug({ userId, open: open ?? null, next }, 'Checks looked up');
   return {
     open: open ? { done: open.done, count: questionCount(open.isLong) } : null,
-    next: next && { isLong: next.check.isLong, count: questionCount(next.check.isLong), opensInDays: next.opensInDays },
-    trend: await scoreOf(db, logger, userId)
+    next: next && { isLong: next.check.isLong, count: questionCount(next.check.isLong), opensInDays: next.opensInDays }
   };
+}
+
+/** Where the user stands: the open or next check, and the points gained so far. */
+export const checkOverview = async (db: Database, logger: Logger, userId: string): Promise<Overview> => ({ ...(await checkState(db, logger, userId)), trend: await scoreOf(db, logger, userId) });
+
+/** Whether there is a check to take now: one that is open, or one that can start. */
+export async function checkToTake(db: Database, logger: Logger, userId: string): Promise<'open' | 'due' | null> {
+  const { open, next } = await checkState(db, logger, userId);
+  if (open) return 'open';
+  return next?.opensInDays === 0 ? 'due' : null;
 }
 
 async function scoreOf(db: Database, logger: Logger, userId: string): Promise<Overview['trend']> {

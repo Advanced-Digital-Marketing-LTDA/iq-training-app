@@ -1,0 +1,33 @@
+import { join } from './account.js';
+import { expect, test } from './fixtures.js';
+
+test('a session comes after the first check, leads to practice and back, and goes on after a reload', async ({ page }) => {
+  test.setTimeout(120_000);
+  await join(page);
+  await expect(page.getByRole('button', { name: 'Start today’s session' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Go to your first check' }).click();
+  await page.getByRole('button', { name: 'Start the check' }).click();
+  for (let place = 1; place <= 60; place++) {
+    await expect(page.getByText(`Question ${place} of 60`, { exact: true })).toBeVisible();
+    await page.getByRole('radio').first().check();
+    await page.getByRole('button', { name: place === 60 ? 'Finish the check' : 'Next question' }).click();
+  }
+  await expect(page).toHaveURL('/checks');
+
+  await page.getByRole('link', { name: 'IQ Training App' }).click();
+  const start = page.getByRole('button', { name: 'Start today’s session' });
+  await start.click();
+  const mixed = page.getByRole('listitem').filter({ hasText: 'Mixed problems' });
+  await expect(mixed).toContainText('0 of 15 minutes done');
+  await expect(start).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await mixed.getByRole('link', { name: 'Practice mixed problems' }).click();
+  await page.getByRole('radio').first().check();
+  await page.getByRole('button', { name: 'Submit answer' }).click();
+  await page.getByRole('link', { name: 'Back to today’s session' }).click();
+  await expect(page).toHaveURL('/');
+  await page.reload();
+  await expect(mixed).toContainText('0 of 15 minutes done');
+  await expect(start).toHaveCount(0);
+});

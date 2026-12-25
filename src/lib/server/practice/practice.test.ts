@@ -4,8 +4,10 @@ import { practiceQuestions, users } from '../db/schema.js';
 import { practiceQuestion } from '../testing/questions.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
 import { FIRST_STEP, levelAt, stepAfter } from './difficulty.js';
+import { areaOf } from '../questions/areas.js';
+import type { PracticeType } from '../questions/index.js';
 import { missedRules } from './missed-rules.js';
-import { areaOf, type PracticeType } from './next-type.js';
+
 import { answerQuestion, currentQuestion, explainQuestion } from './practice.js';
 
 const { pool, db, logs } = appConnection();
@@ -63,11 +65,15 @@ describe('the current question', () => {
     expect(await db.$count(practiceQuestions, eq(practiceQuestions.userId, userId))).toBe(1);
   });
 
-  it('covers all four areas in every four questions', async () => {
+  it('covers all four areas in every four questions that take the same time', async () => {
     const userId = await newUser();
     for (let block = 0; block < 3; block++) {
       const areas = new Set<string>();
-      for (let i = 0; i < 4; i++) areas.add(areaOf((await stored((await answerCurrent(userId, true)).id)).type as PracticeType));
+      for (let i = 0; i < 4; i++) {
+        const { id } = await answerCurrent(userId, true);
+        const [row] = await db.update(practiceQuestions).set({ timeTakenMs: 1000 }).where(eq(practiceQuestions.id, id)).returning();
+        areas.add(areaOf(row!.type as PracticeType));
+      }
       expect(areas.size).toBe(4);
     }
   });

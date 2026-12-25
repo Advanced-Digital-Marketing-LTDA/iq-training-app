@@ -20,7 +20,7 @@ test('an invited person chooses a password, signs out and signs in again', async
   await expect(page).toHaveURL('/sign-in');
   await signIn(page, email.toUpperCase(), PASSWORD);
   await expect(page).toHaveURL('/');
-  await page.getByRole('link', { name: 'Practice now' }).click();
+  await page.getByRole('link', { name: 'Practice', exact: true }).click();
   await expect(page).toHaveURL('/practice');
 });
 
@@ -72,7 +72,7 @@ test.describe('a link that was replaced', () => {
 
 test('practice shows every type of question on this screen, explains each answer and moves on', async ({ page }) => {
   await join(page);
-  await page.getByRole('link', { name: 'Practice now' }).click();
+  await page.getByRole('link', { name: 'Practice', exact: true }).click();
   // Two rounds of the four areas bring all seven types.
   const tasks = new Set<string>();
   for (let i = 0; i < 8; i++) {
@@ -113,7 +113,7 @@ test('practice comes back to the same question after leaving it', async ({ page 
   const question = () => page.locator('input[name=question]').inputValue();
   const open = await question();
   await page.goto('/');
-  await page.getByRole('link', { name: 'Practice now' }).click();
+  await page.getByRole('link', { name: 'Practice', exact: true }).click();
   await expect(page).toHaveURL('/practice');
   expect(await question()).toBe(open);
   await page.reload();
@@ -137,7 +137,6 @@ test('pointing at a link to practice does not start a question', async ({ page }
   };
   await hover('Next question');
   await page.getByRole('link', { name: 'IQ Training App' }).click();
-  await hover('Practice now');
   await hover('Practice');
   expect(asked).toEqual([]);
 });
@@ -147,7 +146,7 @@ test.describe('without JavaScript', () => {
 
   test('a question can be answered', async ({ page }) => {
     await join(page);
-    await page.getByRole('link', { name: 'Practice now' }).click();
+    await page.getByRole('link', { name: 'Practice', exact: true }).click();
     await page.getByRole('radio').first().check();
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/practice\/\d+$/);

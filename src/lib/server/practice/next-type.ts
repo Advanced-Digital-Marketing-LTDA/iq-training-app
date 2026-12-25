@@ -1,36 +1,29 @@
+import type { AreaMinutes } from '../planner/time.js';
+import { AREA_NAMES, type AreaName, AREAS } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
 
 export type { PracticeType };
 
-const AREAS = {
-  patterns: ['grid-puzzle'],
-  numbers: ['number-series', 'number-grid'],
-  spatial: ['mental-rotation', 'paper-folding'],
-  logic: ['syllogism', 'ordering']
-} as const satisfies Record<string, readonly PracticeType[]>;
+/** What a user has practiced of one type. */
+export interface Practiced {
+  spentMs: number;
+  /** The latest question. */
+  lastId: number;
+}
 
-export type AreaName = keyof typeof AREAS;
-const AREA_NAMES = Object.keys(AREAS) as AreaName[];
-
-/** How many of the latest types the choice looks back on: enough to hold the last two questions of every area. */
-export const RECENT = 2 * AREA_NAMES.length;
-
-const typesOf = (area: AreaName): readonly PracticeType[] => AREAS[area];
-
-export function areaOf(type: PracticeType): AreaName {
-  const area = AREA_NAMES.find(name => typesOf(name).includes(type));
-  if (!area) throw new Error(`No practice area for "${type}"`);
-  return area;
+/** The items for which the value is lowest. */
+function lowestBy<T>(items: readonly T[], valueOf: (item: T) => number): T[] {
+  const lowest = Math.min(...items.map(valueOf));
+  return items.filter(item => valueOf(item) === lowest);
 }
 
 /**
- * The type to practice next. Every four questions cover the four areas in a random order, and the types of an area take turns.
- * `recent` lists the latest types, newest first, and `done` counts all questions so far.
+ * The type to practice next: from the area that is furthest behind its planned share of the time, and there the type that was not practiced for longest.
+ * While nothing sets them apart, for example at the start, `pick` chooses.
  */
-export function nextType(recent: readonly PracticeType[], done: number, pick: <T>(items: readonly T[]) => T): PracticeType {
-  const covered = new Set(recent.slice(0, done % AREA_NAMES.length).map(areaOf));
-  const area = pick(AREA_NAMES.filter(name => !covered.has(name)));
-  const last = recent.find(type => areaOf(type) === area);
-  const types = typesOf(area);
-  return types.length === 1 ? types[0]! : pick(types.filter(type => type !== last));
+export function nextType(practiced: ReadonlyMap<PracticeType, Practiced>, minutes: AreaMinutes, pick: <T>(items: readonly T[]) => T): PracticeType {
+  const typesOf = (area: AreaName): readonly PracticeType[] => AREAS[area].practice;
+  const spentOn = (area: AreaName) => typesOf(area).reduce((sum, type) => sum + (practiced.get(type)?.spentMs ?? 0), 0);
+  const area = pick(lowestBy(AREA_NAMES, name => spentOn(name) / minutes[name]));
+  return pick(lowestBy(typesOf(area), type => practiced.get(type)?.lastId ?? 0));
 }

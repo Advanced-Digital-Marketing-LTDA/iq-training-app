@@ -64,6 +64,17 @@ export const practiceQuestions = pgTable(
   ]
 );
 
+/** The daily sessions a user has started. What was done in one is worked out from the times of the answers. */
+export const trainingSessions = pgTable(
+  'training_sessions',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  table => [index('training_sessions_by_user').on(table.userId, table.startedAt)]
+);
+
 /** The checks a user has started. The questions are set when it starts, and `finished_at` when the last one is answered. */
 export const checks = pgTable(
   'checks',

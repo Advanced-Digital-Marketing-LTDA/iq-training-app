@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { answerNow, lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { practiceQuestions } from '../db/schema.js';
+import { currentPlan, practicedMs } from '../planner/session.js';
 import { MAX_SEED, PRACTICE_TYPES, type PracticeQuestion, practiceQuestion, type Question } from '../questions/index.js';
 import type { RuleUse } from '../questions/question.js';
 import { type Shown, shownAs } from '../questions/shown.js';
@@ -11,7 +12,7 @@ import { storedType } from '../questions/stored-type.js';
 import { refuse as refuseRequest, type RefusalReason } from '../refusal.js';
 import { FIRST_STEP, levelAt, stepAfter } from './difficulty.js';
 import { missedRules } from './missed-rules.js';
-import { nextType, type PracticeType, RECENT } from './next-type.js';
+import { nextType, type PracticeType } from './next-type.js';
 
 type Row = typeof practiceQuestions.$inferSelect;
 
@@ -57,9 +58,13 @@ async function resume(db: Transaction, logger: Logger, userId: string): Promise<
 /** Asks a user without an open question a new one. */
 async function askNew(db: Transaction, logger: Logger, userId: string): Promise<ShownQuestion> {
   const own = eq(practiceQuestions.userId, userId);
-  const done = await db.$count(practiceQuestions, own);
-  const recent = await db.select({ id: practiceQuestions.id, type: practiceQuestions.type }).from(practiceQuestions).where(own).orderBy(desc(practiceQuestions.id)).limit(RECENT);
-  const type = nextType(recent.map(row => storedType(logger, 'Practice', PRACTICE_TYPES, userId, row)), done, items => items[randomInt(items.length)]!);
+  const { minutes, since } = await currentPlan(db, logger, userId);
+  const practiced = await db
+    .select({ type: practiceQuestions.type, id: sql<number>`max(${practiceQuestions.id})::float8`, spentMs: practicedMs(since) })
+    .from(practiceQuestions)
+    .where(own)
+    .groupBy(practiceQuestions.type);
+  const type = nextType(new Map(practiced.map(row => [storedType(logger, 'Practice', PRACTICE_TYPES, userId, row), { spentMs: row.spentMs, lastId: row.id }])), minutes, items => items[randomInt(items.length)]!);
   const step = await nextStep(db, userId, type);
   const drawn = { type, step, level: levelAt(step), seed: randomInt(MAX_SEED + 1) };
   const [row] = await db

@@ -1,11 +1,13 @@
 <script lang="ts">
+  import { sayDone } from '#lib/planner/words.js';
   import QuestionOption from '#lib/practice/QuestionOption.svelte';
   import QuestionPrompt from '#lib/practice/QuestionPrompt.svelte';
   import { isDrawn, sayRule, TASKS } from '#lib/practice/words.js';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
-  const { question, isRight, choice, answer, missed } = $derived(data);
+  const { question, isRight, choice, answer, missed, progress } = $derived(data);
+  const isDone = $derived(progress !== null && progress.done === progress.minutes);
 </script>
 
 <svelte:head>
@@ -22,8 +24,14 @@
       {#each missed as use}<li>{sayRule(question.type, use)}</li>{/each}
     </ul>
   {/if}
+  {#if progress}
+    <p>Mixed problems: <strong>{sayDone(progress)}</strong></p>
+  {/if}
   <!-- Not loaded ahead of the click: loading it starts the clock of the next question. -->
-  <p><a class="button primary" href="/practice" data-sveltekit-preload-data="off">Next question</a></p>
+  <p class="actions">
+    <a class={['button', !isDone && 'primary']} href="/practice" data-sveltekit-preload-data="off">Next question</a>
+    {#if progress}<a class={['button', isDone && 'primary']} href="/">Back to today’s session</a>{/if}
+  </p>
   <h2>{TASKS[question.type]}</h2>
   <QuestionPrompt {question} />
   <ul class={['options', isDrawn(question.type) && 'drawn']} aria-label="Answers">
@@ -37,3 +45,7 @@
     {/each}
   </ul>
 </main>
+
+<style>
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+</style>

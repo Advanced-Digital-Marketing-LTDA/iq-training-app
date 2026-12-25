@@ -7,7 +7,7 @@ const fitsTheScreen = (page: Page) => page.evaluate(() => document.documentEleme
 
 async function startCheck(page: Page) {
   await join(page);
-  await page.getByRole('link', { name: 'Go to your checks' }).click();
+  await page.getByRole('link', { name: 'Go to your first check' }).click();
   await page.getByRole('button', { name: 'Start the check' }).click();
   await expect(page).toHaveURL('/checks/question');
 }
