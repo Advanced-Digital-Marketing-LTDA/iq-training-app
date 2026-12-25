@@ -13,7 +13,7 @@ import { PRACTICE_TYPES, practiceQuestion } from '../questions/index.js';
 import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
 import { wordsSince } from '../vocabulary/reviews.js';
-import { type AreaCheck, type AreaMinutes, isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type PracticeAnswer, reviewChecks, type TimePlan } from './time.js';
+import { type AreaCheck, isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type PracticeAnswer, reviewChecks, type TimePlan } from './time.js';
 
 const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2 } as const;
 const VOCABULARY = { name: 'vocabulary', minutes: 5 } as const;
@@ -89,14 +89,14 @@ async function planFrom(db: Database | Transaction, logger: Logger, userId: stri
   return planTime(checks, last ? await mixedAnswers(db, logger, userId, last.finishedAt) : []);
 }
 
-/** How the practice time is shared out now, and since when. Practice from before that was for another plan. */
-export async function currentPlan(db: Database | Transaction, logger: Logger, userId: string): Promise<{ minutes: AreaMinutes; since: Date | null }> {
+/** How the practice time is shared out now, the looks at it so far, and since when. Practice from before that was for another plan. */
+export async function currentPlan(db: Database | Transaction, logger: Logger, userId: string): Promise<TimePlan & { since: Date | null }> {
   const checks = await finishedChecks(db, logger, userId);
   const { minutes, reviews } = await planFrom(db, logger, userId, checks);
   const last = reviews.findLast(({ to }) => to !== null);
   const since = last ? checks.find(({ week }) => week === last.week)!.finishedAt : null;
   logger.debug({ userId, minutes, since }, 'Practice time planned');
-  return { minutes, since };
+  return { minutes, reviews, since };
 }
 
 type Session = typeof trainingSessions.$inferSelect;

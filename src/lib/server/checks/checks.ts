@@ -210,7 +210,8 @@ export async function checkToTake(db: Database, logger: Logger, userId: string):
   return next?.opensInDays === 0 ? 'due' : null;
 }
 
-async function scoreOf(db: Database, logger: Logger, userId: string): Promise<Overview['trend']> {
+/** The points gained so far, or null before the first check is finished. */
+export async function scoreOf(db: Database, logger: Logger, userId: string): Promise<Overview['trend']> {
   const finished = await finishedChecks(db, logger, userId);
   if (finished.length === 0) return null;
   const { gain, checks: each } = trendOf(finished);

@@ -6,7 +6,7 @@
 
 - **Source:** Open English WordNet 2026, from `english-wordnet-2026-json.zip` on <https://en-word.net/downloads> (SHA-256 `126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597`).
 - **License:** [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), © The Open English WordNet Team. It is derived from Princeton WordNet, © Princeton University, under the [WordNet License](https://wordnet.princeton.edu/license-and-commercial-use). Both allow commercial use when the credit and the notice are kept.
-- **Credit:** every question of this type shows it (`src/lib/practice/WordGroupSource.svelte`). The notice is served from `static/licenses/open-english-wordnet.txt`.
+- **Credit:** every question of this type shows it (`src/lib/WordNetSource.svelte`). The notice is served from `static/licenses/open-english-wordnet.txt`.
 - **What was changed:** the groups and their words were picked by hand, and the fields and the split into common and rare words were added.
 
 In WordNet, every word is a kind of the meaning that its group stands for, and of no other group in the same field.

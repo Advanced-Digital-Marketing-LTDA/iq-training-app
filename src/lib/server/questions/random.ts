@@ -27,7 +27,10 @@ export function createRandom(key: string): Random {
     if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) throw new RangeError(`No whole number from ${min} to ${max} for ${key}`);
     return min + Math.floor((word() / 2 ** 32) * (max - min + 1));
   };
-  const pick = <T>(items: readonly T[]): T => items[int(0, items.length - 1)]!;
+  const pick = <T>(items: readonly T[]): T => {
+    if (items.length === 0) throw new RangeError(`Nothing to pick from for ${key}`);
+    return items[int(0, items.length - 1)]!;
+  };
   const shuffle = <T>(items: readonly T[]): T[] => {
     const left = [...items];
     return items.map(() => left.splice(int(0, left.length - 1), 1)[0]!);

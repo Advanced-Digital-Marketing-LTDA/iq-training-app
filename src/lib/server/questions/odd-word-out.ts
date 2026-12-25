@@ -1,6 +1,6 @@
 import { type Choice, choicesCosting, type Draft, placeAnswer, upTo } from './question.js';
 import type { Random } from './random.js';
-import groups from './word-groups.json';
+import groups from './word-groups.json' with { type: 'json' };
 
 const TOGETHER = 4;
 

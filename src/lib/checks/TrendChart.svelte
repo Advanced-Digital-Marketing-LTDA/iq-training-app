@@ -1,9 +1,11 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Overview } from '#lib/server/checks/checks.js';
   import { chartOf, SIZE } from './chart.js';
   import { sayRange, signed } from './words.js';
 
-  let { trend }: { trend: NonNullable<Overview['trend']> } = $props();
+  /** `below` stands right under the chart, so its weeks can line up with it. */
+  let { trend, below }: { trend: NonNullable<Overview['trend']>; below?: Snippet | undefined } = $props();
   const chart = $derived(chartOf(trend));
 </script>
 
@@ -34,6 +36,7 @@
   </div>
   <figcaption class="muted">Points above the start. Each dot is one check, with its range. {#if chart.trend}The line is the trend.{/if}</figcaption>
 </figure>
+{@render below?.()}
 
 <table>
   <caption>Each check on its own</caption>

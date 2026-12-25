@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { and, count, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { answerNow, lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
@@ -98,7 +98,7 @@ async function nextStep(db: Transaction, userId: string, type: PracticeType): Pr
   const [last] = await db
     .select({ step: practiceQuestions.step, isRight: practiceQuestions.isRight })
     .from(practiceQuestions)
-    .where(and(askedIn(userId, null), eq(practiceQuestions.type, type)))
+    .where(and(askedIn(userId, null), eq(practiceQuestions.type, type), isNotNull(practiceQuestions.answeredAt)))
     .orderBy(desc(practiceQuestions.id))
     .limit(1);
   return last ? stepAfter(last.step, last.isRight!) : FIRST_STEP;

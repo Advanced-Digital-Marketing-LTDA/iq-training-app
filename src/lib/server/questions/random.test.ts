@@ -23,7 +23,7 @@ describe('createRandom', () => {
 
   it('refuses an empty range or list instead of returning nothing', () => {
     expect(() => createRandom('a').int(3, 2)).toThrow(RangeError);
-    expect(() => createRandom('a').pick([])).toThrow(RangeError);
+    expect(() => createRandom('a').pick([])).toThrow(new RangeError('Nothing to pick from for a'));
     for (const [min, max] of [[Number.NaN, 3], [0, Number.NaN], [0.5, 3], [0, 2.5]]) expect(() => createRandom('a').int(min!, max!)).toThrow(RangeError);
   });
 

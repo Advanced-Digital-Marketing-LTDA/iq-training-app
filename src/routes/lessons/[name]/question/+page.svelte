@@ -18,7 +18,7 @@
     <p class="muted"><a href="/lessons/{name}">{title}</a>: question {place} of {total}, level {question.level} of 10</p>
     {#if place === 1}
       <section class="card" aria-labelledby="steps">
-        <h2 id="steps">Go step by step</h2>
+        <p id="steps">Go step by step</p>
         <ol>
           {#each steps as step}<li>{step}</li>{/each}
         </ol>
@@ -30,7 +30,7 @@
 
 <style>
   .card { max-width: 42rem; }
-  .card h2 { margin: 0; font-size: 1.1rem; }
+  .card p { margin: 0; font-size: 1.1rem; font-weight: 700; }
   .card ol { margin: .5rem 0 0; padding-left: 1.25rem; }
   .card li { margin: .25rem 0; }
 </style>

@@ -110,6 +110,17 @@ describe('the questions of a lesson', () => {
     expect(rows.map(row => [row.step, row.level])).toEqual([[step, levelAt(step)], [step, levelAt(step)]]);
   });
 
+  it('go on from the last answered mixed problem of their type, not from one that is still open', async () => {
+    const userId = await newUser();
+    let open = await storedRow((await currentQuestion(db, log, userId)).id);
+    while (open.type !== 'mental-rotation' || open.step === FIRST_STEP) {
+      await answer(userId, null, R);
+      open = await storedRow((await currentQuestion(db, log, userId)).id);
+    }
+    const [, row] = await answer(userId, 'mirror-image', R, R);
+    expect([row!.step, row!.level]).toEqual([open.step, levelAt(open.step)]);
+  });
+
   it('can be open once in each lesson', async () => {
     const userId = await newUser();
     const row = await storedRow((await currentQuestion(db, log, userId, 'no')).id);

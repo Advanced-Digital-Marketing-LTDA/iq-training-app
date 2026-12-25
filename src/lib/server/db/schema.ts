@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, date, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { Exercise } from '../experimental/rotation.js';
 
 export const users = pgTable(
@@ -221,5 +221,23 @@ export const relationalQuestions = pgTable(
     index('relational_questions_by_user').on(table.userId, table.answeredAt),
     check('relational_questions_answer_whole', sql`num_nulls(${table.choice}, ${table.isRight}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 4)`),
     check('relational_questions_ranges', sql`${table.step} between 0 and 39 and ${table.level} between 1 and 10 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.choice} between 0 and 2 and ${table.timeTakenMs} >= 0`)
+  ]
+);
+
+/** How long a user slept in the night before a day, and exercised on it. The day is the one where the user is. */
+export const dailyLogs = pgTable(
+  'daily_logs',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    day: date({ mode: 'string' }).notNull(),
+    sleepMinutes: integer('sleep_minutes').notNull(),
+    exerciseMinutes: integer('exercise_minutes').notNull(),
+    /** How far the clock of the user was ahead of UTC. */
+    utcOffsetMinutes: integer('utc_offset_minutes').notNull(),
+    loggedAt: timestamp('logged_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  table => [
+    primaryKey({ columns: [table.userId, table.day] }),
+    check('daily_logs_ranges', sql`${table.sleepMinutes} between 0 and 1440 and ${table.exerciseMinutes} between 0 and 1440 and ${table.utcOffsetMinutes} between -720 and 840`)
   ]
 );

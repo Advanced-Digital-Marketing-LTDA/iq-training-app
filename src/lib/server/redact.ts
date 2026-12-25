@@ -30,6 +30,10 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/g;
 const URL_PASSWORD = /(:\/\/[^\s:/@]*:)[^\s/]*@/g;
 /** A stored password hash, which a failed query repeats among its values. */
 const PASSWORD_HASH = /\$argon2id\$[A-Za-z0-9+/=,$]*?p=\d+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+/g;
+/** A table with values that are nobody else's business. An error on it is logged without them. */
+const PRIVATE_TABLE = 'daily_logs';
+/** The values of a failed query, which end its message. */
+const QUERY_VALUES = /\nparams: [\s\S]*?(?=\n {4}at |$)/g;
 const MAX_DEPTH = 8;
 /** Objects one log line may hold. Objects that all link to each other would otherwise be written again along every path. */
 const MAX_OBJECTS = 10_000;
@@ -81,5 +85,11 @@ function errorFields(error: Error): Record<string, unknown> {
   // Node throws one when every address of a host fails; its errors are not enumerable.
   if (error instanceof AggregateError) fields.errors = error.errors;
   if (error.cause !== undefined) fields.cause = error.cause;
+  if (typeof fields.query === 'string' && fields.query.includes(`"${PRIVATE_TABLE}"`)) {
+    for (const name of ['message', 'stack']) fields[name] = String(fields[name]).replace(QUERY_VALUES, `\nparams: ${REDACTED}`);
+    fields.params = REDACTED;
+  }
+  // Postgres repeats the whole row that it refused.
+  if (fields.table === PRIVATE_TABLE) fields.detail = REDACTED;
   return fields;
 }
