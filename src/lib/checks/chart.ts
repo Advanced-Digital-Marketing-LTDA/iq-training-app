@@ -18,8 +18,8 @@ export function chartOf({ gain, checks }: Trend) {
   const bottom = Math.floor(lowest / step);
   const top = Math.ceil(highest / step);
   const weeks = Math.max(LEAST_WEEKS, lastWeek);
-  // In a longer program, a label for every second week would crowd the axis.
-  const every = weeks > 18 ? 4 : 2;
+  // Ten labels fit on the axis, so the longer the program is, the more weeks lie between them.
+  const every = 2 * Math.ceil(weeks / 18);
 
   const xOf = (week: number) => PLOT.left + 20 + (week / weeks) * (PLOT.right - PLOT.left - 40);
   const yOf = (points: number) => PLOT.bottom - ((points / step - bottom) / (top - bottom)) * (PLOT.bottom - PLOT.top);
