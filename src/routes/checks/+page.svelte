@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { minutesFor, sayOpening, sayRange, sayTrend, signed } from '#lib/checks/words.js';
+  import { isRising, minutesFor, sayOpening, sayRange, sayTrend, signed } from '#lib/checks/words.js';
   import TrendChart from '#lib/checks/TrendChart.svelte';
   import SendingForm from '#lib/SendingForm.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
-  const { open, next, trend } = $derived(data);
+  const { open, next, isExtended, trend } = $derived(data);
 </script>
 
 <svelte:head>
@@ -29,7 +29,10 @@
   {:else if next}
     <p>{sayOpening(next.opensInDays)} It has {next.count} questions.</p>
   {:else}
-    <p>That was the last check of your 12 weeks.</p>
+    <p>{trend?.gain && isRising(trend.gain) ? 'Your gain is clear, so this was the last check of your program.' : 'That was the last check of your program.'}</p>
+  {/if}
+  {#if isExtended}
+    <p>You are past week 12. Your program ends with the first long check in which your gain is clear, or with your first check from week 36 on.</p>
   {/if}
 
   <h2>Your score</h2>

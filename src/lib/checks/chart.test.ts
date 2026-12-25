@@ -6,7 +6,7 @@ import TrendChart from './TrendChart.svelte';
 
 const anyPoints = fc.tuple(fc.integer({ min: -90, max: 90 }), fc.integer({ min: 1, max: 80 }), fc.integer({ min: 1, max: 80 })).map(([points, below, above]) => ({ points, low: points - below, high: points + above }));
 const anyTrend = fc
-  .tuple(fc.uniqueArray(fc.integer({ min: 1, max: 16 })), fc.array(anyPoints, { minLength: 17, maxLength: 17 }), anyPoints)
+  .tuple(fc.uniqueArray(fc.integer({ min: 1, max: 50 })), fc.array(anyPoints, { minLength: 51, maxLength: 51 }), anyPoints)
   .map(([later, points, gain]) => {
     const weeks = [0, ...later.sort((a, b) => a - b)];
     return { gain: weeks.length === 1 ? null : gain, checks: weeks.map((week, i) => ({ week, ...points[i]! })) };
@@ -53,6 +53,8 @@ describe('the chart of the trend', () => {
         expect(weeks[0]!.x).toBeGreaterThan(points[0]!.x + 20);
         expect(weeks.at(-1)!.value).toBeGreaterThanOrEqual(12);
         for (const { x } of weeks) expect(x).toBeLessThan(SIZE.width);
+        // Two digits need about 16.
+        expect(weeks[1]!.x - weeks[0]!.x).toBeGreaterThan(30);
       })
     );
   });

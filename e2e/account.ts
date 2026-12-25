@@ -27,5 +27,7 @@ export async function join(page: Page, email = newEmail()): Promise<string> {
   // A click would leave the pointer resting on whatever link the next page has there, which starts loading it.
   await again.press('Enter');
   await page.waitForURL('/');
+  // The pointer would stay where the button was. A link of the home page can lie there, and would load ahead while the test goes elsewhere.
+  await page.mouse.move(0, 0);
   return email;
 }

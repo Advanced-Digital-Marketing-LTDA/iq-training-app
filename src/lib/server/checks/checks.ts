@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { isRising } from '#lib/checks/words.js';
 import { answerNow, lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { checkQuestions, checks } from '../db/schema.js';
@@ -12,7 +13,7 @@ import { type Shown, shownAs } from '../questions/shown.js';
 import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
 import { drawQuestions, isSealed, planCheck, questionCount } from './plan.js';
-import { nextCheck, type TakenCheck } from './schedule.js';
+import { canEnd, isExtra, nextCheck, type TakenCheck } from './schedule.js';
 import { type Trend, trendOf } from './score.js';
 
 const DAY = 24 * 60 * 60;
@@ -33,6 +34,8 @@ export interface Overview {
   open: { done: number; count: number } | null;
   /** The check to start next: now when it opens in 0 days. Null during a check and after the last one. */
   next: { count: number; opensInDays: number } | null;
+  /** Whether the next check comes after week 12, when the program could have ended. */
+  isExtended: boolean;
   /** Null until the first check is finished. */
   trend: Omit<Trend, 'ability'> | null;
 }
@@ -67,15 +70,17 @@ export async function finishedChecks(db: Database | Transaction, logger: Logger,
 }
 
 /** The check to take next, and how many days are left until it opens. Weeks count from the start of the first check. */
-async function upcoming(db: Database | Transaction, userId: string): Promise<{ check: TakenCheck; opensInDays: number } | null> {
+async function upcoming(db: Database | Transaction, logger: Logger, userId: string): Promise<{ check: TakenCheck; opensInDays: number; isExtended: boolean } | null> {
   const taken = await db
-    .select({ week: checks.week, isLong: checks.isLong, age: sql<number>`extract(epoch from now() - ${checks.startedAt})::float8` })
+    .select({ week: checks.week, isLong: checks.isLong, finishedAt: checks.finishedAt, age: sql<number>`extract(epoch from now() - ${checks.startedAt})::float8` })
     .from(checks)
     .where(eq(checks.userId, userId))
     .orderBy(asc(checks.week));
   const age = taken[0]?.age ?? 0;
-  const check = nextCheck(Math.floor(age / WEEK), taken);
-  return check && { check, opensInDays: Math.max(0, Math.ceil((check.week * WEEK - age) / DAY)) };
+  const last = taken.at(-1);
+  const isClear = last !== undefined && last.finishedAt !== null && canEnd(last) && isRising(trendOf(await finishedChecks(db, logger, userId)).gain!);
+  const check = nextCheck(Math.floor(age / WEEK), taken, isClear);
+  return check && { check, opensInDays: Math.max(0, Math.ceil((check.week * WEEK - age) / DAY)), isExtended: isExtra(check) };
 }
 
 /** Starts the check that is due, or goes on with the one that is open. */
@@ -87,7 +92,7 @@ export function startCheck(db: Database, logger: Logger, userId: string): Promis
       logger.debug({ userId, checkId: open.id }, 'Check is open already');
       return;
     }
-    const next = await upcoming(tx, userId);
+    const next = await upcoming(tx, logger, userId);
     if (!next || next.opensInDays > 0) return refuse(logger, 'Check', 'not-due', { userId });
     const { week, isLong } = next.check;
     const finished = await finishedChecks(tx, logger, userId);
@@ -186,11 +191,12 @@ async function checkState(db: Database, logger: Logger, userId: string): Promise
     .innerJoin(checkQuestions, eq(checkQuestions.checkId, checks.id))
     .where(isOpenFor(userId))
     .groupBy(checks.id);
-  const next = open ? null : await upcoming(db, userId);
+  const next = open ? null : await upcoming(db, logger, userId);
   logger.debug({ userId, open: open ?? null, next }, 'Checks looked up');
   return {
     open: open ?? null,
-    next: next && { count: questionCount(next.check), opensInDays: next.opensInDays }
+    next: next && { count: questionCount(next.check), opensInDays: next.opensInDays },
+    isExtended: next?.isExtended ?? false
   };
 }
 
