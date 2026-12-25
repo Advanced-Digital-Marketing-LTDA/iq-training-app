@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import words from './words.json';
+import words from './words.json' with { type: 'json' };
 
 export interface Word {
   word: string;

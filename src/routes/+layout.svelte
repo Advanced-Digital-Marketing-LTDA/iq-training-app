@@ -14,6 +14,7 @@
       <a href="/lessons">Lessons</a>
       <a href="/words" data-sveltekit-preload-data="off">Vocabulary</a>
       <a href="/checks">Checks</a>
+      <a href="/progress">Progress</a>
     </nav>
     <form method="POST" action="/sign-out">
       <span class="muted">{data.email}</span>

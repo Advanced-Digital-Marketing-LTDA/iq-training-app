@@ -33,7 +33,7 @@ describe('the lessons', () => {
     expect(new Set(taught.map(({ name }) => name))).toEqual(new Set(LESSON_NAMES));
   });
 
-  it('don’t cover a rule that no question misses', () => {
+  it('fail loudly for a rule that none of them covers', () => {
     expect(() => lessonOf(logger, 'ordering', 'extra-name')).toThrow('No lesson for the ordering rule "extra-name"');
     expect(lines().at(-1)).toMatchObject({ level: 50, type: 'ordering', rule: 'extra-name', msg: 'Missed rule has no lesson' });
   });
