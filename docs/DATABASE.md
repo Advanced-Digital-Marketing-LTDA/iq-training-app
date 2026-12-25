@@ -40,7 +40,7 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 ## Practice
 
-`practice_questions` has one row for every question a user was given. A row without an answer is the open question, and a user has at most one for the mixed problems and one for each lesson, so each of them always resumes there. The type, level and seed give the same question again, so scores can be worked out from the rows at any time. `time_taken_ms` counts from the last time the question was shown; `times_shown` above 1 marks the ones that were shown more than once.
+`practice_questions` has one row for every question a user was given. A row without an answer is the open question, and a user has at most one for the mixed problems and one for each lesson, so each of them always resumes there. The type, level and seed give the same question again, so scores can be worked out from the rows at any time. `time_taken_ms` counts from the last time the question was shown; `times_shown` above 1 marks the ones that were shown more than once. `option_count` sets the chance of a lucky guess. It is empty for questions asked before it was stored, and is then counted from the question drawn again.
 
 ## Lessons
 
@@ -54,7 +54,7 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 `training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each. Rule coaching is done when one lesson was finished since then. Vocabulary counts the time on each word and up to half a minute of reading after it, and is also done when no word that was due at the start and no new word is left.
 
-The plan is not stored either. The minutes a day for each area are worked out from the finished checks: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
+The plan is not stored either. The minutes a day for each area are worked out from the finished checks and the answers to the mixed problems up to each look: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. It also has to gain in the checks alone, and more than each other area does there, because people get better at a type of question just by repeating it. The answers to the mixed problems of an area count once they cover at least half of the time since the first check. Lessons don't count. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
 
 ## Checks
 

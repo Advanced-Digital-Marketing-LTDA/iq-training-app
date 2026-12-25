@@ -93,6 +93,41 @@ describe('the trend over the checks', () => {
     );
   }, 180_000);
 
+  it('leaves out nothing that matters', { timeout: 60_000 }, async () => {
+    const anyAnswer = fc.record({ level: fc.integer({ min: 1, max: 10 }), isSealed: fc.boolean(), options: fc.integer({ min: 4, max: 8 }), isRight: fc.boolean() });
+    const anyChecks = fc.array(fc.array(anyAnswer, { minLength: 1, maxLength: 12 }), { minLength: 1, maxLength: 3 }).map(all => all.map((answers, week) => ({ week, answers })));
+    const steps = Array.from({ length: 86 }, (_, i) => -3 + i / 5);
+    /** The mean ability at the end and the mean gain, with every start, end and offset weighed in full. */
+    const inFull = (checks: ScoredCheck[]) => {
+      const last = checks.at(-1)!.week;
+      const answers = checks.flatMap(({ week, answers: ofWeek }) => ofWeek.map(answer => ({ ...answer, share: last === 0 ? 0 : week / last })));
+      let [total, ability, gain] = [0, 0, 0];
+      for (const start of steps) {
+        for (const end of last === 0 ? [start] : steps) {
+          for (let offset = -2; offset < 2.1; offset += 0.4) {
+            const chance = answers.reduce((product, { level, isSealed, options, isRight, share }) => {
+              const known = 1 / (1 + Math.exp(level - (start + (end - start) * share - (isSealed ? offset : 0))));
+              const right = known + (1 - known) / options;
+              return product * (isRight ? right : 1 - right);
+            }, 1);
+            total += chance;
+            ability += chance * end;
+            gain += chance * (end - start) * 10;
+          }
+        }
+      }
+      return { ability: ability / total, gain: gain / total };
+    };
+    await fc.assert(
+      fc.property(anyChecks, checks => {
+        const [full, trend] = [inFull(checks), trendOf(checks)];
+        expect(Math.abs(trend.ability - full.ability)).toBeLessThan(0.01);
+        if (trend.gain) expect(Math.abs(trend.gain.points - full.gain)).toBeLessThan(0.6);
+      }),
+      { numRuns: 25 }
+    );
+  });
+
   it('scores answers that contradict each other, however many there are', () => {
     const many = (week: number, isRight: boolean) => ({ week, answers: Array.from({ length: 600 }, () => ({ level: 5, isSealed: true, options: 5, isRight })) });
     const { ability, gain } = trendOf([many(0, false), many(6, true), many(12, false)]);

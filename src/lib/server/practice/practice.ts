@@ -35,7 +35,7 @@ function refuse(logger: Logger, userId: string, questionId: number, reason: Refu
   refuseRequest(logger, 'Practice', reason, { userId, questionId });
 }
 
-const questionOf = (logger: Logger, { type, level, seed }: Row): PracticeQuestion => practiceQuestion(logger, type, level, seed);
+const questionOf = (logger: Logger, { type, level, seed }: Pick<Row, 'type' | 'level' | 'seed'>): PracticeQuestion => practiceQuestion(logger, type, level, seed);
 
 const show = (row: Row, question: PracticeQuestion): ShownQuestion => ({ ...shownAs(row.id, question), level: row.level });
 
@@ -65,13 +65,14 @@ async function resume(db: Transaction, logger: Logger, userId: string, lesson: L
 async function askNew(db: Transaction, logger: Logger, userId: string, lesson: LessonName | null): Promise<ShownQuestion> {
   const { type, level, seed } = lesson ? await drawForLesson(db, logger, userId, lesson) : await drawMixed(db, logger, userId);
   const drawn = { type, lesson, step: await nextStep(db, userId, type), level, seed };
+  // When it can't be drawn, this throws and nothing is stored.
+  const question = questionOf(logger, drawn);
   const [row] = await db
     .insert(practiceQuestions)
-    .values({ userId, ...drawn })
+    .values({ userId, ...drawn, optionCount: question.options.length })
     .returning();
   logger.debug({ userId, questionId: row!.id, type, lesson, step: drawn.step, questionLevel: level, seed }, 'Practice question asked');
-  // When it can't be drawn, this throws and the question is not stored.
-  return show(row!, questionOf(logger, row!));
+  return show(row!, question);
 }
 
 async function drawMixed(db: Transaction, logger: Logger, userId: string): Promise<QuestionKey> {

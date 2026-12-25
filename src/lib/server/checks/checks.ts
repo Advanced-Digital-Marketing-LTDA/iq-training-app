@@ -37,10 +37,6 @@ export interface Overview {
   trend: Omit<Trend, 'ability'> | null;
 }
 
-export interface FinishedCheck extends AreaCheck {
-  finishedAt: Date;
-}
-
 const isOpenFor = (userId: string) => and(eq(checks.userId, userId), isNull(checks.finishedAt));
 
 /** Whether the answer in a finished check was right. Throws when there is none, which would otherwise count as a wrong answer. */
@@ -52,7 +48,7 @@ function resultOf(logger: Logger, userId: string, { id, isRight }: Pick<Row, 'id
 }
 
 /** The answers of every finished check, from which the score and the plan are worked out each time. */
-export async function finishedChecks(db: Database | Transaction, logger: Logger, userId: string): Promise<FinishedCheck[]> {
+export async function finishedChecks(db: Database | Transaction, logger: Logger, userId: string): Promise<AreaCheck[]> {
   const rows = await db
     .select({ week: checks.week, finishedAt: checks.finishedAt, id: checkQuestions.id, type: checkQuestions.type, level: checkQuestions.level, options: checkQuestions.optionCount, isRight: checkQuestions.isRight })
     .from(checkQuestions)

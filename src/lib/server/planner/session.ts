@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { finishedChecks } from '../checks/checks.js';
 import { inRound, LESSON_QUESTIONS, type LessonStates, lessonStates, nextLesson } from '../lessons/progress.js';
@@ -6,9 +6,12 @@ import type { LessonName } from '../lessons/lessons.js';
 import { lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { practiceQuestions, trainingSessions } from '../db/schema.js';
+import { areaOf } from '../questions/areas.js';
+import { PRACTICE_TYPES, practiceQuestion } from '../questions/index.js';
+import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
 import { wordsSince } from '../vocabulary/reviews.js';
-import { type AreaMinutes, isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type TimePlan } from './time.js';
+import { type AreaMinutes, isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type PracticeAnswer, type TimePlan } from './time.js';
 
 const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2, isBuilt: true } as const;
 const VOCABULARY = { name: 'vocabulary', minutes: 5, isBuilt: true } as const;
@@ -57,10 +60,26 @@ export interface Today {
 export const practicedMs = (since: Date | null) =>
   sql<number>`coalesce(sum(least(${practiceQuestions.timeTakenMs}, ${MOST_COUNTED})) filter (where ${practiceQuestions.answeredAt} > ${since?.toISOString() ?? '-infinity'}::timestamptz), 0)::float8`;
 
+/** The answers to the mixed problems, which show the gains of each area together with the checks. Lessons teach the rule they then ask for, so they would show more than was gained. */
+export async function mixedAnswers(db: Database | Transaction, logger: Logger, userId: string): Promise<PracticeAnswer[]> {
+  const { id, type, level, seed, optionCount, isRight, answeredAt } = practiceQuestions;
+  const rows = await db
+    .select({ id, type, level, seed, optionCount, isRight, answeredAt })
+    .from(practiceQuestions)
+    .where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson), isNotNull(answeredAt)));
+  logger.debug({ userId, answers: rows.length, optionsRecounted: rows.filter(({ optionCount }) => optionCount === null).length }, 'Mixed problems looked up');
+  return rows.map(row => {
+    const known = storedType(logger, 'Practice', PRACTICE_TYPES, userId, row);
+    // A question is fully determined by its type, level and seed, so drawing it again gives the exact count.
+    const options = row.optionCount ?? practiceQuestion(logger, known, row.level, row.seed).options.length;
+    return { area: areaOf(known), type: known, level: row.level, options, isRight: row.isRight!, answeredAt: row.answeredAt! };
+  });
+}
+
 /** How the practice time is shared out now, and since when. Practice from before that was for another plan. */
 export async function currentPlan(db: Database | Transaction, logger: Logger, userId: string): Promise<{ minutes: AreaMinutes; since: Date | null }> {
   const checks = await finishedChecks(db, logger, userId);
-  const { minutes, reviews } = planTime(checks);
+  const { minutes, reviews } = planTime(checks, await mixedAnswers(db, logger, userId));
   const last = reviews.findLast(({ to }) => to !== null);
   const since = last ? checks.find(({ week }) => week === last.week)!.finishedAt : null;
   logger.debug({ userId, minutes, since }, 'Practice time planned');
@@ -115,7 +134,7 @@ function coachingProgress(states: LessonStates, lesson: LessonName, start: Date 
 /** Today's session with what is done of it, and the plan behind it. */
 export async function todayOf(db: Database, logger: Logger, userId: string): Promise<Today> {
   const checks = await finishedChecks(db, logger, userId);
-  const plan = planTime(checks);
+  const plan = planTime(checks, await mixedAnswers(db, logger, userId));
   const start = await currentStart(db, userId);
   const states = await lessonStates(db, logger, userId);
   const lesson = nextLesson(states, plan.minutes);
