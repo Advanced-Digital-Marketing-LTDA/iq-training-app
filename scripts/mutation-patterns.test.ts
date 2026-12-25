@@ -1,7 +1,7 @@
 import { matchesGlob } from 'node:path';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { checkEveryFileRead, patternFor, sortChanged } from './mutation-patterns.js';
+import { checkEveryFileRead, partOf, patternFor, sortChanged } from './mutation-patterns.js';
 
 describe('patternFor', () => {
   it('matches a route with a parameter, and not the one-letter route its plain path would match', () => {
@@ -52,6 +52,24 @@ describe('sortChanged', () => {
   });
 });
 
+describe('partOf', () => {
+  it('puts every file in exactly one part, with neighbours in different parts and sizes that differ by one at most', async () => {
+    await fc.assert(
+      fc.property(fc.uniqueArray(fc.string(), { maxLength: 40 }), fc.integer({ min: 1, max: 8 }), (files, count) => {
+        const parts = Array.from({ length: count }, (_, i) => partOf(files, `${i + 1}/${count}`));
+        expect(parts.flat().sort()).toEqual([...files].sort());
+        const sizes = parts.map(part => part.length);
+        expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+        if (count > 1) for (const part of parts) for (const file of part) expect(part).not.toContain(files[files.indexOf(file) + 1]);
+      })
+    );
+  });
+
+  it.each(['0/4', '5/4', '1/0', '1', '1/4/2', 'a/b', '1.5/4', ''])('refuses the part %j, instead of leaving files out', part => {
+    expect(() => partOf(['a', 'b'], part)).toThrow(`The part must be like 2/4, not ${part}`);
+  });
+});
+
 describe('checkEveryFileRead', () => {
   const log = (count: string) => `INFO ProjectReader Found 3 of 90\nINFO Instrumenter Instrumented ${count} source file(s) with 0 mutant(s)\n`;
 
@@ -61,8 +79,8 @@ describe('checkEveryFileRead', () => {
   });
 
   it('refuses a run that read fewer files or does not say how many', () => {
-    expect(() => checkEveryFileRead(log('2'), 3)).toThrow('Stryker read 2 of the 3 changed files');
-    expect(() => checkEveryFileRead(log('0'), 1)).toThrow('Stryker read 0 of the 1 changed files');
+    expect(() => checkEveryFileRead(log('2'), 3)).toThrow('Stryker read 2 of the 3 files');
+    expect(() => checkEveryFileRead(log('0'), 1)).toThrow('Stryker read 0 of the 1 files');
     expect(() => checkEveryFileRead('', 1)).toThrow('Stryker did not say how many files it read');
   });
 });

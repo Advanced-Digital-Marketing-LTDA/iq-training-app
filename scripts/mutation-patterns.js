@@ -13,8 +13,8 @@ export function patternFor(file) {
 }
 
 /**
- * Splits the changed files into those to mutate and those only other tests cover. Test files are in neither.
- * @param {string} list the output of git diff --name-only -z
+ * Splits the listed files into those to mutate and those only other tests cover. Test files are in neither.
+ * @param {string} list the output of git diff --name-only -z or git ls-files -z
  * @param {readonly string[]} unmutated
  */
 export function sortChanged(list, unmutated) {
@@ -32,5 +32,17 @@ export function sortChanged(list, unmutated) {
 export function checkEveryFileRead(output, expected) {
   const read = /Instrumented (\d+) source file\(s\)/.exec(output)?.[1];
   if (read === undefined) throw new Error('Stryker did not say how many files it read');
-  if (Number(read) !== expected) throw new Error(`Stryker read ${read} of the ${expected} changed files`);
+  if (Number(read) !== expected) throw new Error(`Stryker read ${read} of the ${expected} files`);
+}
+
+/**
+ * One of the parts that mutation testing is split into, so that several machines can share it. Neighbours go to
+ * different parts, because files that take long to test, such as the question generators, lie next to each other.
+ * @param {readonly string[]} files
+ * @param {string} part such as 2/4
+ */
+export function partOf(files, part) {
+  const [number, count] = /^(\d+)\/(\d+)$/.exec(part)?.slice(1).map(Number) ?? [];
+  if (!number || !count || number > count) throw new Error(`The part must be like 2/4, not ${part}`);
+  return files.filter((_, index) => index % count === number - 1);
 }

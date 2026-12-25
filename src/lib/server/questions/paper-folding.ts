@@ -58,7 +58,8 @@ interface FoldedPaper extends Paper {
   before: Paper;
 }
 
-const SHEET: Omit<Paper, 'ways'> = { cells: CELLS, halves: new Set() };
+/** One for all questions, so that each way to fold it is worked out once. */
+const SHEET: Paper = { cells: CELLS, halves: new Set(), ways: new Map() };
 
 function foldPaper(before: Paper, fold: Fold): FoldedPaper {
   const landing = (cell: Cell) => cellKey(LANDINGS[fold.line](cell, fold.at));
@@ -132,11 +133,10 @@ export function drawPaperFolding(random: Random, level: number): Draft<'paper-fo
   ).flat();
   /** How many wrong options have no more holes than the right one. The others have no fewer. */
   const fewer = random.int(0, WRONG_OPTIONS);
-  const sheet: Paper = { ...SHEET, ways: new Map() };
   // The plan is drawn again too, because the folds it starts with can leave no way to make the rest.
   const { plan, extraHoles, folds, punches, right, wrong } = redrawUntil(random, 'a folded sheet', () => {
     const { plan, extraHoles } = random.pick(plans);
-    const folded = foldByPlan(random, sheet, plan, []);
+    const folded = foldByPlan(random, SHEET, plan, []);
     if (!folded) return null;
     const places = folded.cells.filter(cell => !folded.halves.has(cellKey(cell)));
     const punches = random.shuffle(places).slice(0, extraHoles + 1);
@@ -150,7 +150,7 @@ export function drawPaperFolding(random: Random, level: number): Draft<'paper-fo
     let misses = 0;
     while (misses < MOST_MISSES && others.size < WRONG_OPTIONS) {
       misses++;
-      const refolded = foldByPlan(random, sheet, random.shuffle(plan), punches);
+      const refolded = foldByPlan(random, SHEET, random.shuffle(plan), punches);
       const opened = refolded && openPaper(refolded, punches);
       if (!opened || holesKey(opened) === holesKey(right) || others.has(holesKey(opened))) continue;
       if (opened.length <= right.length && withFewer > 0) withFewer--;
