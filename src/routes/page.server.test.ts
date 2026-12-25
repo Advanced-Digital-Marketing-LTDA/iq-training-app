@@ -71,6 +71,7 @@ describe('a session that is done', () => {
     const html = async () => render(HomePage, { props: { data: { ...(await pageOf(user)), email: user.email } as never, form: undefined as never, params: {} } }).body;
     expect(await html()).toContain('<form');
     await start(user);
+    for (let i = 0; i < 8; i++) await answerQuestion(web.db, logs.logger, user.id, (await currentQuestion(web.db, logs.logger, user.id, 'chain')).id, 0);
     for (let i = 0; i < 3; i++) {
       expect(await html()).not.toContain('Done for today');
       const { id } = await currentQuestion(web.db, logs.logger, user.id);
@@ -95,7 +96,7 @@ describe('the explanation of an answer', () => {
     };
     expect(await answer(60)).toMatchObject({ progress: null });
     await start(user);
-    expect(await answer(130)).toMatchObject({ progress: { done: 2, minutes: 15 } });
+    expect(await answer(130)).toMatchObject({ progress: { done: 2, total: 15, unit: 'minutes' } });
     await web.db.update(trainingSessions).set({ startedAt: sql`now() - interval '1 day'` }).where(eq(trainingSessions.userId, user.id));
     expect(await answer(60)).toMatchObject({ progress: null });
   });

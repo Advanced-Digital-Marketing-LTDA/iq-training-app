@@ -17,6 +17,7 @@ test('a session comes after the first check, leads to practice and back, and goe
   await page.getByRole('link', { name: 'IQ Training App' }).click();
   const start = page.getByRole('button', { name: 'Start today’s session' });
   await start.click();
+  await expect(page.getByRole('link', { name: 'Start your lesson' })).toHaveAttribute('href', '/lessons/one-feature');
   const mixed = page.getByRole('listitem').filter({ hasText: 'Mixed problems' });
   await expect(mixed).toContainText('0 of 15 minutes done');
   await expect(start).toHaveCount(0);

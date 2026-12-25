@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { practiceQuestions, trainingSessions, users } from '../db/schema.js';
+import type { LessonName } from '../lessons/lessons.js';
 import { answerQuestion, currentQuestion } from '../practice/practice.js';
 import { areaOf } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
@@ -33,6 +34,16 @@ async function practise(userId: string, seconds: number): Promise<PracticeType> 
   await db.update(practiceQuestions).set({ timeTakenMs: seconds * 1000 }).where(eq(practiceQuestions.id, id));
   return type;
 }
+
+/** Answers this many questions of a lesson. */
+async function follow(userId: string, lesson: LessonName, count: number) {
+  for (let i = 0; i < count; i++) await answerQuestion(db, log, userId, (await currentQuestion(db, log, userId, lesson)).id, 0);
+}
+const coachingOf = async (userId: string) => {
+  const { lesson, parts } = await today(userId);
+  const { done, total, unit } = parts.find(({ name }) => name === 'coaching')!;
+  return { lesson, done, total, unit };
+};
 
 const hoursPass = async (userId: string, hours: number) => {
   const ago = sql`make_interval(hours => ${hours})`;
@@ -69,7 +80,7 @@ describe('today', () => {
   it('is 45 minutes in four parts', async () => {
     const { parts } = await today(await newUser());
     expect(parts.map(({ name, minutes }) => [name, minutes])).toEqual([['coaching', 15], ['mixed', 15], ['vocabulary', 5], ['experimental', 10]]);
-    expect(parts.filter(({ isBuilt }) => isBuilt).map(({ name }) => name)).toEqual(['mixed']);
+    expect(parts.filter(({ isBuilt }) => isBuilt).map(({ name }) => name)).toEqual(['coaching', 'mixed']);
   });
 
   it('counts the time on the questions answered since the session started, in whole minutes', async () => {
@@ -85,7 +96,10 @@ describe('today', () => {
     expect(await mixedDone(userId)).toBe(1);
     await practise(userId, 79);
     expect(await mixedDone(userId)).toBe(2);
-    expect(await mixedProgress(db, log, userId)).toEqual({ done: 2, minutes: 15 });
+    expect(await mixedProgress(db, log, userId)).toEqual({ done: 2, total: 15, unit: 'minutes' });
+    await follow(userId, 'chain', 1);
+    await db.update(practiceQuestions).set({ timeTakenMs: 120_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.lesson} = 'chain'`);
+    expect(await mixedDone(userId)).toBe(2);
     expect(await mixedDone(other)).toBe(0);
   });
 
@@ -108,9 +122,33 @@ describe('today', () => {
     expect(await mixedDone(userId)).toBe(14);
     expect((await today(userId)).isDone).toBe(false);
     await practise(userId, 90);
-    expect(await today(userId)).toMatchObject({ hasSession: true, isDone: true });
     // Practice counts for the mixed problems alone.
     expect((await today(userId)).parts.map(({ done }) => done)).toEqual([0, 15, 0, 0]);
+    await follow(userId, 'chain', 7);
+    expect((await today(userId)).isDone).toBe(false);
+    await follow(userId, 'chain', 1);
+    expect(await today(userId)).toMatchObject({ hasSession: true, isDone: true });
+    expect((await today(userId)).parts.map(({ done }) => done)).toEqual([8, 15, 0, 0]);
+  });
+
+  it('coaches one lesson a day, and goes on with the one that is under way', async () => {
+    const userId = await newUser();
+    const first = { lesson: 'one-feature', done: 0, total: 8, unit: 'questions' };
+    expect(await coachingOf(userId)).toEqual(first);
+    await follow(userId, 'two-series', 3);
+    expect(await coachingOf(userId)).toEqual({ ...first, lesson: 'two-series', done: 3 });
+    await start(userId);
+    await follow(userId, 'two-series', 4);
+    expect(await coachingOf(userId)).toEqual({ ...first, lesson: 'two-series', done: 7 });
+    await follow(userId, 'two-series', 1);
+    expect(await coachingOf(userId)).toEqual({ ...first, done: 8 });
+    // Another lesson on the same day does not undo that.
+    await follow(userId, 'no', 2);
+    expect(await coachingOf(userId)).toEqual({ ...first, lesson: 'no', done: 8 });
+    await hoursPass(userId, 16);
+    expect(await coachingOf(userId)).toEqual({ ...first, lesson: 'no', done: 2 });
+    await start(userId);
+    expect(await coachingOf(userId)).toEqual({ ...first, lesson: 'no', done: 2 });
   });
 
   it('starts a new session no sooner than 16 hours after the last one', async () => {

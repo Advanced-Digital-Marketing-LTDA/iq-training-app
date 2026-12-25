@@ -11,6 +11,7 @@
     <nav aria-label="Main">
       <a href="/">IQ Training App</a>
       <a href="/practice" data-sveltekit-preload-data="off">Practice</a>
+      <a href="/lessons">Lessons</a>
       <a href="/checks">Checks</a>
     </nav>
     <form method="POST" action="/sign-out">
