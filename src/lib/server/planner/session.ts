@@ -7,14 +7,16 @@ import { lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { practiceQuestions, trainingSessions } from '../db/schema.js';
 import { refuse } from '../refusal.js';
-import { type AreaMinutes, isFlat, planTime, PRACTICE_MINUTES, type TimePlan } from './time.js';
+import { wordsSince } from '../vocabulary/reviews.js';
+import { type AreaMinutes, isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type TimePlan } from './time.js';
 
 const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2, isBuilt: true } as const;
+const VOCABULARY = { name: 'vocabulary', minutes: 5, isBuilt: true } as const;
 /** The parts of a session in order. The ones that are not built say so on the page, and don't keep a session from being done. */
 const PARTS = [
   { name: 'coaching', minutes: PRACTICE_MINUTES / 2, isBuilt: true },
   MIXED,
-  { name: 'vocabulary', minutes: 5, isBuilt: false },
+  VOCABULARY,
   { name: 'experimental', minutes: 10, isBuilt: false }
 ] as const;
 
@@ -22,9 +24,6 @@ export type PartName = (typeof PARTS)[number]['name'];
 
 /** The next session can start this long after the last one did. One that starts in the morning lasts for the day, and one in the evening is over by noon. */
 const HOURS_APART = 16;
-const MINUTE = 60_000;
-/** A question that took longer was left open, so the rest of its time does not count as practice. */
-const MOST_COUNTED = 5 * MINUTE;
 
 /** How much of a part is done, in whole minutes or in questions, up to the total. */
 export interface Progress {
@@ -79,20 +78,32 @@ async function currentStart(db: Database | Transaction, userId: string): Promise
   return session?.startedAt ?? null;
 }
 
-/** How much of the mixed problems of today's session is done, or null without a session. */
-export async function mixedProgress(db: Database, logger: Logger, userId: string): Promise<Progress | null> {
+type Count = (db: Database, logger: Logger, userId: string, start: Date) => Promise<Progress>;
+
+/** How much of a part of today's session is done, or null without a session. */
+async function progressNow(db: Database, logger: Logger, userId: string, count: Count): Promise<Progress | null> {
   const start = await currentStart(db, userId);
-  if (start) return mixedSince(db, logger, userId, start);
+  if (start) return count(db, logger, userId, start);
   logger.debug({ userId }, 'No session is going on');
   return null;
 }
 
+export const mixedProgress = (db: Database, logger: Logger, userId: string) => progressNow(db, logger, userId, mixedSince);
+export const vocabularyProgress = (db: Database, logger: Logger, userId: string) => progressNow(db, logger, userId, vocabularySince);
+
+const inMinutes = (ms: number, total: number): Progress => ({ done: Math.min(total, Math.floor(ms / MINUTE)), total, unit: 'minutes' });
+
 async function mixedSince(db: Database, logger: Logger, userId: string, start: Date): Promise<Progress> {
   const [row] = await db.select({ ms: practicedMs(start) }).from(practiceQuestions).where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson)));
-  const total = MIXED.minutes;
-  const done = Math.min(total, Math.floor(row!.ms / MINUTE));
-  logger.debug({ userId, start, ms: row!.ms, done }, 'Mixed problems counted');
-  return { done, total, unit: 'minutes' };
+  logger.debug({ userId, start, ms: row!.ms }, 'Mixed problems counted');
+  return inMinutes(row!.ms, MIXED.minutes);
+}
+
+/** The part is over early when no word is left for this session. */
+async function vocabularySince(db: Database, logger: Logger, userId: string, start: Date): Promise<Progress> {
+  const { ms, isAnyLeft } = await wordsSince(db, logger, userId, start);
+  const progress = inMinutes(ms, VOCABULARY.minutes);
+  return isAnyLeft ? progress : { ...progress, done: progress.total };
 }
 
 /** One lesson finished in today's session is the whole part. Until then, it is as far as the lesson that is up. */
@@ -109,7 +120,10 @@ export async function todayOf(db: Database, logger: Logger, userId: string): Pro
   const states = await lessonStates(db, logger, userId);
   const lesson = nextLesson(states, plan.minutes);
   const progress: Partial<Record<PartName, Progress>> = { coaching: coachingProgress(states, lesson, start) };
-  if (start) progress.mixed = await mixedSince(db, logger, userId, start);
+  if (start) {
+    progress.mixed = await mixedSince(db, logger, userId, start);
+    progress.vocabulary = await vocabularySince(db, logger, userId, start);
+  }
   const parts = PARTS.map((part): Part => ({ ...part, ...(progress[part.name] ?? { done: 0, total: part.minutes, unit: 'minutes' }) }));
   const today = {
     isReady: checks.length > 0,

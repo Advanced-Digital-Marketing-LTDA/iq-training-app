@@ -39,4 +39,26 @@ test('a session comes after the first check, leads to practice and back, and goe
   await expect(page).toHaveURL('/');
   await page.reload();
   await expect(start).toHaveCount(0);
+
+  const words: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/words')) words.push(request.url());
+  });
+  const vocabulary = page.getByRole('listitem').filter({ hasText: 'Vocabulary' });
+  await expect(vocabulary).toContainText('0 of 5 minutes done');
+  const review = vocabulary.getByRole('link', { name: 'Review words' });
+  await review.hover();
+  await page.waitForTimeout(500);
+  expect(words).toEqual([]);
+  await review.click();
+  await expect(page).toHaveURL('/words');
+  await page.getByRole('radio', { name: 'I don’t know' }).check();
+  await page.getByRole('button', { name: 'Submit answer' }).click();
+  await expect(page.getByText('Vocabulary: 0 of 5 minutes done')).toBeVisible();
+  words.length = 0;
+  await page.getByRole('link', { name: 'Next word' }).hover();
+  await page.waitForTimeout(500);
+  expect(words).toEqual([]);
+  await page.getByRole('link', { name: 'Back to today’s session' }).click();
+  await expect(page).toHaveURL('/');
 });
