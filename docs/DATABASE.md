@@ -64,6 +64,12 @@ Neither exercise touches the score, the plan or the difficulty of practice. The 
 
 The plan is not stored either. The minutes a day for each area are worked out from the finished checks and the answers to the mixed problems up to each look: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. It also has to gain in the checks alone, and more than each other area does there, because people get better at a type of question just by repeating it. The answers to the mixed problems of an area count once they cover at least half of the time since the first check. Lessons don't count. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
 
+## Sleep and exercise
+
+`daily_logs` has one row for every day a user logged: the sleep in the night before it and the exercise on it, in minutes. `day` is the day where the user is, and `utc_offset_minutes` how far their clock was ahead of UTC, so that the weeks begin with the day of the first check where they are. Sending a day again replaces it. A day can be logged for a week after it. When a query on this table fails, its values are left out of the logs.
+
+The progress page stores nothing. The weekly averages, the minutes practiced in each area and the latest change of the plan are worked out from the rows each time.
+
 ## Checks
 
 `checks` has one row for every check a user started, at most one a week, and `check_questions` its questions in order. All of them are set when the check starts, so nothing about the next question depends on an answer. `week` counts from the start of the user's first check. The checks of weeks 0, 6 and 12 are long (`is_long`) and have the four sealed types, which appear nowhere else. The first and the last have 100 questions, because they say the most about a gain, and the one in the middle has 60. One that was missed is made up for in a later week, so other weeks can have a long check too. The others have 20.

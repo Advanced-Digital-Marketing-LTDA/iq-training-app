@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { minutesFor, sayOpening, sayRange, sayTrend, signed } from '#lib/checks/words.js';
-  import TrendChart from '#lib/checks/TrendChart.svelte';
+  import { minutesFor, sayOpening } from '#lib/checks/words.js';
+  import Score from '#lib/checks/Score.svelte';
   import SendingForm from '#lib/SendingForm.svelte';
   import type { PageProps } from './$types';
 
@@ -36,17 +36,6 @@
   {#if !trend}
     <p>Your first check sets your starting point. The checks after it show how many points you gain.</p>
   {:else}
-    {#if trend.gain}
-      <p class="headline"><strong>{sayTrend(trend.gain)}</strong></p>
-      <p>Trend since your first check: <strong>{signed(trend.gain.points)} points</strong>, with a range of {sayRange(trend.gain)}.</p>
-      <p class="muted">Ten points means that you can solve questions one level harder. The trend is the straight line that fits all your answers best.</p>
-    {:else}
-      <p>Your starting point is set. The next check shows the first trend.</p>
-    {/if}
-    <TrendChart {trend} />
+    <Score {trend} />
   {/if}
 </main>
-
-<style>
-  .headline { font-size: 1.5rem; margin-bottom: .25rem; }
-</style>

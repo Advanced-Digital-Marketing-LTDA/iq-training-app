@@ -68,6 +68,8 @@
       {/each}
     </ol>
 
+    <p><a class="button" href="/progress#log">Log sleep and exercise</a></p>
+
     <h2>Your plan</h2>
     <p>Rule coaching and mixed problems share their time among four areas. After the checks of weeks 4 and 8, time moves to the area where you gain clearly more.</p>
     <table>
