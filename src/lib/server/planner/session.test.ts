@@ -40,9 +40,11 @@ const hoursPass = async (userId: string, hours: number) => {
   await db.update(practiceQuestions).set({ answeredAt: sql`${practiceQuestions.answeredAt} - ${ago}` }).where(eq(practiceQuestions.userId, userId));
 };
 
+const riseOnlyIn = (area: string): IsRight => (_, __, type) => areaOf(type as PracticeType) === area;
+
 /** Takes the checks of these weeks after the first one, in which only one area gets better. */
 async function riseIn(userId: string, area: string, weeks: number) {
-  const isRight: IsRight = (_, level, type) => level <= (areaOf(type as PracticeType) === area ? 10 : 0);
+  const isRight = riseOnlyIn(area);
   for (let week = 0; week <= weeks; week++) {
     await takeCheck(userId, week === 0 ? () => false : isRight);
     if (week < weeks) await daysPass(userId, 7);
@@ -103,14 +105,15 @@ describe('today', () => {
     expect((await today(userId)).isDone).toBe(false);
     await practise(userId, 90);
     expect(await today(userId)).toMatchObject({ hasSession: true, isDone: true });
-    expect(await mixedDone(userId)).toBe(15);
+    // Practice counts for the mixed problems alone.
+    expect((await today(userId)).parts.map(({ done }) => done)).toEqual([0, 15, 0, 0]);
   });
 
-  it('starts a new session no sooner than twelve hours after the last one', async () => {
+  it('starts a new session no sooner than 16 hours after the last one', async () => {
     const userId = await newUser();
     await Promise.all([1, 2, 3].map(() => start(userId)));
     await practise(userId, 120);
-    await hoursPass(userId, 11);
+    await hoursPass(userId, 15);
     await start(userId);
     expect(await sessionsOf(userId)).toHaveLength(1);
     expect(await mixedDone(userId)).toBe(2);
@@ -156,6 +159,19 @@ describe('the plan', () => {
     for (let i = 0; i < 20; i++) areas.push(areaOf(await practise(userId, 60)));
     expect(areas.filter(area => area === 'numbers')).toHaveLength(8);
     expect(areas.filter(area => area === 'logic')).toHaveLength(4);
+
+    // Practice under this plan does not count against the next one either.
+    await db.update(practiceQuestions).set({ answeredAt: sql`now() - interval '10 days'` }).where(eq(practiceQuestions.userId, userId));
+    await db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(sql`${practiceQuestions.userId} = ${userId} and ${practiceQuestions.type} in ('syllogism', 'ordering')`);
+    for (let week = 5; week <= 8; week++) {
+      await daysPass(userId, 7);
+      await takeCheck(userId, riseOnlyIn('numbers'));
+    }
+    const { reviews } = (await today(userId)).plan;
+    expect(reviews.map(({ week }) => week)).toEqual([4, 8]);
+    const next = new Set<string>();
+    for (let i = 0; i < 4; i++) next.add(areaOf(await practise(userId, 60)));
+    expect(next).toEqual(new Set(['patterns', 'numbers', 'spatial', 'logic']));
   });
 
   it('says that the score stands still when it fell over the last six checks', { timeout: 60_000 }, async () => {

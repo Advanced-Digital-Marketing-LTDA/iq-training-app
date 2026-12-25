@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
+import { render } from 'svelte/server';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { User } from '#lib/server/accounts/sessions.js';
 import type { Connection } from '#lib/server/db/client.js';
 import { practiceQuestions, trainingSessions, users } from '#lib/server/db/schema.js';
 import { connectWebDatabase } from '#lib/server/db/web.js';
 import type { Today } from '#lib/server/planner/session.js';
-import { currentQuestion } from '#lib/server/practice/practice.js';
+import { answerQuestion, currentQuestion } from '#lib/server/practice/practice.js';
 import { checkTaker } from '#lib/server/testing/checks.js';
 import { captureLogs } from '#lib/server/testing/log-capture.js';
 import { formPost, localsFor, outcomeOf, requestEvent } from '#lib/server/testing/request-event.js';
 import { actions, load } from './+page.server.js';
+import HomePage from './+page.svelte';
 import { actions as practiceActions } from './practice/+page.server.js';
 import { load as loadAnswered } from './practice/[id]/+page.server.js';
 
@@ -60,6 +62,23 @@ describe('the home page', () => {
     expect(await checkOf()).toBe('due');
     await taker.startOnly(user.id);
     expect(await checkOf()).toBe('open');
+  });
+});
+
+describe('a session that is done', () => {
+  it('can’t be started again on the page', async () => {
+    const user = await newUser();
+    const html = async () => render(HomePage, { props: { data: { ...(await pageOf(user)), email: user.email } as never, form: undefined as never, params: {} } }).body;
+    expect(await html()).toContain('<form');
+    await start(user);
+    for (let i = 0; i < 3; i++) {
+      expect(await html()).not.toContain('Done for today');
+      const { id } = await currentQuestion(web.db, logs.logger, user.id);
+      await answerQuestion(web.db, logs.logger, user.id, id, 0);
+      await web.db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(eq(practiceQuestions.id, id));
+    }
+    expect(await html()).toContain('Done for today');
+    expect(await html()).not.toContain('<form');
   });
 });
 

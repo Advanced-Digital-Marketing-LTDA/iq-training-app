@@ -50,6 +50,19 @@ describe('the area that gains most', () => {
     expect(gainingMost(sharp(risingIn(area), weeks(4)))).toBe(area);
   });
 
+  it('is compared with the other three, and counts the newest check', () => {
+    const only = (from: number, level: number) => sharp((area, week) => (area === 'logic' && week > from ? level : 2), weeks(4));
+    expect(gainingMost(only(0, 5))).toBeNull();
+    // Compared with the average of all four, this lead would be within the error.
+    expect(gainingMost(only(0, 7))).toBe('logic');
+    expect(gainingMost(only(3, 10))).toBe('logic');
+    expect(planTime(only(3, 10)).reviews).toEqual([{ week: 4, to: 'logic', minutes: 4.5 }]);
+  });
+
+  it('is none when every area falls, though one falls less', () => {
+    expect(gainingMost(sharp((area, week) => (week === 0 ? 9 : area === 'logic' ? 8 : 1), weeks(4)))).toBeNull();
+  });
+
   it('is none when all rise alike, or when the difference is within the error', () => {
     expect(gainingMost(sharp((_, week) => (week > 0 ? 9 : 2), weeks(4)))).toBeNull();
     expect(gainingMost(sharp((area, week) => (area === 'logic' && week > 2 ? 3 : 2), weeks(4)))).toBeNull();
@@ -89,11 +102,11 @@ describe('the time for each area', () => {
 });
 
 /** The checks of a simulated user with the questions the app plans, who gains these points in every area over 12 weeks. */
-function simulate(key: string, points: number, last: number): AreaCheck[] {
+function simulate(key: string, points: number, last: number, start = 3 + (Number(key) % 5)): AreaCheck[] {
   const random = createRandom(`simulated user ${key}`);
   const chance = () => random.int(0, 999_999) / 1_000_000;
   return weeks(last).map(week => {
-    const ability = 3 + (Number(key) % 5) + (points / 10) * (week / 12);
+    const ability = start + (points / 10) * (week / 12);
     const answers = planCheck(random, week % 6 === 0, week === 0 ? null : ability).map(({ type, level }) => ({
       area: areaOf(type),
       level,
@@ -108,9 +121,15 @@ function simulate(key: string, points: number, last: number): AreaCheck[] {
 describe('simulated users', () => {
   const users = Array.from({ length: 300 }, (_, i) => String(i));
 
-  it('who gain the same in every area seldom get time moved', { timeout: 60_000 }, () => {
-    const moved = users.slice(0, 60).filter(user => gainingMost(simulate(user, 10, 4)) !== null);
-    expect(moved.length / 60).toBeLessThan(0.25);
+  it.each([4, 8])('who gain the same in every area seldom get time moved in week %s', { timeout: 60_000 }, week => {
+    const some = users.slice(0, 120);
+    const moved = some.filter(user => gainingMost(simulate(user, 10, week)) !== null);
+    expect(moved.length / some.length).toBeLessThan(0.17);
+  });
+
+  it.each([2, 9])('who gain 10 points from level %s are seldom told that they stand still', { timeout: 60_000 }, start => {
+    const some = users.slice(0, 150);
+    expect(some.filter(user => isFlat(simulate(user, 10, 11, start))).length / some.length).toBeLessThanOrEqual(0.06);
   });
 
   it('who gain are seldom told that they stand still, and more often when they don’t gain', { timeout: 60_000 }, () => {
@@ -131,6 +150,8 @@ describe('standing still', () => {
   it('compares the last six checks with the six before them, and leaves out older ones', () => {
     expect(flatAfter(week => (week < 6 ? 3 : 6), 11)).toBe(false);
     expect(flatAfter(week => (week < 6 ? 6 : 3), 11)).toBe(true);
+    // Of 13 checks, the one of week 6 still belongs to the earlier six.
+    expect(flatAfter(week => (week === 6 ? 10 : 5), 12)).toBe(true);
     // Only the first check was high, and with 13 checks it no longer counts.
     expect(flatAfter(week => (week === 0 ? 10 : 5), 11)).toBe(true);
     expect(flatAfter(week => (week === 0 ? 10 : 5), 12)).toBe(false);

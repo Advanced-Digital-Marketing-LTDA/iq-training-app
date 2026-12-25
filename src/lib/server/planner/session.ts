@@ -7,18 +7,19 @@ import { practiceQuestions, trainingSessions } from '../db/schema.js';
 import { refuse } from '../refusal.js';
 import { type AreaMinutes, isFlat, planTime, PRACTICE_MINUTES, type TimePlan } from './time.js';
 
+const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2, isBuilt: true } as const;
 /** The parts of a session in order. The ones that are not built say so on the page, and don't keep a session from being done. */
 const PARTS = [
   { name: 'coaching', minutes: PRACTICE_MINUTES / 2, isBuilt: false },
-  { name: 'mixed', minutes: PRACTICE_MINUTES / 2, isBuilt: true },
+  MIXED,
   { name: 'vocabulary', minutes: 5, isBuilt: false },
   { name: 'experimental', minutes: 10, isBuilt: false }
 ] as const;
 
 export type PartName = (typeof PARTS)[number]['name'];
 
-/** The next session can start this long after the last one did: the next day, also for someone who trains a bit earlier than the day before. */
-const HOURS_APART = 12;
+/** The next session can start this long after the last one did. One that starts in the morning lasts for the day, and one in the evening is over by noon. */
+const HOURS_APART = 16;
 const MINUTE = 60_000;
 /** A question that took longer was left open, so the rest of its time does not count as practice. */
 const MOST_COUNTED = 5 * MINUTE;
@@ -42,7 +43,7 @@ export interface Today {
   isDone: boolean;
   parts: Part[];
   plan: TimePlan;
-  /** Whether the score has stopped rising. */
+  /** Whether the last six checks came out lower than the six before them. */
   isFlat: boolean;
 }
 
@@ -79,7 +80,7 @@ export async function mixedProgress(db: Database, logger: Logger, userId: string
     return null;
   }
   const [row] = await db.select({ ms: practicedMs(start) }).from(practiceQuestions).where(eq(practiceQuestions.userId, userId));
-  const { minutes } = PARTS.find(({ name }) => name === 'mixed')!;
+  const { minutes } = MIXED;
   const done = Math.min(minutes, Math.floor(row!.ms / MINUTE));
   logger.debug({ userId, start, ms: row!.ms, done }, 'Mixed problems counted');
   return { done, minutes };
@@ -89,7 +90,7 @@ export async function mixedProgress(db: Database, logger: Logger, userId: string
 export async function todayOf(db: Database, logger: Logger, userId: string): Promise<Today> {
   const checks = await finishedChecks(db, logger, userId);
   const mixed = await mixedProgress(db, logger, userId);
-  const parts = PARTS.map(part => ({ ...part, done: part.name === 'mixed' ? (mixed?.done ?? 0) : 0 }));
+  const parts = PARTS.map(part => ({ ...part, done: part === MIXED ? (mixed?.done ?? 0) : 0 }));
   const today = {
     isReady: checks.length > 0,
     hasSession: mixed !== null,

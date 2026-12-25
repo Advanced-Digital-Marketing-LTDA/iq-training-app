@@ -32,8 +32,8 @@ const GIVEN = 1.5;
 const REVIEW_WEEKS = [4, 8];
 /** How many checks each side of the comparison has that tells whether a user stands still. */
 const HALF = 6;
-/** A smaller drop than this many points says nothing. Of simulated users who gain 10 points in 12 weeks, about 5 of 100 drop more. */
-const CHANCE_DROP = 1;
+/** A smaller drop than this many points says nothing. Of simulated users who gain 10 points in 12 weeks, fewer than 6 of 100 drop more, wherever they start. */
+const CHANCE_DROP = 2;
 
 const meanOf = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
@@ -48,14 +48,14 @@ export function moveTime(minutes: AreaMinutes, to: AreaName): AreaMinutes {
   return moved;
 }
 
-/** The area that gained more than the other three did on average, by more than the error of that difference. Null when none did. */
+/** The area that gained more than the other three did on average, by more than the error of that difference. Null when none did, or when it did not gain at all. */
 export function gainingMost(checks: readonly AreaCheck[]): AreaName | null {
   const gains = AREA_NAMES.map(area => ({ area, ...trendOf(checks.map(({ week, answers }) => ({ week, answers: answers.filter(answer => answer.area === area) }))).gain! }));
   const best = gains.reduce((most, gain) => (gain.points > most.points ? gain : most));
   const others = gains.filter(gain => gain !== best);
   const lead = best.points - meanOf(others.map(({ points }) => points));
   const error = Math.hypot(best.points - best.low, ...others.map(({ points, high }) => (high - points) / others.length));
-  return lead > error ? best.area : null;
+  return best.points > 0 && lead > error ? best.area : null;
 }
 
 /**
