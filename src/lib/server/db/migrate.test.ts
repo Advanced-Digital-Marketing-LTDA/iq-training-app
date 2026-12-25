@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, onTestFinished } from 'vitest';
 import { dropDatabase, urlFor } from '../testing/global-setup.js';
 import { captureLogs } from '../testing/log-capture.js';
 import { withClient } from './client.js';
-import { runMigrations } from './migrate.js';
+import { migrateOnDeploy, runMigrations } from './migrate.js';
 import { setupDatabase } from './setup.js';
 
 const quiet = captureLogs('setup').logger;
@@ -88,6 +88,14 @@ describe('runMigrations', () => {
     expect(capture.lines().some(line => line.msg === 'Migrations up to date')).toBe(false);
   });
 
+  it('applies nothing new when an older migration was never applied', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'create table late (id integer);', 'insert into steps values (2);', 'create table newer (id integer);'], [1_000, 2_000, 2_500, 3_000, 4_000]);
+    await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0002_step');
+    expect(await asOwner("select to_regclass('public.newer') as newer")).toEqual([{ newer: null }]);
+    expect(await asOwner('select count(*)::int as count from drizzle.__drizzle_migrations')).toEqual([{ count: 3 }]);
+  });
+
   it('fails when an applied migration was edited afterwards', async () => {
     await applyThree();
     writeMigrations([CREATE, 'insert into steps values (99);', 'insert into steps values (2);']);
@@ -115,11 +123,60 @@ describe('runMigrations', () => {
     expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 3 });
   });
 
+  it('applies each migration once when two runs start together', async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', 'select pg_sleep(0.5); create table if not exists together (id integer); insert into together values (1);']);
+    onTestFinished(async () => {
+      await asOwner('drop table if exists together; delete from drizzle.__drizzle_migrations where created_at = 4000');
+    });
+    await Promise.all([1, 2].map(() => runMigrations(ownerUrl, captureLogs('migrate').logger, folder)));
+    expect(await asOwner('select id from together')).toEqual([{ id: 1 }]);
+    expect(await asOwner('select count(*)::int as count from drizzle.__drizzle_migrations')).toEqual([{ count: 4 }]);
+  });
+
   it('gives no warning when the database and the folder match', async () => {
     await applyThree();
     writeMigrations([CREATE, INSERT, 'insert into steps values (2);']);
     const capture = captureLogs('migrate');
     await runMigrations(ownerUrl, capture.logger, folder);
     expect(capture.lines().filter(line => Number(line.level) >= 40)).toEqual([]);
+  });
+});
+
+describe('migrateOnDeploy', () => {
+  const deployed = { ORIGIN: 'https://iq.example.com', SOURCE_COMMIT: 'local', DATABASE_URL: urlFor(setupUrl, app, 'appPassword0000000000000000', database), MIGRATION_DATABASE_URL: ownerUrl };
+  const probe = async () => (await asOwner("select to_regclass('public.deployed') is not null as exists"))[0].exists;
+
+  beforeAll(async () => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', 'create table deployed (id integer);']);
+  });
+
+  it.each(['pull/7/head', 'dev', 'Main', 'maintenance', 'fix/main'])('leaves the database alone on %s, even with the owner connection at hand', async branch => {
+    const capture = captureLogs('migrate');
+    await migrateOnDeploy({ ...deployed, COOLIFY_BRANCH: branch }, capture.logger, folder);
+    expect(await probe()).toBe(false);
+    expect(capture.lines()).toMatchObject([{ level: 40, branch, msg: 'Migrations not run: only a deploy of main runs them' }]);
+  });
+
+  it.each([{}, { COOLIFY_BRANCH: '' }])('fails when the branch is not known: %j', async source => {
+    await expect(migrateOnDeploy({ ...deployed, ...source }, quiet, folder)).rejects.toThrow('Invalid environment: COOLIFY_BRANCH');
+    expect(await probe()).toBe(false);
+  });
+
+  it('fails on main without the owner connection, instead of starting on an old database', async () => {
+    await expect(migrateOnDeploy({ ...deployed, COOLIFY_BRANCH: 'main', MIGRATION_DATABASE_URL: undefined }, quiet, folder)).rejects.toThrow('Invalid environment: MIGRATION_DATABASE_URL');
+  });
+
+  it('names every bad setting of the web server too, before it changes the database', async () => {
+    const source = { ...deployed, COOLIFY_BRANCH: 'main', ORIGIN: 'nowhere', MIGRATION_DATABASE_URL: undefined };
+    await expect(migrateOnDeploy(source, quiet, folder)).rejects.toThrow(/ORIGIN.*MIGRATION_DATABASE_URL/);
+    await expect(migrateOnDeploy({ ...source, MIGRATION_DATABASE_URL: ownerUrl }, quiet, folder)).rejects.toThrow('Invalid environment: ORIGIN');
+    expect(await probe()).toBe(false);
+  });
+
+  it('applies pending migrations on main', async () => {
+    await migrateOnDeploy({ ...deployed, COOLIFY_BRANCH: 'main' }, quiet, folder);
+    expect(await probe()).toBe(true);
   });
 });

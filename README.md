@@ -30,7 +30,7 @@ npm start
 
 ```sh
 docker build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t iq-training-app .
-docker run --rm --network host -e HOST=127.0.0.1 -e ORIGIN=http://localhost:3000 -e DATABASE_URL iq-training-app
+docker run --rm --network host -e HOST=127.0.0.1 -e ORIGIN=http://localhost:3000 -e COOLIFY_BRANCH=local -e DATABASE_URL iq-training-app
 ```
 
 Every environment variable is listed in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
