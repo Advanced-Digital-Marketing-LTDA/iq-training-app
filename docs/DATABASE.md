@@ -42,6 +42,12 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 `practice_questions` has one row for every question a user was given. A row without an answer is the open question, and a user has at most one, so practice always resumes there. The type, level and seed give the same question again, so scores can be worked out from the rows at any time. `time_taken_ms` counts from the last time the question was shown; `times_shown` above 1 marks the ones that were shown more than once.
 
+## Sessions
+
+`training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each.
+
+The plan is not stored either. The minutes a day for each area are worked out from the finished checks: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
+
 ## Checks
 
 `checks` has one row for every check a user started, at most one a week, and `check_questions` its questions in order. All of them are set when the check starts, so nothing about the next question depends on an answer. `week` counts from the start of the user's first check. The checks of weeks 0, 6 and 12 are long (`is_long`): 60 questions with the four sealed types, which appear nowhere else. One that was missed is made up for in a later week, so other weeks can have a long check too. The others have 20.

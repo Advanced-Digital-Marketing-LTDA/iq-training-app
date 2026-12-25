@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { checkQuestions, checks, practiceQuestions, users } from '../db/schema.js';
 import { CHECK_TYPES } from '../questions/index.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
-import { checkQuestion } from '../testing/questions.js';
+import { checkTaker, solved } from '../testing/checks.js';
 import { answerCheck, checkOverview, currentCheckQuestion, startCheck } from './checks.js';
 import { isSealed } from './plan.js';
 import { trendOf } from './score.js';
@@ -18,40 +18,8 @@ async function newUser(): Promise<string> {
 }
 
 const checksOf = (userId: string) => db.select().from(checks).where(eq(checks.userId, userId)).orderBy(asc(checks.week));
-const questionsOf = (checkId: number) => db.select().from(checkQuestions).where(eq(checkQuestions.checkId, checkId)).orderBy(asc(checkQuestions.place));
 const stored = async (id: number) => (await db.select().from(checkQuestions).where(eq(checkQuestions.id, id)))[0]!;
-const solved = ({ type, level, seed }: { type: string; level: number; seed: number }) => checkQuestion(type, level, seed);
-
-/** Answers the open question, right or wrong. */
-async function answerNext(userId: string, isRight = true) {
-  const { question } = (await currentCheckQuestion(db, log, userId))!;
-  const { answer, options } = solved(await stored(question.id));
-  const choice = isRight ? answer : (answer + 1) % options.length;
-  return { id: question.id, choice, ...(await answerCheck(db, log, userId, question.id, choice)) };
-}
-
-/** Answers all but `left` of the open questions directly in the database, right as far as `isRight` says so. */
-async function answerRest(userId: string, isRight: (place: number, level: number) => boolean, left = 0) {
-  const [open] = await db.select().from(checks).where(and(eq(checks.userId, userId), isNull(checks.finishedAt)));
-  const questions = (await questionsOf(open!.id)).filter(({ answeredAt }) => answeredAt === null);
-  for (const row of questions.slice(0, questions.length - Math.max(left, 1))) {
-    const right = isRight(row.place, row.level);
-    const { answer, options } = solved(row);
-    await db
-      .update(checkQuestions)
-      .set({ shownAt: sql`now()`, timesShown: 1, answeredAt: sql`now()`, timeTakenMs: 1, isRight: right, choice: right ? answer : (answer + 1) % options.length })
-      .where(eq(checkQuestions.id, row.id));
-  }
-  if (left === 0) await answerNext(userId, isRight(questions.at(-1)!.place, questions.at(-1)!.level));
-}
-
-/** Moves everything the user did this many days into the past. */
-const daysPass = (userId: string, days: number) => db.update(checks).set({ startedAt: sql`${checks.startedAt} - make_interval(hours => ${days * 24})` }).where(eq(checks.userId, userId));
-
-async function takeCheck(userId: string, isRight: (place: number, level: number) => boolean = place => place % 2 === 0) {
-  await startCheck(db, log, userId);
-  await answerRest(userId, isRight);
-}
+const { questionsOf, answerNext, answerRest, takeCheck, daysPass } = checkTaker(db, log);
 
 describe('starting a check', () => {
   it('sets the 60 questions of the first check, and nothing of them is shown or answered', async () => {

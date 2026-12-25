@@ -1,0 +1,102 @@
+import { randomUUID } from 'node:crypto';
+import { eq, sql } from 'drizzle-orm';
+import { render } from 'svelte/server';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import type { User } from '#lib/server/accounts/sessions.js';
+import type { Connection } from '#lib/server/db/client.js';
+import { practiceQuestions, trainingSessions, users } from '#lib/server/db/schema.js';
+import { connectWebDatabase } from '#lib/server/db/web.js';
+import type { Today } from '#lib/server/planner/session.js';
+import { answerQuestion, currentQuestion } from '#lib/server/practice/practice.js';
+import { checkTaker } from '#lib/server/testing/checks.js';
+import { captureLogs } from '#lib/server/testing/log-capture.js';
+import { formPost, localsFor, outcomeOf, requestEvent } from '#lib/server/testing/request-event.js';
+import { actions, load } from './+page.server.js';
+import HomePage from './+page.svelte';
+import { actions as practiceActions } from './practice/+page.server.js';
+import { load as loadAnswered } from './practice/[id]/+page.server.js';
+
+const logs = captureLogs();
+let web: Connection;
+let taker: ReturnType<typeof checkTaker>;
+beforeAll(async () => {
+  web = await connectWebDatabase(inject('databaseUrl'), logs.logger);
+  taker = checkTaker(web.db, logs.logger);
+});
+afterAll(() => web.pool.end());
+
+async function newUser(isReady = true): Promise<User> {
+  const email = `${randomUUID()}@example.com`;
+  const [row] = await web.db.insert(users).values({ email }).returning();
+  if (isReady) await taker.takeCheck(row!.id);
+  return { id: row!.id, email };
+}
+
+const locals = (user: User | null) => localsFor(logs.logger, 'request', user);
+const visit = (user: User | null) => outcomeOf(() => load(requestEvent(new Request('https://a.example/'), '/', locals(user)) as unknown as Parameters<typeof load>[0]));
+const start = (user: User | null) => outcomeOf(() => actions.default(requestEvent(formPost('https://a.example/', {}), '/', locals(user)) as Parameters<typeof actions.default>[0]));
+const pageOf = async (user: User) => (await visit(user)).data as { today: Today; check: string | null };
+
+describe('the home page', () => {
+  it('has nothing of anyone for a visitor who is not signed in', async () => {
+    expect(await visit(null)).toEqual({ data: { today: null, check: null } });
+    expect(await start(null)).toEqual({ status: 303, location: '/sign-in' });
+  });
+
+  it('starts a session of the user, once their first check is finished', async () => {
+    const [user, other] = [await newUser(), await newUser()];
+    expect((await pageOf(user)).today).toMatchObject({ isReady: true, hasSession: false });
+    expect(await start(user)).toEqual({ status: 303, location: '/' });
+    expect((await pageOf(user)).today).toMatchObject({ hasSession: true, isDone: false });
+    expect((await pageOf(other)).today).toMatchObject({ hasSession: false });
+    expect(await start(await newUser(false))).toEqual({ status: 409, message: 'Take your first check before you train' });
+  });
+
+  it('tells which check there is to take now', async () => {
+    const user = await newUser(false);
+    const checkOf = async () => (await pageOf(user)).check;
+    expect(await checkOf()).toBe('due');
+    await taker.takeCheck(user.id);
+    expect(await checkOf()).toBeNull();
+    await taker.daysPass(user.id, 7);
+    expect(await checkOf()).toBe('due');
+    await taker.startOnly(user.id);
+    expect(await checkOf()).toBe('open');
+  });
+});
+
+describe('a session that is done', () => {
+  it('can’t be started again on the page', async () => {
+    const user = await newUser();
+    const html = async () => render(HomePage, { props: { data: { ...(await pageOf(user)), email: user.email } as never, form: undefined as never, params: {} } }).body;
+    expect(await html()).toContain('<form');
+    await start(user);
+    for (let i = 0; i < 3; i++) {
+      expect(await html()).not.toContain('Done for today');
+      const { id } = await currentQuestion(web.db, logs.logger, user.id);
+      await answerQuestion(web.db, logs.logger, user.id, id, 0);
+      await web.db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(eq(practiceQuestions.id, id));
+    }
+    expect(await html()).toContain('Done for today');
+    expect(await html()).not.toContain('<form');
+  });
+});
+
+describe('the explanation of an answer', () => {
+  it('tells how much of the mixed problems of the session is done, and nothing without a session', async () => {
+    const user = await newUser();
+    const answer = async (seconds: number) => {
+      const { id } = await currentQuestion(web.db, logs.logger, user.id);
+      const event = requestEvent(formPost('https://a.example/practice', { question: String(id), choice: '0' }), '/practice', locals(user));
+      expect(await outcomeOf(() => practiceActions.default(event as Parameters<typeof practiceActions.default>[0]))).toMatchObject({ location: `/practice/${id}` });
+      await web.db.update(practiceQuestions).set({ timeTakenMs: seconds * 1000 }).where(eq(practiceQuestions.id, id));
+      const read = requestEvent(new Request(`https://a.example/practice/${id}`), '/practice/[id]', locals(user), undefined, { id: String(id) });
+      return (await outcomeOf(() => loadAnswered(read as unknown as Parameters<typeof loadAnswered>[0]))).data;
+    };
+    expect(await answer(60)).toMatchObject({ progress: null });
+    await start(user);
+    expect(await answer(130)).toMatchObject({ progress: { done: 2, minutes: 15 } });
+    await web.db.update(trainingSessions).set({ startedAt: sql`now() - interval '1 day'` }).where(eq(trainingSessions.userId, user.id));
+    expect(await answer(60)).toMatchObject({ progress: null });
+  });
+});
