@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { sql } from 'drizzle-orm';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -11,7 +12,7 @@ import { closingAfter, connect, type Database } from './client.js';
 const PRODUCTION_BRANCH = 'main';
 
 /** Names the Postgres lock that makes migration runs take turns. The number has no meaning of its own. */
-const MIGRATION_LOCK = 4_917_203;
+export const MIGRATION_LOCK = 4_917_203;
 
 interface AppliedMigration extends Record<string, unknown> {
   hash: string;
@@ -50,6 +51,15 @@ function compare(migrationsFolder: string, applied: readonly AppliedMigration[])
   return { missing, unknown: unmatched.length };
 }
 
+/** Waits for its turn. It asks every second, because one statement that waits is stopped after 15 seconds and another run may take longer. */
+async function takeLock(db: Database, logger: Logger): Promise<void> {
+  const ask = async () => (await db.execute<{ taken: boolean }>(sql`select pg_try_advisory_lock(${MIGRATION_LOCK}) as taken`)).rows[0]!.taken;
+  while (!(await ask())) {
+    logger.info('Waiting for another migration run to finish');
+    await setTimeout(1_000);
+  }
+}
+
 /** Applies every pending migration in the folder as the owner role, in order, all in one transaction, and proves the database has applied each one as written. */
 export async function runMigrations(url: string, logger: Logger, migrationsFolder: string): Promise<void> {
   const { pool, db } = connect(url, logger, { applicationName: 'iqtraining-migrate', max: 1 });
@@ -59,7 +69,7 @@ export async function runMigrations(url: string, logger: Logger, migrationsFolde
     async () => {
       logger.info({ migrationsFolder }, 'Applying migrations');
       // Drizzle reads what is applied before its transaction, so two runs at once could apply a migration twice. Closing the connection frees the lock.
-      await db.execute(sql`select pg_advisory_lock(${MIGRATION_LOCK})`);
+      await takeLock(db, logger);
       const before = await appliedMigrations(db);
       const newest = Math.max(...before.map(row => Number(row.created_at)));
       // Drizzle would skip these and still apply the newer ones, so they have to stop the run before it changes anything.
