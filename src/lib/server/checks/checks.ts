@@ -11,7 +11,7 @@ import { createRandom } from '../questions/random.js';
 import { type Shown, shownAs } from '../questions/shown.js';
 import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
-import { isSealed, planCheck, questionCount } from './plan.js';
+import { drawQuestions, isSealed, planCheck, questionCount } from './plan.js';
 import { nextCheck, type TakenCheck } from './schedule.js';
 import { type Trend, trendOf } from './score.js';
 
@@ -32,7 +32,7 @@ export interface Overview {
   /** The check the user is in the middle of. */
   open: { done: number; count: number } | null;
   /** The check to start next: now when it opens in 0 days. Null during a check and after the last one. */
-  next: { isLong: boolean; count: number; opensInDays: number } | null;
+  next: { count: number; opensInDays: number } | null;
   /** Null until the first check is finished. */
   trend: Omit<Trend, 'ability'> | null;
 }
@@ -95,11 +95,12 @@ export function startCheck(db: Database, logger: Logger, userId: string): Promis
     if (!next || next.opensInDays > 0) return refuse(logger, 'Check', 'not-due', { userId });
     const { week, isLong } = next.check;
     const finished = await finishedChecks(tx, logger, userId);
-    const plan = planCheck(createRandom(randomUUID()), isLong, finished.length === 0 ? null : trendOf(finished).ability);
+    const random = createRandom(randomUUID());
+    const plan = planCheck(random, next.check, finished.length === 0 ? null : trendOf(finished).ability);
     const [check] = await tx.insert(checks).values({ userId, week, isLong }).returning();
     const checkId = check!.id;
     // Every question is drawn here, so a check with one that can't be drawn never starts.
-    const questions = plan.map((planned, i) => ({ checkId, place: i + 1, ...planned, optionCount: checkQuestion(logger, planned.type, planned.level, planned.seed).options.length }));
+    const questions = drawQuestions(logger, random, plan).map((drawn, i) => ({ checkId, place: i + 1, ...drawn }));
     await tx.insert(checkQuestions).values(questions);
     logger.debug({ userId, checkId, week, isLong, count: plan.length }, 'Check started');
   });
@@ -110,7 +111,7 @@ export function currentCheckQuestion(db: Database, logger: Logger, userId: strin
   return db.transaction(async tx => {
     await lockUser(tx, logger, userId);
     const [next] = await tx
-      .select({ id: checkQuestions.id, isLong: checks.isLong })
+      .select({ id: checkQuestions.id })
       .from(checkQuestions)
       .innerJoin(checks, eq(checks.id, checkQuestions.checkId))
       .where(and(isOpenFor(userId), isNull(checkQuestions.answeredAt)))
@@ -127,7 +128,8 @@ export function currentCheckQuestion(db: Database, logger: Logger, userId: strin
       .returning();
     const { id, checkId, place, timesShown } = row!;
     logger.debug({ userId, checkId, questionId: id, place, timesShown }, 'Check question shown');
-    return { place, count: questionCount(next.isLong), question: shownAs(id, questionOf(logger, userId, row!)) };
+    const total = await tx.$count(checkQuestions, eq(checkQuestions.checkId, checkId));
+    return { place, count: total, question: shownAs(id, questionOf(logger, userId, row!)) };
   });
 }
 
@@ -183,7 +185,7 @@ export function answerCheck(db: Database, logger: Logger, userId: string, questi
 /** The open or next check. */
 async function checkState(db: Database, logger: Logger, userId: string): Promise<Omit<Overview, 'trend'>> {
   const [open] = await db
-    .select({ isLong: checks.isLong, done: count(checkQuestions.answeredAt) })
+    .select({ done: count(checkQuestions.answeredAt), count: count() })
     .from(checks)
     .innerJoin(checkQuestions, eq(checkQuestions.checkId, checks.id))
     .where(isOpenFor(userId))
@@ -191,8 +193,8 @@ async function checkState(db: Database, logger: Logger, userId: string): Promise
   const next = open ? null : await upcoming(db, userId);
   logger.debug({ userId, open: open ?? null, next }, 'Checks looked up');
   return {
-    open: open ? { done: open.done, count: questionCount(open.isLong) } : null,
-    next: next && { isLong: next.check.isLong, count: questionCount(next.check.isLong), opensInDays: next.opensInDays }
+    open: open ?? null,
+    next: next && { count: questionCount(next.check), opensInDays: next.opensInDays }
   };
 }
 

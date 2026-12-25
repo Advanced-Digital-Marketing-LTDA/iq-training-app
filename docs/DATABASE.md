@@ -58,6 +58,6 @@ The plan is not stored either. The minutes a day for each area are worked out fr
 
 ## Checks
 
-`checks` has one row for every check a user started, at most one a week, and `check_questions` its questions in order. All of them are set when the check starts, so nothing about the next question depends on an answer. `week` counts from the start of the user's first check. The checks of weeks 0, 6 and 12 are long (`is_long`): 60 questions with the four sealed types, which appear nowhere else. One that was missed is made up for in a later week, so other weeks can have a long check too. The others have 20.
+`checks` has one row for every check a user started, at most one a week, and `check_questions` its questions in order. All of them are set when the check starts, so nothing about the next question depends on an answer. `week` counts from the start of the user's first check. The checks of weeks 0, 6 and 12 are long (`is_long`) and have the four sealed types, which appear nowhere else. The first and the last have 100 questions, because they say the most about a gain, and the one in the middle has 60. One that was missed is made up for in a later week, so other weeks can have a long check too. The others have 20.
 
 No score is stored. It is worked out from `level`, `option_count` and `is_right` of all finished checks each time it is shown, and the type, level, seed and choice are enough to work out `is_right` again. Ten points are one level: the user would do as well on questions one level harder.
