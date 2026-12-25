@@ -63,3 +63,52 @@ export const practiceQuestions = pgTable(
     check('practice_questions_ranges', sql`${table.step} >= 0 and ${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.choice} >= 0 and ${table.timeTakenMs} >= 0`)
   ]
 );
+
+/** The checks a user has started. The questions are set when it starts, and `finished_at` when the last one is answered. */
+export const checks = pgTable(
+  'checks',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** Whole weeks since the user started their first check. */
+    week: integer().notNull(),
+    /** Has the sealed question types, which appear nowhere else. */
+    isLong: boolean('is_long').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true })
+  },
+  table => [
+    uniqueIndex('checks_one_a_week').on(table.userId, table.week),
+    uniqueIndex('checks_one_open').on(table.userId).where(sql`${table.finishedAt} is null`),
+    check('checks_week', sql`${table.week} >= 0`)
+  ]
+);
+
+/** The questions of a check in order. With the answers they are all that a score needs, so it can be worked out again at any time. */
+export const checkQuestions = pgTable(
+  'check_questions',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    checkId: bigint('check_id', { mode: 'number' }).notNull().references(() => checks.id, { onDelete: 'cascade' }),
+    /** Counted from 1. */
+    place: integer().notNull(),
+    type: text().notNull(),
+    level: integer().notNull(),
+    seed: bigint({ mode: 'number' }).notNull(),
+    /** How many options it has, which sets the chance of a lucky guess. */
+    optionCount: integer('option_count').notNull(),
+    /** When it was last shown. The time taken counts from here. Null until the user gets to it. */
+    shownAt: timestamp('shown_at', { withTimezone: true }),
+    timesShown: integer('times_shown').notNull().default(0),
+    choice: integer(),
+    isRight: boolean('is_right'),
+    timeTakenMs: bigint('time_taken_ms', { mode: 'number' }),
+    answeredAt: timestamp('answered_at', { withTimezone: true })
+  },
+  table => [
+    uniqueIndex('check_questions_by_place').on(table.checkId, table.place),
+    check('check_questions_answer_whole', sql`num_nulls(${table.choice}, ${table.isRight}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 4)`),
+    check('check_questions_shown', sql`(${table.timesShown} = 0) = (${table.shownAt} is null) and (${table.answeredAt} is null or ${table.shownAt} is not null)`),
+    check('check_questions_ranges', sql`${table.place} >= 1 and ${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.optionCount} >= 2 and ${table.timesShown} >= 0 and ${table.choice} between 0 and ${table.optionCount} - 1 and ${table.timeTakenMs} >= 0`)
+  ]
+);

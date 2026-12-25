@@ -116,7 +116,7 @@ async function whileHeld<T>(id: string, sent: () => Promise<T>, finish: (tx: Par
     await tx.select().from(users).where(eq(users.id, id)).for('update');
     const result = sent();
     result.catch(() => {});
-    await untilWaiting('select%from "users"%for update');
+    await untilWaiting(tx, 'select%from "users"%for update');
     await finish(tx);
     return { result };
   });

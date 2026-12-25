@@ -1,16 +1,9 @@
 <script lang="ts">
   import type { Figure } from '#lib/server/questions/figure.js';
+  import { TURNING } from './symbols.js';
 
   let { figure }: { figure: Figure } = $props();
 
-  /** The five shapes, drawn within 1 of the middle. Each looks different at every one of the eight angles. */
-  const SHAPES = [
-    'M0,-1 L0.8,0 L0.3,0 L0.3,1 L-0.3,1 L-0.3,0 L-0.8,0 Z',
-    'M-0.65,-1 L0,-1 L0,0.35 L0.75,0.35 L0.75,1 L-0.65,1 Z',
-    'M0,-1 L0.55,0.9 L-0.55,0.9 Z',
-    'M-0.95,0.4 A0.95,0.95 0 0 1 0.95,0.4 Z',
-    'M0,0 L0.6,-0.7 A0.92,0.92 0 1 1 -0.6,-0.7 Z'
-  ];
   /** How many copies stand in each row. */
   const ROWS = [[1], [2], [2, 1], [2, 2], [3, 2], [3, 3], [3, 3, 1], [3, 3, 2], [3, 3, 3]];
   const MARK_PLACES = [0, 1, 2, 3, 4, 5];
@@ -22,7 +15,7 @@
 
 <svg viewBox="-50 -50 100 100" aria-hidden="true">
   {#each copies as { x, y }}
-    <path d={SHAPES[figure.shape]} transform="translate({x} {y}) rotate({figure.angle * 45}) scale({room * 0.38})" class="shape" style:fill-opacity={figure.shade / 4} />
+    <path d={TURNING[figure.shape]!.path} transform="translate({x} {y}) rotate({figure.angle * 45}) scale({room * 0.38})" class="shape" style:fill-opacity={figure.shade / 4} />
   {/each}
   {#each MARK_PLACES as place}
     {#if (figure.marks >> place) & 1}

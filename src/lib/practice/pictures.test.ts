@@ -1,24 +1,24 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import type { Cell } from '#lib/server/questions/question.js';
-import type { PracticeType } from '#lib/server/questions/index.js';
-import type { ShownQuestion } from '#lib/server/practice/practice.js';
-import { forAnyQuestion, practiceQuestion } from '#lib/server/testing/questions.js';
+import type { QuestionType } from '#lib/server/questions/index.js';
+import { type Shown, shownAs } from '#lib/server/questions/shown.js';
+import { draw, forAnyQuestion } from '#lib/server/testing/questions.js';
 import FigurePicture from './FigurePicture.svelte';
 import { foldSteps, type Point } from './paper.js';
 import QuestionOption from './QuestionOption.svelte';
 import QuestionPrompt from './QuestionPrompt.svelte';
-import { sayFigure } from './words.js';
+import { sayFigure, sayOption } from './words.js';
 
 /** A question of this type the way the page gets it, with its answer kept apart. */
-function shown<T extends PracticeType>(type: T, level: number, seed: number) {
-  const { prompt, options, answer } = practiceQuestion(type, level, seed);
-  return { question: { id: 1, type, level, prompt, options } as unknown as Extract<ShownQuestion, { type: T }>, answer };
+function shown<T extends QuestionType>(type: T, level: number, seed: number) {
+  const question = draw(type, level, seed);
+  return { question: shownAs(1, question), answer: question.answer };
 }
 
 const picturesOf = (html: string) => html.match(/<svg.*?<\/svg>/gs) ?? [];
-const optionPicture = (question: ShownQuestion, index: number) => picturesOf(render(QuestionOption, { props: { question, index } }).body)[0]!;
-const promptPictures = (question: ShownQuestion) => picturesOf(render(QuestionPrompt, { props: { question } }).body);
+const optionPicture = (question: Shown, index: number) => picturesOf(render(QuestionOption, { props: { question, index } }).body)[0]!;
+const promptPictures = (question: Shown) => picturesOf(render(QuestionPrompt, { props: { question } }).body);
 /** The numbers that each match of the pattern captures. */
 const numbers = (html: string, pattern: RegExp) => [...html.matchAll(pattern)].map(([, ...found]) => found.map(Number));
 
@@ -27,6 +27,8 @@ const turned = ({ x, y }: Point, degrees: number): Point => {
   return { x: x * cos - y * sin, y: x * sin + y * cos };
 };
 const sorted = (points: readonly Point[]) => points.map(({ x, y }) => `${(Math.round(x * 100) / 100 + 0).toFixed(2)},${(Math.round(y * 100) / 100 + 0).toFixed(2)}`).sort((a, b) => a.localeCompare(b));
+
+type FigureQuestion = Extract<Shown, { type: 'grid-puzzle' | 'figure-sequence' | 'odd-one-out' }>;
 
 describe('a drawn figure', () => {
   /** What someone who looks at the picture finds in it. */
@@ -38,12 +40,13 @@ describe('a drawn figure', () => {
     return { places: new Set(copies.map(([x, y]) => `${x},${y}`)), angles: new Set(copies.map(([, , angle]) => angle)), shapes, shades, marks };
   }
 
-  it('has as many copies, in one shape and shade, turned and marked as the figure says', async () => {
+  it.each(['grid-puzzle', 'figure-sequence', 'odd-one-out'] as const)('of a %s has as many copies, in one shape and shade, turned and marked as the figure says', async type => {
     const pathOf = new Map<number, string>();
     await forAnyQuestion((level, seed) => {
-      const { question } = shown('grid-puzzle', level, seed);
+      const question: FigureQuestion = shown(type, level, seed).question;
       const drawn = [...promptPictures(question), ...question.options.map((_, index) => optionPicture(question, index))];
-      const figures = [...question.prompt.figures, ...question.options];
+      // The figures of an odd one out are its options, so they are drawn once.
+      const figures = [...(type === 'odd-one-out' ? [] : question.prompt.figures), ...question.options];
       expect(drawn).toHaveLength(figures.length);
       figures.forEach(({ shape, count, shade, angle, marks }, i) => {
         const seen = look(drawn[i]!);
@@ -92,6 +95,109 @@ describe('a drawn shape', () => {
       expect(options.map(({ degrees }) => degrees)).toEqual(question.options.map(({ turn }) => turn * 45));
       const turns = Array.from({ length: 8 }, (_, turn) => sorted(prompt.squares.map(square => turned(square, turn * 45))).join(' '));
       expect(options.map(({ squares }) => turns.includes(sorted(squares).join(' ')))).toEqual(options.map((_, index) => index === answer));
+    });
+  }, 60_000);
+});
+
+describe('drawn pieces', () => {
+  const squaresIn = (picture: string) => numbers(picture, /<rect x="(\S+)" y="(\S+)" width="1" height="1"/g).map(([x, y]) => ({ x: x!, y: y! }));
+  const scaleOf = (picture: string) => numbers(picture, /viewBox="-([\d.]+) /g)[0]![0]!;
+
+  it('and the shapes they could make have the squares of the question, all on one scale that fits them', async () => {
+    await forAnyQuestion((level, seed) => {
+      const { question } = shown('shape-assembly', level, seed);
+      const pictures = [...promptPictures(question), ...question.options.map((_, index) => optionPicture(question, index))];
+      expect(pictures.map(squaresIn)).toEqual([...question.prompt.pieces, ...question.options]);
+      const [scale] = pictures.map(scaleOf);
+      for (const picture of pictures) {
+        expect(scaleOf(picture)).toBe(scale);
+        const [xs, ys] = [squaresIn(picture).map(({ x }) => x), squaresIn(picture).map(({ y }) => y)];
+        for (const values of [xs, ys]) expect((Math.max(...values) - Math.min(...values) + 1) / 2).toBeLessThanOrEqual(scale!);
+      }
+    });
+  }, 60_000);
+});
+
+describe('a drawn cube', () => {
+  /** The middles of the edges of a square from 0 to 1: top, right, bottom, left. */
+  const EDGES = [{ x: 0.5, y: 0 }, { x: 1, y: 0.5 }, { x: 0.5, y: 1 }, { x: 0, y: 0.5 }];
+
+  const facesOfNet = (picture: string) =>
+    [...picture.matchAll(/<rect x="(\d+)" y="(\d+)"[^>]*>(?:<\/rect>)?\s*<path d="([^"]+)" transform="translate\((\S+) (\S+)\) rotate\((\d+)\)/g)].map(([, x, y, path, left, top, degrees]) => {
+      expect([Number(left), Number(top)]).toEqual([Number(x) + 0.5, Number(y) + 0.5]);
+      return { path: path!, turn: Number(degrees) / 90, edges: EDGES.map(edge => ({ x: edge.x + Number(x), y: edge.y + Number(y) })) };
+    });
+  const facesOfCube = (picture: string) =>
+    [...picture.matchAll(/<g transform="matrix\(([^)]+)\)">.*?<path d="([^"]+)" transform="translate\(0.5 0.5\) rotate\((\d+)\)/gs)].map(([, matrix, path, degrees]) => {
+      const [a, b, c, d, e, f] = matrix!.split(' ').map(Number) as [number, number, number, number, number, number];
+      return { path: path!, turn: Number(degrees) / 90, edges: EDGES.map(({ x, y }) => ({ x: a * x + c * y + e, y: b * x + d * y + f })) };
+    });
+  type DrawnFace = ReturnType<typeof facesOfNet>[number];
+
+  /** For two faces that touch, the side of each symbol that the other face is on. */
+  function touching(one: DrawnFace, other: DrawnFace): [number, number] | null {
+    for (const [i, a] of one.edges.entries()) for (const [j, b] of other.edges.entries()) if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-6) return [(i - one.turn + 4) % 4, (j - other.turn + 4) % 4];
+    return null;
+  }
+
+  it('has three faces that touch, and the right one has every symbol the way the net turns it', async () => {
+    let compared = 0;
+    await forAnyQuestion((level, seed) => {
+      const { question, answer } = shown('cube-net', level, seed);
+      const net = facesOfNet(promptPictures(question)[0]!);
+      expect(new Set(net.map(({ path }) => path)).size).toBe(6);
+      question.options.forEach((_, index) => {
+        const cube = facesOfCube(optionPicture(question, index));
+        expect(cube).toHaveLength(3);
+        for (const [a, b] of [[0, 1], [0, 2], [1, 2]] as const) {
+          const onCube = touching(cube[a]!, cube[b]!);
+          expect(onCube).not.toBeNull();
+          if (index !== answer || !question.prompt.directed) continue;
+          const [one, other] = [cube[a]!, cube[b]!].map(({ path }) => net.find(face => face.path === path)!) as [DrawnFace, DrawnFace];
+          const onNet = touching(one, other);
+          if (!onNet) continue;
+          expect(onCube).toEqual(onNet);
+          compared++;
+        }
+      });
+    });
+    expect(compared).toBeGreaterThan(100);
+  }, 60_000);
+
+  it('shows each symbol under its own name', async () => {
+    const named = new Map<string, string>();
+    await forAnyQuestion((level, seed) => {
+      const { question } = shown('cube-net', level, seed);
+      question.options.forEach((_, index) => {
+        const names = [...sayOption(question, index).matchAll(/(?:Top|front|right): ([^;]*?)(?: turned (\d+) degrees)?(?=;|$)/g)];
+        const faces = facesOfCube(optionPicture(question, index));
+        expect(names).toHaveLength(3);
+        names.forEach(([, name, degrees], i) => {
+          expect(Number(degrees ?? 0) / 90).toBe(faces[i]!.turn);
+          expect(named.get(name!) ?? faces[i]!.path).toBe(faces[i]!.path);
+          named.set(name!, faces[i]!.path);
+        });
+      });
+    });
+    expect(new Set(named.values()).size).toBe(12);
+  }, 60_000);
+});
+
+describe('drawn scales', () => {
+  it('have as many of each symbol on each side as the words say, and ask for the weight in the unit', async () => {
+    await forAnyQuestion((level, seed) => {
+      const { question } = shown('balance-puzzle', level, seed);
+      const html = render(QuestionPrompt, { props: { question } }).body;
+      const groups = [...html.matchAll(/<span class="weights[^"]*"[^>]*>(.*?)<\/span>/gs)].map(([, group]) => [...group!.matchAll(/<path d="([^"]+)"/g)].map(([, path]) => path!));
+      const said = [...html.matchAll(/<span class="sr-only[^"]*">(.*?)<\/span>/gs)].flatMap(([, words]) => words!.split(' weigh the same as '));
+      const { scales, unit, weigh } = question.prompt;
+      const asked = [...scales.flatMap(({ left, right }) => [left, right]), [unit], weigh];
+      expect(groups).toHaveLength(asked.length);
+      const pathOf = new Map(asked.flatMap((symbols, i) => symbols.map((symbol, j) => [symbol, groups[i]![j]!] as const)));
+      expect(new Set(pathOf.values()).size).toBe(pathOf.size);
+      expect(groups).toEqual(asked.map(symbols => symbols.map(symbol => pathOf.get(symbol))));
+      const counts = (symbols: readonly number[]) => [...Map.groupBy(symbols, symbol => symbol).values()].map(({ length }) => length);
+      expect(said.map(words => [...words.matchAll(/(\d+) × /g)].map(([, count]) => Number(count)))).toEqual(asked.map(counts));
     });
   }, 60_000);
 });

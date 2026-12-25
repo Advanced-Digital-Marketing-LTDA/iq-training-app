@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { missedRules } from '#lib/server/practice/missed-rules.js';
-import { PRACTICE_TYPES, type PracticeQuestion } from '#lib/server/questions/index.js';
-import type { Fold } from '#lib/server/questions/question.js';
+import { CHECK_TYPES, PRACTICE_TYPES, type Question } from '#lib/server/questions/index.js';
+import type { Condition, Fold } from '#lib/server/questions/question.js';
 import { draw, forAnyQuestion, practiceQuestion } from '#lib/server/testing/questions.js';
+import { sayCardRule } from './check-words.js';
 import { sayClue, sayFigure, sayFold, sayOption, sayRule, sayStatement } from './words.js';
 
-const sayOptions = (question: PracticeQuestion) => question.options.map((_, index) => sayOption(question, index));
+const sayOptions = (question: Question) => question.options.map((_, index) => sayOption(question, index));
 
 describe('the words of a question', () => {
-  it.each(PRACTICE_TYPES)('tell the options of a %s question apart', async type => {
+  it.each([...PRACTICE_TYPES, ...CHECK_TYPES])('tell the options of a %s question apart', async type => {
     await forAnyQuestion((level, seed) => {
-      const said = sayOptions(practiceQuestion(type, level, seed));
+      const said = sayOptions(draw(type, level, seed));
       expect(new Set(said).size).toBe(said.length);
     });
   }, 30_000);
@@ -96,5 +97,70 @@ describe('a fold in words', () => {
         expect(Math.abs(x) + Math.abs(y)).toBe(line.length === 1 ? 1 : 2);
       }
     }
+  });
+});
+
+describe('a rule about cards in words', () => {
+  const TESTS: Record<string, (face: string) => boolean> = {
+    'is a vowel': face => 'AEU'.includes(face),
+    'comes before N': face => face < 'N',
+    'is even': face => Number(face) % 2 === 0,
+    'is more than 50': face => Number(face) > 50
+  };
+  /** Reads "the letter is a vowel or comes before N (or both)" back as a side and a test for what is on it. */
+  function read(said: string) {
+    const [, side, rest] = /^the (letter|number) (.*?)(?: \(or both\))?$/i.exec(said)!;
+    const meets = (words: string) => (face: string) => {
+      const positive = words.replace('is not', 'is').replace('does not come', 'comes');
+      return TESTS[positive]!(face) === (positive === words);
+    };
+    const [join, words] = rest!.includes(' or ') ? ['or', rest!.split(' or ')] as const : ['and', rest!.split(' and ')] as const;
+    expect(said.endsWith('(or both)')).toBe(join === 'or');
+    return { side, test: (face: string) => (join === 'or' ? words.some(word => meets(word)(face)) : words.every(word => meets(word)(face))) };
+  }
+  /** The two sides of a card that break the rule: what the first part must be, and the second. */
+  const FORMS: [RegExp, boolean, boolean][] = [
+    [/^If (.*), then (.*)\.$/, true, false],
+    [/^There is no card on which (.*) while (.*)\.$/, true, true],
+    [/^(.*) only if (.*)\.$/, true, false],
+    [/^(.*) unless (.*)\.$/, false, false]
+  ];
+
+  it('leads a careful reader to the cards of the right answer', async () => {
+    await forAnyQuestion((level, seed) => {
+      const question = draw('rule-testing', level, seed);
+      const said = sayCardRule(question.prompt.rule);
+      const [form, ...breaks] = FORMS.find(([pattern]) => pattern.test(said))!;
+      const parts = form.exec(said)!.slice(1).map(read);
+      const cards = question.prompt.cards.map(String);
+      const turn = cards.filter(card => parts.some(({ side, test }, i) => side === (/\d/.test(card) ? 'number' : 'letter') && test(card) === breaks[i]));
+      expect(sayOption(question, question.answer).split(', ')).toEqual(turn);
+    });
+  }, 30_000);
+
+  it('says “or both” only when either of two is enough', () => {
+    const one: Condition = { side: 'number', traits: [{ trait: 'high', not: true }], join: 'or' };
+    expect(sayCardRule({ form: 'if-then', first: one, second: { side: 'letter', traits: [{ trait: 'vowel', not: false }], join: 'and' } })).toBe('If the number is not more than 50, then the letter is a vowel.');
+  });
+});
+
+describe('the signs of a sum in words', () => {
+  it('make it true for the right answer only', async () => {
+    const value = (numbers: readonly number[], signs: readonly string[]) => {
+      const terms = [numbers[0]!];
+      signs.forEach((sign, i) => {
+        const number = numbers[i + 1]!;
+        if (sign === '×') terms.push(terms.pop()! * number);
+        else if (sign === '÷') terms.push(terms.pop()! / number);
+        else terms.push(sign === '+' ? number : -number);
+      });
+      return terms.reduce((sum, term) => sum + term, 0);
+    };
+    await forAnyQuestion((level, seed) => {
+      const question = draw('missing-operator', level, seed);
+      const { numbers, result } = question.prompt;
+      const isTrue = sayOptions(question).map(said => Math.abs(value(numbers, said.split(/ +/)) - result) < 1e-9);
+      expect(isTrue).toEqual(question.options.map((_, index) => index === question.answer));
+    });
   });
 });

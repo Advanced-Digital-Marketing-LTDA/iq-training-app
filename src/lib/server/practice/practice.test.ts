@@ -93,7 +93,7 @@ describe('the current question', () => {
       const waiting = currentQuestion(db, log, userId).then(() => {
         isAsked = true;
       });
-      await untilWaiting('%from "users"%for update%');
+      await untilWaiting(tx, '%from "users"%for update%');
       expect(isAsked).toBe(false);
       return { waiting };
     });
@@ -112,8 +112,8 @@ describe('the current question', () => {
 
   it('needs a user', async () => {
     const nobody = '00000000-0000-4000-8000-000000000000';
-    await expect(currentQuestion(db, log, nobody)).rejects.toThrow(`No user ${nobody} to ask a practice question`);
-    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId: nobody, msg: 'Practice question asked for an unknown user' });
+    await expect(currentQuestion(db, log, nobody)).rejects.toThrow(`No user ${nobody} to ask a question`);
+    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId: nobody, msg: 'Question asked for an unknown user' });
   });
 
   it('fails loudly when an earlier question has a type that practice does not know', async () => {
@@ -188,7 +188,7 @@ describe('answering', () => {
     const { sent } = await db.transaction(async tx => {
       await tx.select().from(practiceQuestions).where(eq(practiceQuestions.id, id)).for('update');
       const sent = answerQuestion(db, log, userId, id, 0);
-      await untilWaiting('update "practice_questions"%');
+      await untilWaiting(tx, 'update "practice_questions"%');
       await tx.update(practiceQuestions).set({ shownAt: sql`clock_timestamp()` }).where(eq(practiceQuestions.id, id));
       return { sent };
     });
