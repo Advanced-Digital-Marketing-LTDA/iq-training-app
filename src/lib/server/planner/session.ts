@@ -5,7 +5,9 @@ import { inRound, LESSON_QUESTIONS, type LessonStates, lessonStates, nextLesson 
 import type { LessonName } from '../lessons/lessons.js';
 import { lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
-import { practiceQuestions, trainingSessions } from '../db/schema.js';
+import { nBackRounds, practiceQuestions, relationalQuestions, trainingSessions } from '../db/schema.js';
+import type { Exercise } from '../experimental/rotation.js';
+import { takeTurn } from '../experimental/turns.js';
 import { areaOf } from '../questions/areas.js';
 import { PRACTICE_TYPES, practiceQuestion } from '../questions/index.js';
 import { storedType } from '../questions/stored-type.js';
@@ -13,14 +15,15 @@ import { refuse } from '../refusal.js';
 import { wordsSince } from '../vocabulary/reviews.js';
 import { type AreaCheck, type AreaMinutes, isFlat, MINUTE, MOST_COUNTED, planTime, PRACTICE_MINUTES, type PracticeAnswer, reviewChecks, type TimePlan } from './time.js';
 
-const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2, isBuilt: true } as const;
-const VOCABULARY = { name: 'vocabulary', minutes: 5, isBuilt: true } as const;
-/** The parts of a session in order. The ones that are not built say so on the page, and don't keep a session from being done. */
+const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2 } as const;
+const VOCABULARY = { name: 'vocabulary', minutes: 5 } as const;
+const EXPERIMENTAL = { name: 'experimental', minutes: 10 } as const;
+/** The parts of a session in order. */
 const PARTS = [
-  { name: 'coaching', minutes: PRACTICE_MINUTES / 2, isBuilt: true },
+  { name: 'coaching', minutes: PRACTICE_MINUTES / 2 },
   MIXED,
   VOCABULARY,
-  { name: 'experimental', minutes: 10, isBuilt: false }
+  EXPERIMENTAL
 ] as const;
 
 export type PartName = (typeof PARTS)[number]['name'];
@@ -39,7 +42,6 @@ export interface Part extends Progress {
   name: PartName;
   /** The time it is planned to take. */
   minutes: number;
-  isBuilt: boolean;
 }
 
 export interface Today {
@@ -48,7 +50,10 @@ export interface Today {
   /** Whether a session is going on or done. When not, one can start. */
   hasSession: boolean;
   isDone: boolean;
+  /** Without the experimental one in a session from before it was in the app. */
   parts: Part[];
+  /** The experimental exercise of today's session, once it has started. */
+  exercise: Exercise | null;
   /** The lesson to coach next, or the one under way. */
   lesson: LessonName;
   plan: TimePlan;
@@ -56,9 +61,11 @@ export interface Today {
   isFlat: boolean;
 }
 
-/** The time that a group of practice questions took, as far as it counts, for the ones answered after `since` or for all of them. */
-export const practicedMs = (since: Date | null) =>
-  sql<number>`coalesce(sum(least(${practiceQuestions.timeTakenMs}, ${MOST_COUNTED})) filter (where ${practiceQuestions.answeredAt} > ${since?.toISOString() ?? '-infinity'}::timestamptz), 0)::float8`;
+/** The time that a group of answers took, as far as it counts, for the ones given after `since` or for all of them. */
+const countedMs = ({ timeTakenMs, answeredAt }: typeof practiceQuestions | typeof nBackRounds | typeof relationalQuestions, since: Date | null) =>
+  sql<number>`coalesce(sum(least(${timeTakenMs}, ${MOST_COUNTED})) filter (where ${answeredAt} > ${since?.toISOString() ?? '-infinity'}::timestamptz), 0)::float8`;
+
+export const practicedMs = (since: Date | null) => countedMs(practiceQuestions, since);
 
 /** The answers to the mixed problems up to a time, which show the gains of each area together with the checks. Lessons teach the rule they then ask for, so they would show more than was gained. */
 export async function mixedAnswers(db: Database | Transaction, logger: Logger, userId: string, until: Date): Promise<PracticeAnswer[]> {
@@ -92,43 +99,65 @@ export async function currentPlan(db: Database | Transaction, logger: Logger, us
   return { minutes, since };
 }
 
-/** When the session of today started, or null when there is none yet. */
-async function currentStart(db: Database | Transaction, userId: string): Promise<Date | null> {
+type Session = typeof trainingSessions.$inferSelect;
+
+/** The session of today, or null when there is none yet. */
+async function currentSession(db: Database | Transaction, userId: string): Promise<Session | null> {
   const [session] = await db
-    .select({ startedAt: trainingSessions.startedAt })
+    .select()
     .from(trainingSessions)
     .where(and(eq(trainingSessions.userId, userId), gt(trainingSessions.startedAt, sql`now() - make_interval(hours => ${HOURS_APART})`)))
     .orderBy(desc(trainingSessions.startedAt))
     .limit(1);
-  return session?.startedAt ?? null;
+  return session ?? null;
 }
 
-type Count = (db: Database, logger: Logger, userId: string, start: Date) => Promise<Progress>;
+type Count = (db: Database, logger: Logger, userId: string, session: Session) => Promise<Progress | null>;
 
 /** How much of a part of today's session is done, or null without a session. */
 async function progressNow(db: Database, logger: Logger, userId: string, count: Count): Promise<Progress | null> {
-  const start = await currentStart(db, userId);
-  if (start) return count(db, logger, userId, start);
+  const session = await currentSession(db, userId);
+  if (session) return count(db, logger, userId, session);
   logger.debug({ userId }, 'No session is going on');
   return null;
 }
 
 export const mixedProgress = (db: Database, logger: Logger, userId: string) => progressNow(db, logger, userId, mixedSince);
 export const vocabularyProgress = (db: Database, logger: Logger, userId: string) => progressNow(db, logger, userId, vocabularySince);
+export const experimentalProgress = (db: Database, logger: Logger, userId: string) => progressNow(db, logger, userId, experimentalSince);
+
+/** The experimental exercise of today's session, or null when none is going on. */
+export async function currentExercise(db: Database, logger: Logger, userId: string): Promise<Exercise | null> {
+  const exercise = (await currentSession(db, userId))?.exercise ?? null;
+  logger.debug({ userId, exercise }, 'Exercise of the session looked up');
+  return exercise;
+}
 
 const inMinutes = (ms: number, total: number): Progress => ({ done: Math.min(total, Math.floor(ms / MINUTE)), total, unit: 'minutes' });
 
-async function mixedSince(db: Database, logger: Logger, userId: string, start: Date): Promise<Progress> {
+async function mixedSince(db: Database, logger: Logger, userId: string, { startedAt: start }: Session): Promise<Progress> {
   const [row] = await db.select({ ms: practicedMs(start) }).from(practiceQuestions).where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson)));
   logger.debug({ userId, start, ms: row!.ms }, 'Mixed problems counted');
   return inMinutes(row!.ms, MIXED.minutes);
 }
 
 /** The part is over early when no word is left for this session. */
-async function vocabularySince(db: Database, logger: Logger, userId: string, start: Date): Promise<Progress> {
+async function vocabularySince(db: Database, logger: Logger, userId: string, { startedAt: start }: Session): Promise<Progress> {
   const { ms, isAnyLeft } = await wordsSince(db, logger, userId, start);
   const progress = inMinutes(ms, VOCABULARY.minutes);
   return isAnyLeft ? progress : { ...progress, done: progress.total };
+}
+
+/** Only the exercise of the session counts. */
+async function experimentalSince(db: Database, logger: Logger, userId: string, { startedAt: start, exercise }: Session): Promise<Progress | null> {
+  if (!exercise) {
+    logger.debug({ userId, start }, 'Session has no experimental exercise');
+    return null;
+  }
+  const table = exercise === 'n-back' ? nBackRounds : relationalQuestions;
+  const [row] = await db.select({ ms: countedMs(table, start) }).from(table).where(eq(table.userId, userId));
+  logger.debug({ userId, start, exercise, ms: row!.ms }, 'Experimental exercise counted');
+  return inMinutes(row!.ms, EXPERIMENTAL.minutes);
 }
 
 /** One lesson finished in today's session is the whole part. Until then, it is as far as the lesson that is up. */
@@ -141,20 +170,22 @@ function coachingProgress(states: LessonStates, lesson: LessonName, start: Date 
 export async function todayOf(db: Database, logger: Logger, userId: string): Promise<Today> {
   const checks = await finishedChecks(db, logger, userId);
   const plan = await planFrom(db, logger, userId, checks);
-  const start = await currentStart(db, userId);
+  const session = await currentSession(db, userId);
   const states = await lessonStates(db, logger, userId);
   const lesson = nextLesson(states, plan.minutes);
-  const progress: Partial<Record<PartName, Progress>> = { coaching: coachingProgress(states, lesson, start) };
-  if (start) {
-    progress.mixed = await mixedSince(db, logger, userId, start);
-    progress.vocabulary = await vocabularySince(db, logger, userId, start);
+  const progress: Partial<Record<PartName, Progress | null>> = { coaching: coachingProgress(states, lesson, session?.startedAt ?? null) };
+  if (session) {
+    progress.mixed = await mixedSince(db, logger, userId, session);
+    progress.vocabulary = await vocabularySince(db, logger, userId, session);
+    progress.experimental = await experimentalSince(db, logger, userId, session);
   }
-  const parts = PARTS.map((part): Part => ({ ...part, ...(progress[part.name] ?? { done: 0, total: part.minutes, unit: 'minutes' }) }));
+  const parts = PARTS.filter(({ name }) => progress[name] !== null).map((part): Part => ({ ...part, ...(progress[part.name] ?? { done: 0, total: part.minutes, unit: 'minutes' }) }));
   const today = {
     isReady: checks.length > 0,
-    hasSession: start !== null,
-    isDone: parts.every(({ isBuilt, done, total }) => !isBuilt || done === total),
+    hasSession: session !== null,
+    isDone: parts.every(({ done, total }) => done === total),
     parts,
+    exercise: session?.exercise ?? null,
     lesson,
     plan,
     isFlat: isFlat(checks)
@@ -168,11 +199,11 @@ export function startSession(db: Database, logger: Logger, userId: string): Prom
   return db.transaction(async tx => {
     await lockUser(tx, logger, userId);
     if ((await finishedChecks(tx, logger, userId)).length === 0) refuse(logger, 'Session', 'no-first-check', { userId });
-    if (await currentStart(tx, userId)) {
+    if (await currentSession(tx, userId)) {
       logger.debug({ userId }, 'Session is going on already');
       return;
     }
-    const [session] = await tx.insert(trainingSessions).values({ userId }).returning();
-    logger.debug({ userId, sessionId: session!.id }, 'Session started');
+    const [session] = await tx.insert(trainingSessions).values({ userId, exercise: await takeTurn(tx, logger, userId) }).returning();
+    logger.debug({ userId, sessionId: session!.id, exercise: session!.exercise }, 'Session started');
   });
 }

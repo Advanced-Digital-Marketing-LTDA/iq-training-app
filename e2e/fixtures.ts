@@ -1,5 +1,8 @@
 import { expect, test as base } from '@playwright/test';
 
+/** An id that a request is logged under. */
+export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 type Options = {
   /** Response statuses a test expects, such as 404 on a missing page; any other status of 500 or more fails it. */
   allowedStatuses: number[];

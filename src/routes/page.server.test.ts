@@ -4,8 +4,9 @@ import { render } from 'svelte/server';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { User } from '#lib/server/accounts/sessions.js';
 import type { Connection } from '#lib/server/db/client.js';
-import { practiceQuestions, trainingSessions, users, vocabularyCards } from '#lib/server/db/schema.js';
+import { nBackRounds, practiceQuestions, relationalQuestions, trainingSessions, users, vocabularyCards } from '#lib/server/db/schema.js';
 import { connectWebDatabase } from '#lib/server/db/web.js';
+import type { Exercise } from '#lib/server/experimental/rotation.js';
 import type { Today } from '#lib/server/planner/session.js';
 import { answerQuestion, currentQuestion } from '#lib/server/practice/practice.js';
 import { answerCard, currentCard } from '#lib/server/vocabulary/reviews.js';
@@ -80,6 +81,14 @@ describe('a session that is done', () => {
       const { id } = await currentQuestion(web.db, logs.logger, user.id);
       await answerQuestion(web.db, logs.logger, user.id, id, 0);
       await web.db.update(practiceQuestions).set({ timeTakenMs: 300_000 }).where(eq(practiceQuestions.id, id));
+    }
+    expect(await html()).not.toContain('Done for today');
+    const { exercise } = (await pageOf(user)).today as { exercise: Exercise };
+    expect(await html()).toContain(`href="/exercise/${exercise}"`);
+    const done = { userId: user.id, level: 1, seed: 0, timeTakenMs: 300_000, answeredAt: sql`now()` };
+    for (let i = 0; i < 2; i++) {
+      if (exercise === 'n-back') await web.db.insert(nBackRounds).values({ ...done, placePresses: [], letterPresses: [], placeMistakes: 0, letterMistakes: 0 });
+      else await web.db.insert(relationalQuestions).values({ ...done, step: 0, choice: 0, isRight: true });
     }
     expect(await html()).toContain('Done for today');
     expect(await html()).not.toContain('<form');
