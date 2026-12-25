@@ -200,14 +200,17 @@ describe('signing in', () => {
     const { email } = await newUser();
     const invited = newEmail();
     await invite(db, log, ORIGIN, invited);
-    const time = async (address: string) => {
-      const started = performance.now();
-      for (let i = 0; i < 5; i++) await signIn(db, log, address, 'the wrong password');
-      return performance.now() - started;
-    };
-    await time(newEmail());
-    const usual = await time(email);
-    for (const address of [newEmail(), invited]) expect((await time(address)) / usual).toBeGreaterThan(0.5);
+    // The fastest of several tries, taken in turns, since other work on the machine can only make a try slower.
+    const fastest = new Map([email, newEmail(), invited].map(address => [address, Number.POSITIVE_INFINITY]));
+    for (let i = 0; i < 6; i++) {
+      for (const [address, best] of fastest) {
+        const started = performance.now();
+        await signIn(db, log, address, 'the wrong password');
+        fastest.set(address, Math.min(best, performance.now() - started));
+      }
+    }
+    const [usual, ...others] = fastest.values();
+    for (const other of others) expect(other / usual!).toBeGreaterThan(0.5);
   });
 
   it('clears away the sessions of this user that have expired', async () => {
