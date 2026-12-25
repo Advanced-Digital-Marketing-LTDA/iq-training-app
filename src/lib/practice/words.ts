@@ -1,17 +1,27 @@
 import type { Attribute, Figure } from '#lib/server/questions/figure.js';
 import type { PracticeType } from '#lib/server/practice/next-type.js';
-import type { ShownQuestion } from '#lib/server/practice/practice.js';
-import type { Cell, Clue, Contents, Fold, RuleUse, Statement } from '#lib/server/questions/question.js';
+import type { Cell, Clue, Contents, Fold, QuestionType, RuleUse, Statement } from '#lib/server/questions/question.js';
+import type { Shown } from '#lib/server/questions/shown.js';
+import { sayCards, sayCube } from './check-words.js';
+import { TURNING } from './symbols.js';
 
 /** What the user is asked to do. */
-export const TASKS: Record<PracticeType, string> = {
+export const TASKS: Record<QuestionType, string> = {
   'grid-puzzle': 'Which figure belongs in the empty place?',
   'number-series': 'What comes next?',
   'number-grid': 'Which number belongs in the empty place?',
   'mental-rotation': 'Which of these is the same shape, only turned?',
   'paper-folding': 'The paper is folded and then punched. Where are the holes when it is opened again?',
   syllogism: 'Which of these must be true?',
-  ordering: 'Who stands there?'
+  ordering: 'Who stands there?',
+  'figure-sequence': 'Which figure comes next?',
+  'odd-one-out': 'Which figure does not belong with the others?',
+  'missing-operator': 'Which signs make this true?',
+  'balance-puzzle': 'How many weigh the same?',
+  'shape-assembly': 'Which shape can be made from all the pieces?',
+  'cube-net': 'Which cube can be folded from this?',
+  'rule-testing': 'Which cards do you have to turn over to find out if the rule is broken?',
+  analogy: 'Which word fits?'
 };
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -43,7 +53,6 @@ const SIDES: Record<Fold['line'], Record<Fold['over'], string>> = {
 
 export const sayFold = ({ line, over }: Fold): string => `Fold the ${SIDES[line][over]} over`;
 
-const SHAPES = ['arrow', 'L', 'triangle', 'half circle', 'circle with a notch'];
 const SHADES = ['white', 'light', 'medium', 'dark', 'black'];
 /** The places around a figure, clockwise from the top. */
 const MARKS = ['top', 'top right', 'bottom right', 'bottom', 'bottom left', 'top left'];
@@ -51,33 +60,41 @@ const MARKS = ['top', 'top right', 'bottom right', 'bottom', 'bottom left', 'top
 /** A figure in words, for people who don't see it. */
 export function sayFigure({ shape, count, shade, angle, marks }: Figure): string {
   const places = MARKS.filter((_, place) => (marks >> place) & 1);
-  return [`${count} × ${SHAPES[shape]}`, SHADES[shade], `turned ${angle * 45} degrees`, ...(places.length > 0 ? [`marks at ${places.join(' and ')}`] : [])].join(', ');
+  return [`${count} × ${TURNING[shape]!.name}`, SHADES[shade], `turned ${angle * 45} degrees`, ...(places.length > 0 ? [`marks at ${places.join(' and ')}`] : [])].join(', ');
 }
 
 const sayCells = (cells: readonly Cell[]) => cells.map(({ x, y }) => `row ${y + 1} column ${x + 1}`).join('; ');
 
+export const sayShape = (cells: readonly Cell[]): string => `Squares at ${sayCells(cells)}`;
+export const sayHoles = (cells: readonly Cell[]): string => `Holes at ${sayCells(cells)}`;
+
 /** An option in words. The label of an option that is drawn, and the whole option otherwise. */
-export const SAY_OPTION: { [T in PracticeType]: (option: Contents[T]['option']) => string } = {
+const SAY_OPTION: { [T in QuestionType]: (option: Contents[T]['option'], prompt: Contents[T]['prompt']) => string } = {
   'grid-puzzle': sayFigure,
   'number-series': option => option.join(', '),
   'number-grid': String,
-  'mental-rotation': ({ cells, turn }) => `Squares at ${sayCells(cells)}, turned ${turn * 45} degrees`,
-  'paper-folding': option => `Holes at ${sayCells(option)}`,
+  'mental-rotation': ({ cells, turn }) => `${sayShape(cells)}, turned ${turn * 45} degrees`,
+  'paper-folding': sayHoles,
   syllogism: sayStatement,
-  ordering: option => option
+  ordering: option => option,
+  'figure-sequence': sayFigure,
+  'odd-one-out': sayFigure,
+  'missing-operator': option => option.join('  '),
+  'balance-puzzle': String,
+  'shape-assembly': sayShape,
+  'cube-net': sayCube,
+  'rule-testing': sayCards,
+  analogy: option => option
 };
 
-/** Any question of practice, before or after it is answered. */
-type AnyQuestion = Pick<ShownQuestion, 'type' | 'options'>;
-
-export function sayOption({ type, options }: AnyQuestion, index: number): string {
-  // The type of a question decides what its options are, which TypeScript can't follow through the table.
-  return (SAY_OPTION[type] as (option: unknown) => string)(options[index]);
+export function sayOption({ type, prompt, options }: Pick<Shown, 'type' | 'prompt' | 'options'>, index: number): string {
+  // The type of a question decides what its prompt and options are, which TypeScript can't follow through the table.
+  return (SAY_OPTION[type] as (option: unknown, prompt: unknown) => string)(options[index], prompt);
 }
 
-const DRAWN: ReadonlySet<PracticeType> = new Set(['grid-puzzle', 'mental-rotation', 'paper-folding']);
+const DRAWN: ReadonlySet<QuestionType> = new Set(['grid-puzzle', 'mental-rotation', 'paper-folding', 'figure-sequence', 'odd-one-out', 'shape-assembly', 'cube-net']);
 /** Whether the options are pictures. */
-export const isDrawn = (type: PracticeType): boolean => DRAWN.has(type);
+export const isDrawn = (type: QuestionType): boolean => DRAWN.has(type);
 
 const FEATURES: Record<Attribute, string> = { shape: 'shape', count: 'number of shapes', shade: 'shade', angle: 'angle', marks: 'marks' };
 

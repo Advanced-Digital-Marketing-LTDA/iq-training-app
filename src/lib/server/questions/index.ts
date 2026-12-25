@@ -19,7 +19,7 @@ import { drawSyllogism } from './syllogism.js';
 
 export { MAX_LEVEL, MIN_LEVEL, type Question, type QuestionType };
 
-const MAX_SEED = 2 ** 32 - 1;
+export const MAX_SEED = 2 ** 32 - 1;
 
 type Ask<T extends QuestionType> = (logger: Logger, level: number, seed: number) => QuestionOf<T>;
 
@@ -49,6 +49,8 @@ export type PracticeType = (typeof PRACTICE_TYPES)[number];
 export type PracticeQuestion = Extract<Question, { type: PracticeType }>;
 /** Kept out of practice, so a check measures reasoning and not familiarity with the question type. */
 export const CHECK_TYPES = ['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator', 'cube-net', 'shape-assembly', 'analogy', 'rule-testing'] as const satisfies QuestionType[];
+export type CheckType = (typeof CHECK_TYPES)[number];
+export type CheckQuestion = Extract<Question, { type: CheckType }>;
 
 /** The practice question that a type, level and seed always give. Refuses check types. */
 export function practiceQuestion(logger: Logger, type: string, level: number, seed: number): PracticeQuestion {
@@ -57,8 +59,8 @@ export function practiceQuestion(logger: Logger, type: string, level: number, se
 }
 
 /** The check question that a type, level and seed always give. Refuses practice types. */
-export function checkQuestion(logger: Logger, type: string, level: number, seed: number): Question {
-  return ask(logger, 'check', CHECK_TYPES, type, level, seed);
+export function checkQuestion(logger: Logger, type: string, level: number, seed: number): CheckQuestion {
+  return ask(logger, 'check', CHECK_TYPES, type, level, seed) as CheckQuestion;
 }
 
 function ask(logger: Logger, use: string, types: readonly QuestionType[], asked: string, level: number, seed: number): Question {

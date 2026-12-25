@@ -2,7 +2,7 @@
   import type { Contents } from '#lib/server/questions/question.js';
   import { foldSteps } from './paper.js';
   import PaperPicture from './PaperPicture.svelte';
-  import { SAY_OPTION, sayFold } from './words.js';
+  import { sayFold, sayHoles } from './words.js';
 
   let { size, folds, punches }: Contents['paper-folding']['prompt'] = $props();
   const steps = $derived(foldSteps(size, folds));
@@ -14,7 +14,7 @@
   {/each}
   <li>
     <PaperPicture {size} step={{ ...steps.at(-1)!, flap: [], gone: [] }} holes={punches} />
-    <span>{steps.length + 1}. Punch {punches.length === 1 ? 'a hole' : `${punches.length} holes`}<span class="sr-only">. {SAY_OPTION['paper-folding'](punches)}</span></span>
+    <span>{steps.length + 1}. Punch {punches.length === 1 ? 'a hole' : `${punches.length} holes`}<span class="sr-only">. {sayHoles(punches)}</span></span>
   </li>
 </ol>
 

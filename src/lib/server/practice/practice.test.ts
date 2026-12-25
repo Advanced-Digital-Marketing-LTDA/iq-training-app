@@ -112,8 +112,8 @@ describe('the current question', () => {
 
   it('needs a user', async () => {
     const nobody = '00000000-0000-4000-8000-000000000000';
-    await expect(currentQuestion(db, log, nobody)).rejects.toThrow(`No user ${nobody} to ask a practice question`);
-    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId: nobody, msg: 'Practice question asked for an unknown user' });
+    await expect(currentQuestion(db, log, nobody)).rejects.toThrow(`No user ${nobody} to ask a question`);
+    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId: nobody, msg: 'Question asked for an unknown user' });
   });
 
   it('fails loudly when an earlier question has a type that practice does not know', async () => {
@@ -228,7 +228,7 @@ describe('the explanation', () => {
     const userId = await newUser();
     const { id } = await currentQuestion(db, log, userId);
     await expect(explainQuestion(db, log, userId, id)).rejects.toMatchObject({ reason: 'not-answered' });
-    expect(logs.lines().at(-1)).toMatchObject({ level: 40, questionId: id, reason: 'not-answered', msg: 'Practice request refused' });
+    expect(logs.lines().at(-1)).toMatchObject({ level: 40, questionId: id, reason: 'not-answered', msg: 'Request refused' });
   });
 
   it('is what the answer gave', async () => {
