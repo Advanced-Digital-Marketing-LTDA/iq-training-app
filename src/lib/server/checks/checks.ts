@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { isRising } from '#lib/checks/words.js';
+import { isRising } from '../../checks/words.js';
 import { answerNow, lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { checkQuestions, checks } from '../db/schema.js';
