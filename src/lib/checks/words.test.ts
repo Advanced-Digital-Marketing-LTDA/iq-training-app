@@ -25,6 +25,11 @@ describe('points in words', () => {
     );
   });
 
+  it('do not call a trend clear that may just as well be none', () => {
+    expect(sayTrend({ points: 5, low: 0, high: 9 })).toBe('No clear change yet');
+    expect(sayTrend({ points: -5, low: -9, high: 0 })).toBe('No clear change yet');
+  });
+
   it('count one day as a day', () => {
     expect([1, 2].map(sayOpening)).toEqual(['Your next check opens in 1 day.', 'Your next check opens in 2 days.']);
   });

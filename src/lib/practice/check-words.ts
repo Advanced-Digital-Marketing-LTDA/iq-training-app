@@ -13,7 +13,7 @@ function sayCondition({ side, traits, join }: Condition): string {
   return `the ${side} ${said.join(` ${join} `)}${join === 'or' && traits.length > 1 ? ' (or both)' : ''}`;
 }
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The rule about the cards in a sentence. */
 export function sayCardRule({ form, first, second }: CardRule): string {

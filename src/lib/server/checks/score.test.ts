@@ -31,6 +31,64 @@ const users = Array.from({ length: USERS }, (_, i) => String(i));
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 describe('the trend over the checks', () => {
+  it('refuses checks it can’t score', () => {
+    const [first, second] = simulate('bad', () => 5, [0, 1]);
+    expect(() => trendOf([])).toThrow('No checks to score');
+    expect(() => trendOf([second!])).toThrow('The checks must start in week 0 and go up');
+    expect(() => trendOf([first!, second!, second!])).toThrow('The checks must start in week 0 and go up');
+    expect(() => trendOf([first!, { week: 1, answers: [] }])).toThrow('The check of week 1 has no answers');
+  });
+
+  it.each([true, false])('stays within bounds when every answer is the same (right: %s)', isRight => {
+    const answers = Array.from({ length: 20 }, (_, i) => ({ level: 1 + (i % 10), isSealed: false, options: 5, isRight }));
+    const { ability, gain } = trendOf([{ week: 0, answers }, { week: 1, answers }]);
+    expect(isRight ? ability > 10 : ability < 1).toBe(true);
+    expect(gain!.points).toBe(0);
+    expect(gain!.low).toBeLessThan(-10);
+    expect(gain!.high).toBeGreaterThan(10);
+  });
+
+  it('has no gain to tell of after one check', () => {
+    const trend = trendOf(simulate('new', () => 6, [0]));
+    expect(trend.gain).toBeNull();
+    expect(trend.checks).toHaveLength(1);
+    expect(trend.checks[0]!.points).toBe(0);
+  });
+
+  it('never falls when a wrong answer in the last check turns right', async () => {
+    const checks = simulate('monotone', steady(5, 5), [0, 1]);
+    const wrong = [...checks[1]!.answers.keys()].filter(i => !checks[1]!.answers[i]!.isRight);
+    const base = trendOf(checks);
+    await fc.assert(
+      fc.property(fc.constantFrom(...wrong), i => {
+        const better = trendOf([checks[0]!, { week: 1, answers: checks[1]!.answers.with(i, { ...checks[1]!.answers[i]!, isRight: true }) }]);
+        expect(better.ability).toBeGreaterThan(base.ability);
+        expect(better.gain!.points).toBeGreaterThanOrEqual(base.gain!.points);
+      }),
+      { numRuns: 20 }
+    );
+  }, 60_000);
+
+  it('gives the same result whatever order the answers of a check are in, and in whole points', async () => {
+    const checks = simulate('order', steady(5, 10), [0, 1, 2]);
+    await fc.assert(
+      fc.property(fc.shuffledSubarray([...checks[0]!.answers.keys()], { minLength: checks[0]!.answers.length }), order => {
+        const trend = trendOf([{ week: 0, answers: order.map(i => checks[0]!.answers[i]!) }, ...checks.slice(1)]);
+        expect(trend.gain).toEqual(trendOf(checks).gain);
+        for (const value of Object.values(trend.gain!)) expect(Number.isInteger(value)).toBe(true);
+      }),
+      { numRuns: 5 }
+    );
+  }, 60_000);
+
+  it('recovers where a simulated user stands', () => {
+    for (const ability of [3, 5.5, 8]) {
+      const errors = users.map(user => trendOf(simulate(user, () => ability, [0])).ability - ability);
+      expect(Math.abs(mean(errors))).toBeLessThan(0.15);
+      expect(mean(errors.map(Math.abs))).toBeLessThan(0.6);
+    }
+  }, 60_000);
+
   it.each([
     { points: 0, sealed: 0 },
     { points: 20, sealed: 0 },
@@ -46,26 +104,11 @@ describe('the trend over the checks', () => {
     expect(width).toBeLessThan(22);
   }, 60_000);
 
-  it('recovers where a simulated user stands', () => {
-    for (const ability of [3, 5.5, 8]) {
-      const errors = users.map(user => trendOf(simulate(user, () => ability, [0])).ability - ability);
-      expect(Math.abs(mean(errors))).toBeLessThan(0.15);
-      expect(mean(errors.map(Math.abs))).toBeLessThan(0.6);
-    }
-  }, 60_000);
-
   it('has a range that gets narrower with more checks', () => {
     const width = (weeks: number[]) => mean(users.slice(0, 20).map(user => trendOf(simulate(user, () => 5.5, weeks)).gain!).map(({ low, high }) => high - low));
     expect(width(WEEKS)).toBeLessThan(width([0, 12]));
     expect(width([0, 12])).toBeLessThan(width([0, 1]));
   }, 60_000);
-
-  it('has no gain to tell of after one check', () => {
-    const trend = trendOf(simulate('new', () => 6, [0]));
-    expect(trend.gain).toBeNull();
-    expect(trend.checks).toHaveLength(1);
-    expect(trend.checks[0]!.points).toBe(0);
-  });
 
   it('places each check on its own by the points above the start, with its range', () => {
     const jump = (week: number) => (week < 6 ? 4 : 7);
@@ -108,47 +151,4 @@ describe('the trend over the checks', () => {
     expect(gains.filter(({ low, high }) => low <= 10 && 10 <= high).length).toBeGreaterThanOrEqual(22);
     expect(Math.abs(mean(gains.map(({ points }) => points)) - 10)).toBeLessThan(4);
   }, 60_000);
-
-  it('gives the same result whatever order the answers of a check are in, and in whole points', async () => {
-    const checks = simulate('order', steady(5, 10), [0, 1, 2]);
-    await fc.assert(
-      fc.property(fc.shuffledSubarray([...checks[0]!.answers.keys()], { minLength: checks[0]!.answers.length }), order => {
-        const trend = trendOf([{ week: 0, answers: order.map(i => checks[0]!.answers[i]!) }, ...checks.slice(1)]);
-        expect(trend.gain).toEqual(trendOf(checks).gain);
-        for (const value of Object.values(trend.gain!)) expect(Number.isInteger(value)).toBe(true);
-      }),
-      { numRuns: 5 }
-    );
-  }, 60_000);
-
-  it('never falls when a wrong answer in the last check turns right', async () => {
-    const checks = simulate('monotone', steady(5, 5), [0, 1]);
-    const wrong = [...checks[1]!.answers.keys()].filter(i => !checks[1]!.answers[i]!.isRight);
-    const base = trendOf(checks);
-    await fc.assert(
-      fc.property(fc.constantFrom(...wrong), i => {
-        const better = trendOf([checks[0]!, { week: 1, answers: checks[1]!.answers.with(i, { ...checks[1]!.answers[i]!, isRight: true }) }]);
-        expect(better.ability).toBeGreaterThan(base.ability);
-        expect(better.gain!.points).toBeGreaterThanOrEqual(base.gain!.points);
-      }),
-      { numRuns: 20 }
-    );
-  }, 60_000);
-
-  it.each([true, false])('stays within bounds when every answer is the same (right: %s)', isRight => {
-    const answers = Array.from({ length: 20 }, (_, i) => ({ level: 1 + (i % 10), isSealed: false, options: 5, isRight }));
-    const { ability, gain } = trendOf([{ week: 0, answers }, { week: 1, answers }]);
-    expect(isRight ? ability > 10 : ability < 1).toBe(true);
-    expect(gain!.points).toBe(0);
-    expect(gain!.low).toBeLessThan(-10);
-    expect(gain!.high).toBeGreaterThan(10);
-  });
-
-  it('refuses checks it can’t score', () => {
-    const [first, second] = simulate('bad', () => 5, [0, 1]);
-    expect(() => trendOf([])).toThrow('No checks to score');
-    expect(() => trendOf([second!])).toThrow('The checks must start in week 0 and go up');
-    expect(() => trendOf([first!, second!, second!])).toThrow('The checks must start in week 0 and go up');
-    expect(() => trendOf([first!, { week: 1, answers: [] }])).toThrow('The check of week 1 has no answers');
-  });
 });

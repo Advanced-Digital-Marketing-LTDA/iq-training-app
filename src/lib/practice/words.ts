@@ -2,7 +2,7 @@ import type { Attribute, Figure } from '#lib/server/questions/figure.js';
 import type { PracticeType } from '#lib/server/practice/next-type.js';
 import type { Cell, Clue, Contents, Fold, QuestionType, RuleUse, Statement } from '#lib/server/questions/question.js';
 import type { Shown } from '#lib/server/questions/shown.js';
-import { sayCards, sayCube } from './check-words.js';
+import { capital, sayCards, sayCube } from './check-words.js';
 import { TURNING } from './symbols.js';
 
 /** What the user is asked to do. */
@@ -23,8 +23,6 @@ export const TASKS: Record<QuestionType, string> = {
   'rule-testing': 'Which cards do you have to turn over to find out if the rule is broken?',
   analogy: 'Which word fits?'
 };
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function sayStatement({ form, subject, object }: Statement): string {
   if (form === 'some-not') return `Some ${subject} are not ${object}`;

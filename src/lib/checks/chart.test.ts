@@ -45,6 +45,12 @@ describe('the chart of the trend', () => {
         }
         expect(points.map(({ value }) => value)).toContain(0);
         expect(points.length).toBeLessThanOrEqual(10);
+        // The lines are as close together as they can be without crowding the chart, and spread over most of it.
+        const span = Math.max(0, ...trend.checks.map(({ high }) => high)) - Math.min(0, ...trend.checks.map(({ low }) => low));
+        expect(points[1]!.value - points[0]!.value).toBe([10, 20].find(step => span / step <= 6) ?? 50);
+        expect(points[0]!.y - points.at(-1)!.y).toBeGreaterThan(SIZE.height * 0.8);
+        expect(weeks.at(-1)!.x - weeks[0]!.x).toBeGreaterThan(SIZE.width * 0.7);
+        expect(weeks[0]!.x).toBeGreaterThan(points[0]!.x + 20);
         expect(weeks.at(-1)!.value).toBeGreaterThanOrEqual(12);
         for (const { x } of weeks) expect(x).toBeLessThan(SIZE.width);
       })
