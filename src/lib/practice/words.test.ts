@@ -4,7 +4,7 @@ import { CHECK_TYPES, PRACTICE_TYPES, type Question } from '#lib/server/question
 import type { Condition, Fold } from '#lib/server/questions/question.js';
 import { draw, forAnyQuestion, practiceQuestion } from '#lib/server/testing/questions.js';
 import { sayCardRule } from './check-words.js';
-import { sayClue, sayFigure, sayFold, sayOption, sayRule, sayStatement } from './words.js';
+import { sayAttendanceClue, sayClue, sayFigure, sayFold, sayOption, sayPointsClue, sayRule, sayStatement } from './words.js';
 
 const sayOptions = (question: Question) => question.options.map((_, index) => sayOption(question, index));
 
@@ -82,6 +82,47 @@ describe('ordering clues in words', () => {
       expect(new Set(fitting.map(line => line[prompt.place - 1]))).toEqual(new Set([options[answer]]));
     });
   }, 60_000);
+});
+
+/** Reads "Ana is not coming" back as a test for who comes. */
+function reads(said: string): (coming: ReadonlySet<string>) => boolean {
+  const [, name, not] = /^(\w+) is (not )?coming$/.exec(said)!;
+  return coming => coming.has(name!) === (not === undefined);
+}
+
+describe('clues about who is coming in words', () => {
+  it('lead a careful reader to the right answer', async () => {
+    await forAnyQuestion((level, seed) => {
+      const question = draw('deduction', level, seed);
+      const said = question.prompt.clues.map(sayAttendanceClue);
+      const tests = said.map(sentence => {
+        const [, one, two] = /^If (.*), then (.*)\.$/.exec(sentence) ?? /^(.*), or (.*), or both\.$/.exec(sentence) ?? /^It can’t be that (.*) and (.*)\.$/.exec(sentence) ?? /^(.*)\.$/.exec(sentence)!;
+        const first = reads(one!);
+        if (two === undefined) return first;
+        const second = reads(two);
+        if (sentence.startsWith('If')) return (coming: ReadonlySet<string>) => !first(coming) || second(coming);
+        if (sentence.startsWith('It')) return (coming: ReadonlySet<string>) => !first(coming) || !second(coming);
+        return (coming: ReadonlySet<string>) => first(coming) || second(coming);
+      });
+      const people = [...new Set(said.join(' ').match(/\w+(?= is )/g))];
+      const guests = Array.from({ length: 2 ** people.length }, (_, bits) => new Set(people.filter((_, i) => (bits >> i) & 1))).filter(coming => tests.every(test => test(coming)));
+      const isSure = sayOptions(question).map(option => guests.every(reads(option)));
+      expect(isSure).toEqual(question.options.map((_, index) => index === question.answer));
+    });
+  }, 60_000);
+});
+
+describe('clues about points in words', () => {
+  it('say who has more, and by how much', () => {
+    const pair = { name: 'Ana', other: 'Ben' };
+    expect([
+      sayPointsClue({ kind: 'more', ...pair, by: 3 }), sayPointsClue({ kind: 'fewer', ...pair, by: 1 }), sayPointsClue({ kind: 'more', ...pair, by: 1 }), sayPointsClue({ kind: 'times', ...pair, times: 2 }), sayPointsClue({ kind: 'times', ...pair, times: 3 }),
+      sayPointsClue({ kind: 'total', names: ['Ana', 'Ben'], total: 30 }), sayPointsClue({ kind: 'known', name: 'Ana', points: 12 }), sayPointsClue({ kind: 'known', name: 'Ana', points: 1 })
+    ]).toEqual([
+      'Ana has 3 more points than Ben.', 'Ana has 1 fewer point than Ben.', 'Ana has 1 more point than Ben.', 'Ana has twice as many points as Ben.', 'Ana has 3 times as many points as Ben.',
+      'Ana and Ben have 30 points together.', 'Ana has 12 points.', 'Ana has 1 point.'
+    ]);
+  });
 });
 
 describe('a fold in words', () => {

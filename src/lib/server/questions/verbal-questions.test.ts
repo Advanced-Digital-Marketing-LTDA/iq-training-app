@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cannotBeGuessed, draw, forAnyQuestion, levels } from '../testing/questions.js';
 import { RELATIONS } from './analogy.js';
 import type { Question } from './index.js';
+import { NOUN_FIELDS, VERB_FIELDS } from './odd-word-out.js';
 
 // These tests solve each question by going through every possible case, and share no rule code with the app.
 type Prompt<T extends Question['type']> = Extract<Question, { type: T }>['prompt'];
@@ -162,6 +163,154 @@ describe('ordering', () => {
     // At level 1 the few clues have to be about the person who stands there, often in the middle of the line.
     cannotBeGuessed('ordering', level, { 'most mentioned': mentions, 'least mentioned': (name, options, prompt) => -mentions(name, options, prompt) }, level === 1 ? 0.6 : 0.42);
   }, 60_000);
+});
+
+describe('deduction', () => {
+  type Clue = Prompt<'deduction'>['clues'][number];
+  type Attendance = Clue['first'];
+  const peopleIn = (clues: Clue[]) => [...new Set(clues.flatMap(clue => ('second' in clue ? [clue.first.name, clue.second.name] : [clue.first.name])))];
+
+  /** Everyone who comes, in each way that the clues allow. */
+  function guestLists(people: string[], clues: Clue[]): string[][] {
+    const lists = range(0, 2 ** people.length - 1).map(bits => people.filter((_, i) => (bits >> i) & 1));
+    return lists.filter(list => clues.every(clue => {
+      const one = isTrue(clue.first, list);
+      if (clue.form === 'fact') return one;
+      const two = isTrue(clue.second, list);
+      return { if: !one || two, either: one || two, 'not-both': !(one && two) }[clue.form];
+    }));
+  }
+  const isTrue = ({ name, isComing }: Attendance, list: string[]) => list.includes(name) === isComing;
+
+  it('has one option that is true whoever comes, as far as the clues allow', async () => {
+    await forAnyQuestion((level, seed) => {
+      const { prompt: { clues }, options, answer } = draw('deduction', level, seed);
+      const name = `level ${level} seed ${seed}`;
+      const lists = guestLists(peopleIn(clues), clues);
+      expect(lists.length, name).toBeGreaterThan(0);
+      expect(options.flatMap((option, i) => (lists.every(list => isTrue(option, list)) ? [i] : [])), name).toEqual([answer]);
+      // Two people, each coming and not coming. The clues leave the other person open.
+      expect(options, name).toHaveLength(4);
+      const other = options.filter(option => option.name !== options[answer]!.name);
+      expect(other.map(({ isComing }) => isComing).toSorted(), name).toEqual([false, true]);
+      expect(new Set(other.map(option => option.name)).size, name).toBe(1);
+      for (const option of other) expect(lists.some(list => isTrue(option, list)), name).toBe(true);
+    });
+  }, 60_000);
+
+  it('needs every clue but the one about the other person, which has the form of the last step', async () => {
+    await forAnyQuestion((level, seed) => {
+      const { prompt: { clues }, options, answer } = draw('deduction', level, seed);
+      const name = `level ${level} seed ${seed}`;
+      const right = options[answer]!;
+      const other = options.find(option => option.name !== right.name)!.name;
+      const spare = clues.filter((_, left) => guestLists(peopleIn(clues), clues.toSpliced(left, 1)).every(list => isTrue(right, list)));
+      expect(spare, name).toHaveLength(1);
+      expect(peopleIn(spare), name).toContain(other);
+      const last = clues.filter(clue => clue !== spare[0] && peopleIn([clue]).includes(right.name));
+      expect(last.map(({ form }) => form), name).toEqual(spare.map(({ form }) => form));
+    });
+  }, 60_000);
+
+  it('grows harder by more steps and harder kinds, which add up to the level', () => {
+    const costs: Record<string, number> = { forward: 1, backward: 2, either: 2, 'not-both': 2 };
+    const used = new Set<string>();
+    for (const level of levels) {
+      for (let seed = 0; seed < SEEDS; seed++) {
+        const { prompt: { clues }, rules } = draw('deduction', level, seed);
+        const known = clues.filter(({ form }) => form === 'fact').map(({ first }) => first);
+        expect(known).toHaveLength(1);
+        const steps: string[] = [];
+        // Goes on from each person that is known, by hand rules instead of guest lists.
+        for (const { name, isComing } of known) {
+          for (const clue of clues) {
+            if (clue.form === 'fact') continue;
+            for (const [here, there] of [[clue.first, clue.second], [clue.second, clue.first]] as const) {
+              if (here.name !== name || known.some(person => person.name === there.name)) continue;
+              const holds = here.isComing === isComing;
+              const step = clue.form === 'if' ? (here === clue.first ? holds && 'forward' : !holds && 'backward') : clue.form === 'either' ? !holds && 'either' : holds && 'not-both';
+              if (!step) continue;
+              steps.push(step);
+              known.push({ name: there.name, isComing: clue.form === 'not-both' || step === 'backward' ? !there.isComing : there.isComing });
+            }
+          }
+        }
+        expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(steps);
+        expect(total(steps, costs)).toBe(level);
+        for (const step of steps) used.add(step);
+      }
+    }
+    expect([...used].sort()).toEqual(Object.keys(costs).sort());
+  }, 60_000);
+
+  it.each(levels)('cannot be guessed from who the clues mention, or how, at level %i', level => {
+    const said = ({ name, isComing }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) =>
+      clues.filter(clue => 'second' in clue && [clue.first, clue.second].some(person => person.name === name && person.isComing === isComing)).length;
+    const mentions = ({ name }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => clues.filter(clue => peopleIn([clue]).includes(name)).length;
+    const early = ({ name }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => -clues.findIndex(clue => peopleIn([clue]).includes(name));
+    cannotBeGuessed('deduction', level, { coming: ({ isComing }) => Number(isComing), 'not coming': ({ isComing }) => Number(!isComing), 'most mentioned': mentions, 'mentioned first': early, 'mentioned last': (option, options, prompt) => -early(option, options, prompt) }, 0.36);
+    // The words of an option come up in a clue for the right one and for the open one, so this can't do better than half.
+    cannotBeGuessed('deduction', level, { 'said in a clue': said, 'not said in a clue': (option, options, prompt) => -said(option, options, prompt) }, 0.501);
+  }, 60_000);
+});
+
+describe('odd word out', () => {
+  const kinds = [NOUN_FIELDS, VERB_FIELDS];
+  const homes = kinds.flatMap((fields, kind) => Object.entries(fields).flatMap(([field, groups]) => Object.entries(groups).flatMap(([group, { common, rare }]) => [...common.map(word => ({ word, kind, field, group, isRare: false })), ...rare.map(word => ({ word, kind, field, group, isRare: true }))])));
+  const homeOf = (word: string) => homes.find(home => home.word === word)!;
+
+  it('has groups that share no word with each other, or with the word pairs kept for the checks', () => {
+    const words = homes.map(({ word }) => word);
+    expect(words.filter((word, i) => words.indexOf(word) !== i)).toEqual([]);
+    const kept = new Set(Object.values(RELATIONS).flatMap(({ pairs }) => pairs.flat(2)));
+    expect(words.filter(word => kept.has(word))).toEqual([]);
+  });
+
+  it('has four words that belong together and one that does not, by the rules that add up to the level', async () => {
+    const costs: Record<string, number> = { 'other-field': 1, 'wide-group': 3, 'same-field': 5, 'rare-word': 1 };
+    await forAnyQuestion((level, seed) => {
+      const { prompt: { words }, options, answer, rules } = draw('odd-word-out', level, seed);
+      const name = `level ${level} seed ${seed}`;
+      expect(options, name).toEqual(words);
+      expect(new Set(words).size, name).toBe(5);
+      const all = words.map(homeOf);
+      const odd = all[answer]!;
+      const others = all.filter(home => home !== odd);
+      const [first] = others;
+      const isWide = new Set(others.map(({ group }) => group)).size > 1;
+      expect(new Set(others.map(({ field }) => field)).size, name).toBe(1);
+      expect(others.map(({ group }) => group), name).not.toContain(odd.group);
+      // All five are the same part of speech.
+      expect(new Set(all.map(({ kind }) => kind)).size, name).toBe(1);
+      if (isWide) expect(odd.field, name).not.toBe(first!.field);
+      const closeness = isWide ? 'wide-group' : odd.field === first!.field ? 'same-field' : 'other-field';
+      const seen = [closeness, ...all.filter(({ isRare }) => isRare).map(() => 'rare-word')];
+      expect(rules.map(({ rule }) => rule), name).toEqual([isWide ? first!.field : first!.group, ...seen]);
+      expect(total(seen, costs), name).toBe(level);
+    });
+  });
+
+  it('spreads the four words of a wide group over all the groups it has', () => {
+    for (let seed = 0; seed < 300; seed++) {
+      const { options, answer, rules } = draw('odd-word-out', 3, seed);
+      if (!rules.some(({ rule }) => rule === 'wide-group')) continue;
+      const others = options.filter((_, i) => i !== answer).map(homeOf);
+      const { kind, field } = others[0]!;
+      expect(new Set(others.map(({ group }) => group)).size).toBe(Math.min(4, Object.keys(kinds[kind]![field]!).length));
+    }
+  });
+
+  it('uses every group and every field', () => {
+    const used = new Set(levels.flatMap(level => range(0, 199).map(seed => draw('odd-word-out', level, seed).rules[0]!.rule)));
+    expect([...used].sort()).toEqual([...new Set(homes.flatMap(({ field, group }) => [field, group]))].sort());
+  });
+
+  it.each(levels)('cannot be guessed from the length or the letters of the words at level %i', level => {
+    cannotBeGuessed('odd-word-out', level, {
+      longest: word => word.length, shortest: word => -word.length, 'first in the alphabet': word => -word.charCodeAt(0),
+      'only rare or common word': (word, words) => -words.filter(other => homeOf(other).isRare === homeOf(word).isRare).length
+    }, 0.34);
+  });
 });
 
 describe('rule-testing', () => {

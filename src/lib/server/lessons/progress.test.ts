@@ -30,26 +30,26 @@ const areasIn = (names: LessonName[]) => names.map(name => LESSONS[name].area);
 
 describe('the next lesson', () => {
   it('goes through all four areas in turn, in the order the lessons have within each', () => {
-    const names = follow(20, EVEN);
+    const names = follow(LESSON_NAMES.length, EVEN);
     expect(new Set(names)).toEqual(new Set(LESSON_NAMES));
     for (let i = 0; i < 16; i += 4) expect(new Set(areasIn(names.slice(i, i + 4)))).toEqual(new Set(AREA_NAMES));
     for (const area of AREA_NAMES) expect(names.filter(name => LESSONS[name].area === area)).toEqual(LESSON_NAMES.filter(name => LESSONS[name].area === area));
   });
 
-  it('comes more often from an area with more minutes, and every lesson still comes once in twenty', async () => {
+  it('comes more often from an area with more minutes, and every lesson still comes once before any comes again', async () => {
     expect(areasIn(follow(8, { ...EVEN, numbers: 16, logic: 5 })).filter(area => area === 'numbers').length).toBeGreaterThan(2);
     const minutes = fc.integer({ min: 1, max: 30 });
     await fc.assert(
       fc.property(fc.record({ patterns: minutes, numbers: minutes, spatial: minutes, logic: minutes }), shares => {
-        expect(new Set(follow(20, shares)).size).toBe(20);
+        expect(new Set(follow(LESSON_NAMES.length, shares))).toEqual(new Set(LESSON_NAMES));
       })
     );
   });
 
   it('starts over with the lesson that had the fewest right answers, once all are finished', () => {
     const rightIn = (name: LessonName) => (name === 'no' ? 2 : name === 'corner-fold' ? 5 : 8);
-    expect(follow(22, EVEN, rightIn).slice(20)).toEqual(['no', 'corner-fold']);
-    expect(new Set(follow(40, EVEN, rightIn).slice(20)).size).toBe(20);
+    expect(follow(LESSON_NAMES.length + 2, EVEN, rightIn).slice(LESSON_NAMES.length)).toEqual(['no', 'corner-fold']);
+    expect(new Set(follow(2 * LESSON_NAMES.length, EVEN, rightIn).slice(LESSON_NAMES.length))).toEqual(new Set(LESSON_NAMES));
   });
 
   it('is the one that is under way, and the latest of these when there are several', () => {

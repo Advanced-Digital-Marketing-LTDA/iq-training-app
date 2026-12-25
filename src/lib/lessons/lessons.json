@@ -141,6 +141,34 @@
       "Last row: 4 + 12 = 16, and 5 more make 21."
     ]
   },
+  "points-line": {
+    "title": "Put everyone on one line",
+    "steps": [
+      "Start with someone whose points you know. When nobody’s are given, start with anyone and call their points 0.",
+      "Follow the clues from there, one person at a time. “3 fewer than” means 3 below the other.",
+      "“Twice as many” multiplies: double the smaller one, or halve the bigger one.",
+      "When everyone has a number, put them in order and read the place you are asked for."
+    ],
+    "worked": [
+      "Olga has 12 points. That is 6 fewer than Rosa, so Rosa has 18.",
+      "Rosa has twice as many as Noah, so Noah has 9. Rosa has 3 more than Jack, so Jack has 15.",
+      "In order: 18, 15, 12, 9. Noah has the fewest points."
+    ]
+  },
+  "points-total": {
+    "title": "Split a total",
+    "steps": [
+      "Find the two people whose points are given together, and the difference between them.",
+      "Take the difference away from the total. What is left is twice the smaller number.",
+      "Halve it to get the smaller one, and add the difference to get the bigger one.",
+      "Follow the other clues from there, and compare with everyone else."
+    ],
+    "worked": [
+      "Ivy and Dan have 48 together, and Dan has 8 fewer. 48 − 8 = 40, and half of that is 20. So Dan has 20 and Ivy has 28.",
+      "Jack has 5 fewer than Ivy, so Jack has 23.",
+      "Mia has 36, the most points."
+    ]
+  },
   "mirror-image": {
     "title": "Turned or flipped",
     "steps": [
@@ -279,6 +307,48 @@
       "Some swimmers are not farmers. Picture one swimmer who is not a farmer.",
       "All golfers are farmers, so this swimmer can’t be a golfer.",
       "So some swimmers are not golfers. “Some farmers are not swimmers” turns the first statement around, so it does not have to be true."
+    ]
+  },
+  "if-then": {
+    "title": "What “if” tells you",
+    "steps": [
+      "Start from the plain fact, and look for an “if” clue about the same person.",
+      "When the “if” part is true, the “then” part is true too.",
+      "When the “then” part is false, the “if” part is false too.",
+      "The other two ways tell you nothing: a true “then” part, or a false “if” part. Leave that clue and try the next one."
+    ],
+    "worked": [
+      "Dan is coming. “If Ben is not coming, then Dan is not coming” has a false “then” part, so its “if” part is false too: Ben is coming.",
+      "“If Ben is coming, then Sam is not coming” has a true “if” part, so Sam is not coming.",
+      "“If Kira is not coming, then Ben is coming” has a true “then” part. That tells you nothing about Kira."
+    ]
+  },
+  "either-or": {
+    "title": "Cross out one of two",
+    "steps": [
+      "With “A, or B, or both”, at least one part is true. When one part is false, the other must be true.",
+      "With “It can’t be that A and B”, at least one part is false. When one part is true, the other must be false.",
+      "Check which case you have before you use the clue. In the other case it tells you nothing.",
+      "Go on from what you found to the next clue."
+    ],
+    "worked": [
+      "Paul is coming, so in “Paul is not coming, or Ivy is not coming, or both” the first part is false. The second must be true: Ivy is not coming.",
+      "“It can’t be that Sam is not coming and Ivy is not coming”: the second part is true, so the first is false. Sam is coming.",
+      "“It can’t be that Leo is not coming and Ivy is coming”: the second part is already false, so this tells you nothing about Leo."
+    ]
+  },
+  "word-groups": {
+    "title": "Find the narrowest group",
+    "steps": [
+      "Say what each word is, in one or two words.",
+      "Look for a group that holds exactly four of them.",
+      "If all five fit, the group is too wide. Take a narrower one, such as birds instead of animals.",
+      "When you don’t know a word, sort the others first. They often settle the group."
+    ],
+    "worked": [
+      "All five are animals, so that group is too wide.",
+      "A penguin, a parrot, a sparrow and a finch are birds.",
+      "A crocodile is a reptile, so it does not belong."
     ]
   }
 }

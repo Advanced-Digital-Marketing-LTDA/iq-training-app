@@ -1,0 +1,59 @@
+{
+  "nouns": {
+    "animals": {
+      "bird": { "common": ["eagle", "sparrow", "penguin", "parrot"], "rare": ["heron", "finch", "kestrel", "starling"] },
+      "insect": { "common": ["ant", "wasp", "beetle", "mosquito"], "rare": ["earwig", "weevil", "termite", "locust"] },
+      "reptile": { "common": ["lizard", "crocodile", "tortoise", "snake"], "rare": ["gecko", "iguana", "chameleon", "terrapin"] },
+      "dog": { "common": ["poodle", "beagle", "spaniel", "bulldog"], "rare": ["whippet", "mastiff", "dachshund", "borzoi"] }
+    },
+    "food": {
+      "vegetable": { "common": ["onion", "cabbage", "broccoli", "spinach"], "rare": ["parsnip", "artichoke", "turnip", "kohlrabi"] },
+      "fruit": { "common": ["banana", "strawberry", "pineapple", "peach"], "rare": ["apricot", "papaya", "quince", "guava"] },
+      "herb": { "common": ["parsley", "basil", "thyme", "rosemary"], "rare": ["tarragon", "chervil", "marjoram", "coriander"] },
+      "pasta": { "common": ["spaghetti", "macaroni", "lasagna", "ravioli"], "rare": ["linguine", "tagliatelle", "vermicelli", "fettuccine"] }
+    },
+    "clothing": {
+      "hat": { "common": ["beret", "bonnet", "sombrero", "turban"], "rare": ["trilby", "fedora", "homburg", "deerstalker"] },
+      "footwear": { "common": ["boot", "sandal", "slipper", "sneaker"], "rare": ["moccasin", "espadrille", "brogue", "clog"] },
+      "coat": { "common": ["raincoat", "jacket", "overcoat", "blazer"], "rare": ["anorak", "cagoule", "mackintosh", "greatcoat"] },
+      "jewelry": { "common": ["necklace", "bracelet", "earring", "brooch"], "rare": ["bangle", "choker", "tiepin", "cufflink"] }
+    },
+    "instruments": {
+      "strings": { "common": ["guitar", "violin", "cello", "banjo"], "rare": ["lute", "zither", "mandolin", "balalaika"] },
+      "wind": { "common": ["flute", "trumpet", "clarinet", "trombone"], "rare": ["bassoon", "oboe", "piccolo", "bugle"] },
+      "percussion": { "common": ["drum", "cymbal", "gong", "tambourine"], "rare": ["marimba", "glockenspiel", "maraca", "vibraphone"] }
+    },
+    "vehicles": {
+      "boat": { "common": ["canoe", "ferry", "kayak", "rowboat"], "rare": ["dinghy", "catamaran", "gondola", "coracle"] },
+      "car": { "common": ["taxi", "limousine", "jeep", "ambulance"], "rare": ["hatchback", "roadster", "coupe", "jalopy"] },
+      "aircraft": { "common": ["helicopter", "glider", "airliner", "airship"], "rare": ["biplane", "seaplane", "zeppelin", "autogyro"] }
+    },
+    "jobs": {
+      "doctor": { "common": ["surgeon", "psychiatrist", "dermatologist", "cardiologist"], "rare": ["oncologist", "podiatrist", "radiologist", "urologist"] },
+      "scientist": { "common": ["biologist", "physicist", "geologist", "botanist"], "rare": ["entomologist", "ornithologist", "seismologist", "paleontologist"] },
+      "musician": { "common": ["pianist", "drummer", "guitarist", "singer"], "rare": ["cellist", "flautist", "harpist", "percussionist"] }
+    },
+    "feelings": {
+      "happiness": { "common": ["joy", "merriment", "happiness", "cheerfulness"], "rare": ["elation", "euphoria", "mirth", "jubilation"] },
+      "sadness": { "common": ["sadness", "sorrow", "grief", "misery"], "rare": ["melancholy", "despondency", "woe", "dejectedness"] },
+      "fear": { "common": ["fear", "terror", "panic", "horror"], "rare": ["trepidation", "foreboding", "dread", "apprehension"] },
+      "anger": { "common": ["anger", "rage", "fury", "annoyance"], "rare": ["ire", "wrath", "indignation", "exasperation"] }
+    },
+    "buildings": {
+      "house": { "common": ["cottage", "bungalow", "villa", "mansion"], "rare": ["chalet", "hacienda", "maisonette", "dacha"] },
+      "worship": { "common": ["church", "mosque", "temple", "cathedral"], "rare": ["synagogue", "basilica", "pagoda", "minster"] },
+      "shop": { "common": ["bakery", "bookshop", "pharmacy", "toyshop"], "rare": ["haberdashery", "delicatessen", "patisserie", "perfumery"] }
+    }
+  },
+  "verbs": {
+    "movement": {
+      "walk": { "common": ["stroll", "march", "stride", "tiptoe"], "rare": ["amble", "saunter", "trudge", "traipse"] },
+      "run": { "common": ["sprint", "jog", "rush", "trot"], "rare": ["scurry", "scamper", "lope", "scuttle"] },
+      "jump": { "common": ["leap", "hop", "bounce", "skip"], "rare": ["vault", "leapfrog", "hurdle", "caper"] }
+    },
+    "voice": {
+      "laugh": { "common": ["giggle", "chuckle", "cackle", "snicker"], "rare": ["guffaw", "chortle", "titter", "cachinnate"] },
+      "shout": { "common": ["yell", "scream", "shriek", "bellow"], "rare": ["holler", "screech", "whoop", "caterwaul"] }
+    }
+  }
+}

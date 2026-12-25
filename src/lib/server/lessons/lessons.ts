@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { AreaName } from '../questions/areas.js';
 import { MAX_SEED, type PracticeQuestion, practiceQuestion, type PracticeType } from '../questions/index.js';
+import { SHARED_NAMES } from '../questions/odd-word-out.js';
 import type { Random } from '../questions/random.js';
 
 type RulesByType = Partial<Record<PracticeType, readonly string[]>>;
@@ -37,6 +38,8 @@ export const LESSONS = {
   'two-series': { area: 'numbers', teaches: { 'number-series': ['interleave'] }, asks: { 'number-series': levels(3, 7) }, example: { type: 'number-series', level: 5, seed: 1 } },
   'from-before': { area: 'numbers', teaches: { 'number-series': ['sum-of-two', 'multiply-add'] }, asks: { 'number-series': levels(4, 10) }, example: { type: 'number-series', level: 5, seed: 9 } },
   'combine-line': { area: 'numbers', teaches: { 'number-grid': ['sum', 'difference', 'product', 'then-add', 'then-multiply', 'weighted'] }, asks: { 'number-grid': levels(2, 10) }, example: { type: 'number-grid', level: 5, seed: 2 } },
+  'points-line': { area: 'numbers', teaches: { comparison: ['more', 'times'] }, asks: { comparison: levels(1, 7) }, example: { type: 'comparison', level: 3, seed: 2 } },
+  'points-total': { area: 'numbers', teaches: { comparison: ['total'] }, asks: { comparison: levels(4, 10) }, example: { type: 'comparison', level: 4, seed: 0 } },
   'mirror-image': { area: 'spatial', teaches: { 'mental-rotation': ['mirror-image'] }, asks: { 'mental-rotation': levels(1, 10) }, asksAny: true, example: { type: 'mental-rotation', level: 3, seed: 1 } },
   'count-arms': { area: 'spatial', teaches: { 'mental-rotation': ['other-shape'] }, asks: { 'mental-rotation': levels(1, 10) }, asksAny: true, example: { type: 'mental-rotation', level: 4, seed: 1 } },
   'straight-fold': { area: 'spatial', teaches: { 'paper-folding': ['straight'] }, asks: { 'paper-folding': levels(1, 6) }, example: { type: 'paper-folding', level: 2, seed: 1 } },
@@ -46,7 +49,10 @@ export const LESSONS = {
   'in-between': { area: 'logic', teaches: { ordering: ['before', 'between'] }, asks: { ordering: [1, 3, 5, 7] }, example: { type: 'ordering', level: 3, seed: 3 } },
   some: { area: 'logic', teaches: { syllogism: ['some'] }, asks: { syllogism: levels(5, 10) }, example: { type: 'syllogism', level: 5, seed: 7 } },
   'next-to': { area: 'logic', teaches: { ordering: ['beside', 'not-at'] }, asks: { ordering: levels(2, 10) }, example: { type: 'ordering', level: 4, seed: 15 } },
-  'some-not': { area: 'logic', teaches: { syllogism: ['some-not'] }, asks: { syllogism: levels(4, 9) }, example: { type: 'syllogism', level: 4, seed: 1 } }
+  'some-not': { area: 'logic', teaches: { syllogism: ['some-not'] }, asks: { syllogism: levels(4, 9) }, example: { type: 'syllogism', level: 4, seed: 1 } },
+  'if-then': { area: 'logic', teaches: { deduction: ['forward', 'backward'] }, asks: { deduction: levels(1, 6) }, example: { type: 'deduction', level: 3, seed: 0 } },
+  'either-or': { area: 'logic', teaches: { deduction: ['either', 'not-both'] }, asks: { deduction: levels(2, 10) }, example: { type: 'deduction', level: 4, seed: 56 } },
+  'word-groups': { area: 'logic', teaches: { 'odd-word-out': SHARED_NAMES }, asks: { 'odd-word-out': levels(1, 10) }, example: { type: 'odd-word-out', level: 6, seed: 2 } }
 } as const satisfies Record<string, Lesson>;
 
 export type LessonName = keyof typeof LESSONS;

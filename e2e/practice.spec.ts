@@ -73,9 +73,9 @@ test.describe('a link that was replaced', () => {
 test('practice shows every type of question on this screen, explains each answer and moves on', async ({ page }) => {
   await join(page);
   await page.getByRole('link', { name: 'Practice', exact: true }).click();
-  // Two rounds of the four areas bring all seven types. The next area depends on how long the answers took, so some take a few questions more.
+  // Four rounds of the four areas bring all ten types. The next area depends on how long the answers took, so some take a few questions more.
   const tasks = new Set<string>();
-  for (let i = 0; i < 16 && tasks.size < 7; i++) {
+  for (let i = 0; i < 32 && tasks.size < 10; i++) {
     const options = page.getByRole('radio');
     await expect(options.first()).toBeVisible();
     expect(await fitsTheScreen(page)).toBe(true);
@@ -104,7 +104,7 @@ test('practice shows every type of question on this screen, explains each answer
     await page.getByRole('link', { name: 'Next question' }).click();
     await expect(page).toHaveURL('/practice');
   }
-  expect(tasks.size).toBe(7);
+  expect(tasks.size).toBe(10);
 });
 
 test('practice comes back to the same question after leaving it', async ({ page }) => {

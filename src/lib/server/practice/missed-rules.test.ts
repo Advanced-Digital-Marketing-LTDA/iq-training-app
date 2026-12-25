@@ -88,8 +88,8 @@ describe('missed rules', () => {
     });
   });
 
-  it.each(['number-grid', 'paper-folding', 'syllogism', 'ordering'] as const)('of a %s question are the rules it used, without what only makes it longer', async type => {
-    const PADDING = ['extra-hole', 'extra-name', 'shuffled'];
+  it.each(['number-grid', 'paper-folding', 'syllogism', 'ordering', 'comparison', 'deduction', 'odd-word-out'] as const)('of a %s question are the rules it used, without what only makes it longer', async type => {
+    const PADDING = ['extra-hole', 'extra-name', 'shuffled', 'second-most', 'other-field', 'wide-group', 'same-field', 'rare-word'];
     await forAnyQuestion((level, seed) => {
       const question = draw(type, level, seed);
       const used = new Set(question.rules.map(({ rule }) => rule).filter(rule => !PADDING.includes(rule)));

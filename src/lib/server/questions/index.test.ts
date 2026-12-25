@@ -118,6 +118,9 @@ describe('a stored type, level and seed', () => {
     ['shape-assembly', '9a35ce7d68eeb067'],
     ['syllogism', 'd456750f385a559c'],
     ['ordering', '19434701961c6358'],
+    ['comparison', 'da5e4791ebbdb52a'],
+    ['deduction', '596c8632132dbd3e'],
+    ['odd-word-out', 'b46bb83f74158bf1'],
     ['analogy', '934e96be5a226d1a'],
     ['rule-testing', '0da6ef13417eee8d']
   ])('still gives the same %s questions at every level', (type, digest) => {
@@ -184,7 +187,7 @@ describe('practice and check types', () => {
     expect(checkQuestion(type, 1, 1).type).toBe(type);
   });
 
-  it.each(['grid-puzzle', 'number-series', 'number-grid', 'mental-rotation', 'paper-folding', 'syllogism', 'ordering'])('keeps %s out of checks', type => {
+  it.each(['grid-puzzle', 'number-series', 'number-grid', 'mental-rotation', 'paper-folding', 'syllogism', 'ordering', 'comparison', 'deduction', 'odd-word-out'])('keeps %s out of checks', type => {
     expect(() => checkQuestion(type, 1, 1)).toThrow(`"${type}" is not a check question type`);
     expect(practiceQuestion(type, 1, 1).type).toBe(type);
   });
