@@ -91,17 +91,23 @@ describe('runMigrations', () => {
   // One statement may take 15 seconds and another run may take longer, so the wait must not be one statement.
   it('asks again and again while another run holds the lock, and then applies its migrations', async () => {
     await applyThree();
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', 'create table waited (id integer);']);
+    onTestFinished(async () => {
+      await asOwner('drop table if exists waited; delete from drizzle.__drizzle_migrations where created_at = 4000');
+    });
+    const waited = async () => (await asOwner("select to_regclass('public.waited') is not null as exists"))[0].exists;
     const capture = captureLogs('migrate');
     const waits = () => capture.lines().filter(line => line.msg === 'Waiting for another migration run to finish').length;
     const run = await withClient(ownerUrl, quiet, async holder => {
       await holder.query('select pg_advisory_lock($1)', [MIGRATION_LOCK]);
       const started = runMigrations(ownerUrl, capture.logger, folder);
       await vi.waitUntil(() => waits() >= 2, { timeout: 5_000 });
-      expect(capture.lines().some(line => line.msg === 'Migrations up to date')).toBe(false);
+      expect(await waited()).toBe(false);
       return { started };
     });
     await run.started;
-    expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 3 });
+    expect(await waited()).toBe(true);
+    expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 4 });
   });
 
   it.each([2_500, 3_000])('applies nothing new when an older migration, or one as old as the newest, was never applied: %i', async late => {

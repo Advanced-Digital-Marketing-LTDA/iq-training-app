@@ -48,7 +48,7 @@ describe('sortChanged', () => {
   });
 
   it('refuses a list that is not separated by NUL, instead of reading it as one file', () => {
-    expect(() => sortChanged('src/lib/a.ts\nsrc/app.css\n', [])).toThrow('The list of changed files must come from git diff --name-only -z');
+    expect(() => sortChanged('src/lib/a.ts\nsrc/app.css\n', [])).toThrow('The list of files must come from git diff --name-only -z or git ls-files -z');
   });
 });
 

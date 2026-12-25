@@ -18,7 +18,7 @@ export function patternFor(file) {
  * @param {readonly string[]} unmutated
  */
 export function sortChanged(list, unmutated) {
-  if (list !== '' && !list.endsWith('\0')) throw new Error('The list of changed files must come from git diff --name-only -z');
+  if (list !== '' && !list.endsWith('\0')) throw new Error('The list of files must come from git diff --name-only -z or git ls-files -z');
   const changed = list.split('\0').filter(Boolean);
   const files = changed.filter(file => file.endsWith('.ts') && !unmutated.some(pattern => matchesGlob(file, pattern)));
   return { files, notMutated: changed.filter(file => !files.includes(file) && !file.endsWith('.test.ts')) };

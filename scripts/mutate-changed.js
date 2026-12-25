@@ -9,7 +9,9 @@ import { checkEveryFileRead, partOf, patternFor, sortChanged } from './mutation-
 
 if (process.argv.length > 3) throw new Error('Pass the files on stdin, and only the part as an argument');
 const { files: all, notMutated } = sortChanged(await text(process.stdin), unmutated);
-const files = partOf(all, process.argv[2] ?? '1/1');
+const part = process.argv[2];
+const files = partOf(all, part ?? '1/1');
+if (part && files.length === 0) throw new Error(`Part ${part} has no files to mutate, so the list or the number of parts is wrong`);
 if (notMutated.length > 0) {
   console.warn(`WARNING: ${notMutated.length} file(s) are not mutation tested; the E2E suite or the container job must cover them:\n${notMutated.join('\n')}`);
 }

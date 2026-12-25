@@ -50,7 +50,7 @@ jobs:
         run: npm audit --audit-level=high
 
   mutation:
-    name: ${{ github.event_name == 'push' && format('mutation {0}/4', matrix.part) || 'mutation' }}
+    name: ${{ github.event_name == 'push' && format('mutation {0}/{1}', matrix.part, strategy.job-total) || 'mutation' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -85,7 +85,7 @@ jobs:
       - name: Mutation test one part of all files (at least 80%)
         if: github.event_name == 'push'
         env:
-          PART: ${{ matrix.part }}/4
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           git ls-files -z -- src > "$RUNNER_TEMP/all-files"
           node scripts/mutate-changed.js "$PART" < "$RUNNER_TEMP/all-files"
