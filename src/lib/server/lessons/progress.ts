@@ -82,6 +82,11 @@ export async function roundOf(db: Database | Transaction, logger: Logger, userId
     .from(practiceQuestions)
     .where(and(eq(practiceQuestions.userId, userId), eq(practiceQuestions.lesson, lesson), lte(practiceQuestions.id, questionId)))
     .orderBy(asc(practiceQuestions.id));
+  if (rows.length === 0) {
+    const err = new Error(`Question ${questionId} does not belong to the lesson "${lesson}"`);
+    logger.error({ userId, lesson, questionId, err }, 'Lesson question could not be placed');
+    throw err;
+  }
   const place = inRound(rows.length - 1) + 1;
   const right = rows.slice(-place).filter(({ isRight }) => isRight).length;
   logger.debug({ userId, lesson, questionId, place, right }, 'Lesson question placed');

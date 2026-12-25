@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { practiceQuestions, users } from '../db/schema.js';
-import { FIRST_STEP, levelAt } from '../practice/difficulty.js';
+import { FIRST_STEP, levelAt, stepAfter } from '../practice/difficulty.js';
 import { answerQuestion, currentQuestion } from '../practice/practice.js';
 import { AREA_NAMES, type AreaName } from '../questions/areas.js';
 import { appConnection } from '../testing/database.js';
@@ -99,6 +99,25 @@ describe('the questions of a lesson', () => {
     expect(levels).toEqual([1, ...Array<number>(7).fill(usual), 1]);
   });
 
+  it('follow the user to another level', async () => {
+    const userId = await newUser();
+    // Only right answers take every type up, so each lesson question starts from a higher step than a new user has.
+    await answer(userId, null, ...Array<boolean>(48).fill(R));
+    const [, ...rows] = await answer(userId, 'mirror-image', R, W, W);
+    const mixed = await db.select().from(practiceQuestions).where(and(eq(practiceQuestions.userId, userId), eq(practiceQuestions.type, 'mental-rotation'), isNull(practiceQuestions.lesson))).orderBy(practiceQuestions.id);
+    const step = stepAfter(mixed.at(-1)!.step, true);
+    expect(levelAt(step)).toBeGreaterThan(levelAt(FIRST_STEP));
+    expect(rows.map(row => [row.step, row.level])).toEqual([[step, levelAt(step)], [step, levelAt(step)]]);
+  });
+
+  it('can be open once in each lesson', async () => {
+    const userId = await newUser();
+    const row = await storedRow((await currentQuestion(db, log, userId, 'no')).id);
+    const again = { userId, type: row.type, step: row.step, level: row.level, seed: row.seed };
+    await expect(db.insert(practiceQuestions).values({ ...again, lesson: 'no' })).rejects.toMatchObject({ cause: { constraint: 'practice_questions_one_open_each' } });
+    await db.insert(practiceQuestions).values({ ...again, lesson: 'some' });
+  });
+
   it('leave the mixed problems as they are: their open question, their level and their turns', async () => {
     const userId = await newUser();
     const open = await currentQuestion(db, log, userId);
@@ -125,6 +144,7 @@ describe('what is done of the lessons', () => {
     expect(await roundOf(db, log, userId, 'chain', rows[4]!.id)).toEqual({ place: 5, right: 2 });
     expect(await roundOf(db, log, userId, 'chain', rows[7]!.id)).toEqual({ place: 8, right: 5 });
     expect(await roundOf(db, log, userId, 'chain', rows[9]!.id)).toEqual({ place: 2, right: 1 });
+    await expect(roundOf(db, log, userId, 'no', rows[0]!.id)).rejects.toThrow(`Question ${rows[0]!.id} does not belong to the lesson "no"`);
     const later = await answer(userId, 'chain', W, W, W, W, W, R);
     expect((await lessonStates(db, log, userId)).chain).toEqual({ answered: 16, finishedAt: [rows[7]!.answeredAt, later[5]!.answeredAt], lastRight: 2, lastId: later[5]!.id });
   });

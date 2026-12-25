@@ -8,6 +8,8 @@ import { captureLogs } from '../testing/log-capture.js';
 import { forAnyQuestion, practiceQuestion } from '../testing/questions.js';
 import { drawLessonQuestion, fits, LESSON_NAMES, LESSONS, type LessonName, lessonOf } from './lessons.js';
 
+const taughtRules = (name: LessonName, type: string): readonly string[] => (LESSONS[name].teaches as Record<string, readonly string[]>)[type] ?? [];
+
 describe('the lessons', () => {
   it('are twenty, one for each training day of four weeks, with some in every area', () => {
     expect(LESSON_NAMES).toHaveLength(20);
@@ -56,17 +58,29 @@ describe('a question of a lesson', () => {
 
   const drawMany = (name: LessonName, wantedFor: (type: string) => number) => Promise.all(Array.from({ length: 30 }, (_, i) => drawLessonQuestion(createRandom(`${i}`), logger, name, wantedFor)));
 
+  it.each(LESSON_NAMES)('is found at every level of the lesson, and needs no rule of a later one: %s', { timeout: 20_000 }, async name => {
+    for (let wanted = 1; wanted <= 10; wanted++) {
+      const { type, level, seed } = await drawLessonQuestion(createRandom(`${name} ${wanted}`), logger, name, () => wanted);
+      const later = LESSON_NAMES.slice(LESSON_NAMES.indexOf(name) + 1);
+      const rules = practiceQuestion(type, level, seed).rules.map(({ rule }) => rule);
+      // The rules of turned shapes show only in the wrong answers.
+      if (type !== 'mental-rotation') expect(taughtRules(name, type).some(rule => rules.includes(rule))).toBe(true);
+      for (const rule of rules) for (const other of later) expect(taughtRules(other, type)).not.toContain(rule);
+    }
+  });
+
   it.each([
     ['mirror-image', 7, 7],
     ['two-series', 1, 3],
-    ['corner-fold', 1, 3],
-    ['growing-step', 10, 9]
-  ] as const)('is of the wanted level when the rule comes up there, and otherwise of the nearest one: %s at %i', async (name, wanted, level) => {
+    ['chain', 9, 6],
+    ['in-between', 4, 3],
+    ['growing-step', 10, 3]
+  ] as const)('is of the wanted level when the lesson has it, and otherwise of the nearest one: %s at %i', async (name, wanted, level) => {
     expect(new Set((await drawMany(name, () => wanted)).map(drawn => drawn.level))).toEqual(new Set([level]));
   });
 
   it('comes from every type that has the rule, at the level wanted for that type', async () => {
-    const drawn = await drawMany('same-step', type => (type === 'number-grid' ? 1 : 4));
-    expect(new Set(drawn.map(({ type, level }) => `${type} ${level}`))).toEqual(new Set(['number-grid 1', 'number-series 4']));
+    const drawn = await drawMany('same-step', type => (type === 'number-grid' ? 1 : 2));
+    expect(new Set(drawn.map(({ type, level }) => `${type} ${level}`))).toEqual(new Set(['number-grid 1', 'number-series 2']));
   });
 });

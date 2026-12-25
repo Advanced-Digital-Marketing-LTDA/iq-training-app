@@ -197,6 +197,9 @@ describe('the plan', () => {
     const { plan, isFlat } = await today(userId);
     expect(plan).toEqual({ minutes: { patterns: 6, numbers: 12, spatial: 6, logic: 6 }, reviews: [{ week: 4, to: 'numbers', minutes: 4.5 }] });
     expect(isFlat).toBe(false);
+    // One lesson from each area, and then numbers again, which has twice the time.
+    for (const lesson of ['one-feature', 'same-step', 'mirror-image', 'chain'] as const) await follow(userId, lesson, 8);
+    expect((await today(userId)).lesson).toBe('growing-step');
     const areas: string[] = [];
     for (let i = 0; i < 20; i++) areas.push(areaOf(await practise(userId, 60)));
     expect(areas.filter(area => area === 'numbers')).toHaveLength(8);

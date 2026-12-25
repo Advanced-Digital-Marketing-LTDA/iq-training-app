@@ -124,6 +124,7 @@ export const LESSON_WORDS: Record<LessonName, LessonWords> = {
   'from-before': {
     title: 'Made from the numbers before',
     steps: [
+      'When the numbers jump up and down, there are two series. Take every other number, and do each on its own.',
       'Add two neighbors. If the sum is the next number, go on adding.',
       'If not, look at the differences. When each is the same number of times the one before, the series multiplies by that number.',
       'Multiply a number by it, and see how much is missing to the next one. That much is added or taken away each time.',
@@ -155,8 +156,8 @@ export const LESSON_WORDS: Record<LessonName, LessonWords> = {
     steps: [
       'Find the longest line of squares in the shape.',
       'Walk along it in your mind toward the rest of the shape. Note whether you then turn left or right.',
-      'Do the same walk in an answer. The same turn means that it is the same shape, turned.',
-      'The other turn means that it is the mirror image. Cross it out.'
+      'Do the same walk in an answer. It is the same shape when every line is as long and you turn the same way.',
+      'When only the turns go the other way, it is the mirror image. Cross it out.'
     ],
     worked: [
       'The longest line has three squares. Walk along it toward the other two: at the end you turn left.',
@@ -195,10 +196,10 @@ export const LESSON_WORDS: Record<LessonName, LessonWords> = {
   'corner-fold': {
     title: 'Fold over a corner',
     steps: [
-      'Find the squares that the diagonal fold runs through. A hole on the fold stays single.',
+      'Undo the last fold first. Find the squares that the diagonal fold runs through. A hole on the fold stays single.',
       'From the hole, go straight to the side until you reach the fold, and count the steps.',
       'From there, take as many steps up or down, toward the corner that was folded.',
-      'The second hole is where you end.'
+      'The second hole is where you end. If that is outside the paper, there is none.'
     ],
     worked: [
       'The top left corner is folded over. The fold runs from row 1, column 3 to row 3, column 1.',
@@ -253,7 +254,7 @@ export const LESSON_WORDS: Record<LessonName, LessonWords> = {
     steps: [
       '“Some A are B” means that there is at least one person who is both.',
       'Picture that one person, and follow them through the other statements.',
-      'What must be true of them is true of some, never of all.',
+      'What is true of them is true of some. It does not have to be true of all.',
       '“Some A are B” works both ways: some B are A.'
     ],
     worked: [

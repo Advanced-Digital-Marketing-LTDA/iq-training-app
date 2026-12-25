@@ -15,4 +15,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   return { name, question, place, total: LESSON_QUESTIONS };
 };
 
-export const actions = { default: takeAnswer } satisfies Actions;
+export const actions = {
+  default: event => {
+    requireUser(event.locals);
+    lessonNamed(event.locals, event.params.name);
+    return takeAnswer(event);
+  }
+} satisfies Actions;

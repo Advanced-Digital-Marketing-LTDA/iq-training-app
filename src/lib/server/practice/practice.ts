@@ -85,7 +85,7 @@ async function drawMixed(db: Transaction, logger: Logger, userId: string): Promi
   return { type, level: levelAt(await nextStep(db, userId, type)), seed: randomInt(MAX_SEED + 1) };
 }
 
-/** A lesson begins with an easy question, and goes on at the level that the user has among the mixed problems. */
+/** A lesson begins with an easy question, and goes on as near as it can to the level that the user has among the mixed problems. */
 async function drawForLesson(db: Transaction, logger: Logger, userId: string, lesson: LessonName): Promise<QuestionKey> {
   const [asked] = await db.select({ answers: count() }).from(practiceQuestions).where(askedIn(userId, lesson));
   const isFirst = inRound(asked!.answers) === 0;

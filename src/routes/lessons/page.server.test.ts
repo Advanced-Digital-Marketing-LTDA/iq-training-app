@@ -83,6 +83,7 @@ describe('the lessons', () => {
     expect(await openLesson(user, name)).toEqual(missing);
     expect(logs.lines().at(-1)).toMatchObject({ level: 40, userId: user.id, lesson: name, reason: 'no-lesson', msg: 'Lesson request refused' });
     expect(await openQuestion(user, name)).toEqual(missing);
+    expect(await submit(user, name, { question: '1', choice: '0' })).toEqual(missing);
     expect(await web.db.$count(practiceQuestions, eq(practiceQuestions.userId, user.id))).toBe(0);
   });
 });
@@ -117,7 +118,10 @@ describe('a lesson', () => {
     const { question } = (await openQuestion(user, 'no')).data as { question: ShownQuestion };
     expect(await submit(user, 'no', { question: String(question.id) })).toEqual({ status: 400, data: { message: 'Choose an answer first.' } });
     expect(await submit(other, 'no', { question: String(question.id), choice: '0' })).toEqual({ status: 404, message: 'There is no such question' });
+    expect(await submit(user, 'no', { question: String(question.id), choice: '99' })).toMatchObject({ status: 400 });
     expect((await stored(question.id)).answeredAt).toBeNull();
+    await submit(user, 'no', { question: String(question.id), choice: '0' });
+    expect(await submit(user, 'no', { question: String(question.id), choice: '1' })).toEqual({ status: 409, data: { message: 'You already answered this question.', answered: question.id } });
   });
 });
 

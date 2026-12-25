@@ -82,10 +82,12 @@ async function currentStart(db: Database | Transaction, userId: string): Promise
 /** How much of the mixed problems of today's session is done, or null without a session. */
 export async function mixedProgress(db: Database, logger: Logger, userId: string): Promise<Progress | null> {
   const start = await currentStart(db, userId);
-  if (!start) {
-    logger.debug({ userId }, 'No session is going on');
-    return null;
-  }
+  if (start) return mixedSince(db, logger, userId, start);
+  logger.debug({ userId }, 'No session is going on');
+  return null;
+}
+
+async function mixedSince(db: Database, logger: Logger, userId: string, start: Date): Promise<Progress> {
   const [row] = await db.select({ ms: practicedMs(start) }).from(practiceQuestions).where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson)));
   const total = MIXED.minutes;
   const done = Math.min(total, Math.floor(row!.ms / MINUTE));
@@ -106,7 +108,8 @@ export async function todayOf(db: Database, logger: Logger, userId: string): Pro
   const start = await currentStart(db, userId);
   const states = await lessonStates(db, logger, userId);
   const lesson = nextLesson(states, plan.minutes);
-  const progress: Partial<Record<PartName, Progress | null>> = { coaching: coachingProgress(states, lesson, start), mixed: await mixedProgress(db, logger, userId) };
+  const progress: Partial<Record<PartName, Progress>> = { coaching: coachingProgress(states, lesson, start) };
+  if (start) progress.mixed = await mixedSince(db, logger, userId, start);
   const parts = PARTS.map((part): Part => ({ ...part, ...(progress[part.name] ?? { done: 0, total: part.minutes, unit: 'minutes' }) }));
   const today = {
     isReady: checks.length > 0,
