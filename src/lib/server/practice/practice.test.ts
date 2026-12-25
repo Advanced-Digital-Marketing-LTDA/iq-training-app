@@ -228,7 +228,7 @@ describe('the explanation', () => {
     const userId = await newUser();
     const { id } = await currentQuestion(db, log, userId);
     await expect(explainQuestion(db, log, userId, id)).rejects.toMatchObject({ reason: 'not-answered' });
-    expect(logs.lines().at(-1)).toMatchObject({ level: 40, questionId: id, reason: 'not-answered', msg: 'Request refused' });
+    expect(logs.lines().at(-1)).toMatchObject({ level: 40, questionId: id, reason: 'not-answered', msg: 'Practice request refused' });
   });
 
   it('is what the answer gave', async () => {

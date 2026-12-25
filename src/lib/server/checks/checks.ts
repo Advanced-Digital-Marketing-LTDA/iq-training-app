@@ -4,9 +4,10 @@ import type { Logger } from 'pino';
 import { answerNow, lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { checkQuestions, checks } from '../db/schema.js';
-import { CHECK_TYPES, type CheckQuestion, checkQuestion, type CheckType } from '../questions/index.js';
+import { CHECK_TYPES, type CheckQuestion, checkQuestion } from '../questions/index.js';
 import { createRandom } from '../questions/random.js';
 import { type Shown, shownAs } from '../questions/shown.js';
+import { storedType } from '../questions/stored-type.js';
 import { refuse } from '../refusal.js';
 import { isSealed, planCheck, questionCount } from './plan.js';
 import { nextCheck, type TakenCheck } from './schedule.js';
@@ -36,12 +37,11 @@ export interface Overview {
 
 const isOpenFor = (userId: string) => and(eq(checks.userId, userId), isNull(checks.finishedAt));
 
-/** The type of a stored question. The column takes any text, so it is checked here. */
-function typeOf(logger: Logger, userId: string, { id, type }: { id: number; type: string }): CheckType {
-  const known = CHECK_TYPES.find(name => name === type);
-  if (known) return known;
-  const err = new Error(`Check question ${id} has the unknown type "${type}"`);
-  logger.error({ userId, questionId: id, type, err }, 'Check question has an unknown type');
+/** Whether the answer in a finished check was right. Throws when there is none, which would otherwise count as a wrong answer. */
+function resultOf(logger: Logger, userId: string, { id, isRight }: Pick<Row, 'id' | 'isRight'>): boolean {
+  if (isRight !== null) return isRight;
+  const err = new Error(`Check question ${id} has no answer, but its check is finished`);
+  logger.error({ userId, questionId: id, err }, 'Finished check has a question without an answer');
   throw err;
 }
 
@@ -56,7 +56,7 @@ async function finishedChecks(db: Database | Transaction, logger: Logger, userId
   const byWeek = Map.groupBy(rows, ({ week }) => week);
   return [...byWeek].map(([week, answers]) => ({
     week,
-    answers: answers.map(row => ({ level: row.level, isSealed: isSealed(typeOf(logger, userId, row)), options: row.options, isRight: row.isRight! }))
+    answers: answers.map(row => ({ level: row.level, isSealed: isSealed(storedType(logger, 'Check', CHECK_TYPES, userId, row)), options: row.options, isRight: resultOf(logger, userId, row) }))
   }));
 }
 
@@ -121,7 +121,7 @@ export function currentCheckQuestion(db: Database, logger: Logger, userId: strin
   });
 }
 
-/** The question of a row. Throws when it is not the one that was set, which means that its generator changed. */
+/** The question of a row. Throws when its generator changed how many options it has, because the score counts on the number that was stored. */
 function questionOf(logger: Logger, userId: string, { id, type, level, seed, optionCount }: Row): CheckQuestion {
   const question = checkQuestion(logger, type, level, seed);
   if (question.options.length === optionCount) return question;
@@ -136,7 +136,7 @@ function questionOf(logger: Logger, userId: string, { id, type, level, seed, opt
 export function answerCheck(db: Database, logger: Logger, userId: string, questionId: number, choice: number): Promise<{ isFinished: boolean }> {
   return db.transaction(async tx => {
     await lockUser(tx, logger, userId);
-    const refuseAnswer = (reason: Parameters<typeof refuse>[2]): never => refuse(logger, `Check question ${questionId}`, reason, { userId, questionId });
+    const refuseAnswer = (reason: Parameters<typeof refuse>[2]): never => refuse(logger, 'Check', reason, { userId, questionId });
     if (!Number.isSafeInteger(questionId)) refuseAnswer('not-found');
     const [found] = await tx
       .select({ row: checkQuestions, finishedAt: checks.finishedAt })

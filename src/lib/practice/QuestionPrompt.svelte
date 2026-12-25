@@ -72,7 +72,7 @@
 {:else if question.type === 'cube-net'}
   <p>The symbols end up on the outside of the cube.</p>
   <NetPicture {...question.prompt} />
-  <ul class="sr-only">
+  <ul class="sr-only" aria-label="Faces of the net">
     {#each question.prompt.faces as face}<li>Row {face.cell.y + 1} column {face.cell.x + 1}: {sayFace(face, question.prompt.directed)}</li>{/each}
   </ul>
 {:else if question.type === 'rule-testing'}

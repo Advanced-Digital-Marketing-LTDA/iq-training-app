@@ -8,7 +8,8 @@
 </script>
 
 <figure>
-  <div class="scroll">
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls on small screens, also with the keyboard) -->
+  <div class="scroll" role="region" aria-label="Chart of your checks" tabindex="0">
     <svg viewBox="0 0 {SIZE.width} {SIZE.height}" aria-hidden="true">
       {#each chart.lines as { points, y }}
         <line x1={chart.plot.left} x2={chart.plot.right} y1={y} y2={y} class={['grid', points === 0 && 'zero']} />
@@ -52,7 +53,7 @@
   .grid { stroke: var(--line); }
   .zero { stroke: var(--muted); }
   .trend { stroke: var(--accent); stroke-width: 2; }
-  .range { stroke: var(--accent); stroke-width: 2; stroke-opacity: .45; }
+  .range { stroke: var(--accent); }
   .target { fill: transparent; }
   circle { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }

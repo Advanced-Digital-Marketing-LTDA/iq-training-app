@@ -15,16 +15,16 @@ export type RefusalReason = keyof typeof ANSWERS;
 export class Refusal extends Error {
   constructor(
     readonly reason: RefusalReason,
-    what: string
+    feature: string
   ) {
-    super(`${what}: ${reason}`);
+    super(`${feature} request refused: ${reason}`);
   }
 }
 
-/** Logs the refusal with what it was about, and throws it. */
-export function refuse(logger: Logger, what: string, reason: RefusalReason, context: Record<string, unknown>): never {
-  const err = new Refusal(reason, what);
-  logger.warn({ ...context, reason, err }, 'Request refused');
+/** Logs the refusal, and throws it. */
+export function refuse(logger: Logger, feature: 'Practice' | 'Check', reason: RefusalReason, context: Record<string, unknown>): never {
+  const err = new Refusal(reason, feature);
+  logger.warn({ ...context, reason, err }, `${feature} request refused`);
   throw err;
 }
 

@@ -227,7 +227,7 @@ describe('answering a check', () => {
     const { question } = (await currentCheckQuestion(db, log, userId))!;
     await expect(answerCheck(db, log, await newUser(), question.id, 0)).rejects.toMatchObject({ reason: 'not-found' });
     for (const id of [question.id + 1, 0, 0.5, Number.NaN, 2 ** 70]) await expect(answerCheck(db, log, userId, id, 0)).rejects.toMatchObject({ reason: 'not-found' });
-    expect(logs.lines().at(-1)).toMatchObject({ level: 40, userId, reason: 'not-found', msg: 'Request refused' });
+    expect(logs.lines().at(-1)).toMatchObject({ level: 40, userId, reason: 'not-found', msg: 'Check request refused' });
     expect(await db.$count(checkQuestions, and(eq(checkQuestions.id, question.id), isNull(checkQuestions.answeredAt)))).toBe(1);
   });
 });
@@ -303,6 +303,16 @@ describe('a stored check question', () => {
       expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: question.id, stored: 20, now: question.options.length, msg: 'Check question changed after it was set' });
     }
     expect((await stored(question.id)).answeredAt).toBeNull();
+  });
+
+  it('fails loudly when it has no answer though its check is finished', async () => {
+    const userId = await newUser();
+    await takeCheck(userId);
+    const [check] = await checksOf(userId);
+    const { id } = (await questionsOf(check!.id))[0]!;
+    await db.update(checkQuestions).set({ choice: null, isRight: null, timeTakenMs: null, answeredAt: null }).where(eq(checkQuestions.id, id));
+    await expect(checkOverview(db, log, userId)).rejects.toThrow(`Check question ${id} has no answer, but its check is finished`);
+    expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: id, msg: 'Finished check has a question without an answer' });
   });
 
   it('fails loudly when its type is not one of a check', async () => {

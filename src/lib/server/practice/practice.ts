@@ -7,6 +7,7 @@ import { practiceQuestions } from '../db/schema.js';
 import { MAX_SEED, PRACTICE_TYPES, type PracticeQuestion, practiceQuestion, type Question } from '../questions/index.js';
 import type { RuleUse } from '../questions/question.js';
 import { type Shown, shownAs } from '../questions/shown.js';
+import { storedType } from '../questions/stored-type.js';
 import { refuse as refuseRequest, type RefusalReason } from '../refusal.js';
 import { FIRST_STEP, levelAt, stepAfter } from './difficulty.js';
 import { missedRules } from './missed-rules.js';
@@ -27,19 +28,10 @@ export interface Explanation {
 }
 
 function refuse(logger: Logger, userId: string, questionId: number, reason: RefusalReason): never {
-  refuseRequest(logger, `Practice question ${questionId}`, reason, { userId, questionId });
+  refuseRequest(logger, 'Practice', reason, { userId, questionId });
 }
 
 const questionOf = (logger: Logger, { type, level, seed }: Row): PracticeQuestion => practiceQuestion(logger, type, level, seed);
-
-/** The type of a stored question. The column takes any text, so it is checked here. */
-function typeOf(logger: Logger, userId: string, { id, type }: Pick<Row, 'id' | 'type'>): PracticeType {
-  const known = PRACTICE_TYPES.find(name => name === type);
-  if (known) return known;
-  const err = new Error(`Practice question ${id} has the unknown type "${type}"`);
-  logger.error({ userId, questionId: id, type, err }, 'Practice question has an unknown type');
-  throw err;
-}
 
 const show = (row: Row, question: PracticeQuestion): ShownQuestion => ({ ...shownAs(row.id, question), level: row.level });
 
@@ -67,7 +59,7 @@ async function askNew(db: Transaction, logger: Logger, userId: string): Promise<
   const own = eq(practiceQuestions.userId, userId);
   const done = await db.$count(practiceQuestions, own);
   const recent = await db.select({ id: practiceQuestions.id, type: practiceQuestions.type }).from(practiceQuestions).where(own).orderBy(desc(practiceQuestions.id)).limit(RECENT);
-  const type = nextType(recent.map(row => typeOf(logger, userId, row)), done, items => items[randomInt(items.length)]!);
+  const type = nextType(recent.map(row => storedType(logger, 'Practice', PRACTICE_TYPES, userId, row)), done, items => items[randomInt(items.length)]!);
   const step = await nextStep(db, userId, type);
   const drawn = { type, step, level: levelAt(step), seed: randomInt(MAX_SEED + 1) };
   const [row] = await db
