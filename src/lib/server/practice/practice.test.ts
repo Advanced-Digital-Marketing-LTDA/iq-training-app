@@ -83,7 +83,10 @@ describe('the current question', () => {
     const steps = new Map<string, number>();
     for (let i = 0; i < 24; i++) {
       const isRight = i % 3 !== 0;
-      const { type, step, level } = await stored((await answerCurrent(userId, isRight)).id);
+      const { id } = await answerCurrent(userId, isRight);
+      // Equal times give every area its turn, and with it every type.
+      const [row] = await db.update(practiceQuestions).set({ timeTakenMs: 1000 }).where(eq(practiceQuestions.id, id)).returning();
+      const { type, step, level } = row!;
       expect(step).toBe(steps.get(type) ?? FIRST_STEP);
       expect(level).toBe(levelAt(step));
       steps.set(type, stepAfter(step, isRight));
