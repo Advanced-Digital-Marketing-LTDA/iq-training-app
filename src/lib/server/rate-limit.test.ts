@@ -45,6 +45,10 @@ describe('rateLimiter', () => {
     expect(sameClient('::ffff:192.0.2.1', '::ffff:192.0.2.2')).toBe(false);
     expect(sameClient('::FFFF:192.0.2.1', '192.0.2.1')).toBe(true);
     expect(sameClient('192.0.2.1', '192.0.2.2')).toBe(false);
+    expect(sameClient('::ffff:c000:201', '192.0.2.1')).toBe(true);
+    expect(sameClient('::ffff:c000:201', '::ffff:c000:202')).toBe(false);
+    expect(sameClient('0:0:0:0:0:ffff:192.0.2.1', '192.0.2.1')).toBe(true);
+    expect(sameClient('::ffff:1:0:0:0:0', '::ffff:2:0:0:0:0')).toBe(false);
   });
 
   it('starts the next window when the first request after the last one arrives', () => {

@@ -5,7 +5,7 @@ import { passwordLinks, sessions, users } from '../db/schema.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
 import { choosePassword, invite, linkOwner } from './invites.js';
 import { hashPassword } from './password.js';
-import { endSession, sessionUser, signIn } from './sessions.js';
+import { endSession, sessionUser, signIn, startSession } from './sessions.js';
 
 const { pool, db, logs } = appConnection();
 const log = logs.logger;
@@ -248,6 +248,12 @@ describe('a session', () => {
     expect(token.length).toBeGreaterThanOrEqual(43);
     expect(JSON.stringify(stored)).not.toContain(token);
     expect(await sessionUser(db, stored!.tokenHash)).toBeNull();
+  });
+
+  it('fails loudly for a user without an email address, who can’t have signed in', async () => {
+    const [user] = await db.insert(users).values({}).returning();
+    const { token } = await startSession(db, log, user!.id);
+    await expect(sessionUser(db, token)).rejects.toThrow(`User ${user!.id} has no email address`);
   });
 
   it('is not found for a made-up token', async () => {

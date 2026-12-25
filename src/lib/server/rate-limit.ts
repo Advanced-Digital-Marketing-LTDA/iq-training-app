@@ -8,20 +8,27 @@ export interface RateLimits {
   windowMs: number;
 }
 
+/** The eight numbers of an IPv6 address, however it is written. */
+function groupsOf(address: string): number[] {
+  // The last two can be written as an IPv4 address.
+  const inGroups = address.replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, ...bytes: string[]) => {
+    const [a, b, c, d] = bytes.map(Number) as [number, number, number, number];
+    return `${(a * 256 + b).toString(16)}:${(c * 256 + d).toString(16)}`;
+  });
+  const [before, after = []] = inGroups.split('::').map(part => part.split(':').filter(group => group !== '').map(group => Number.parseInt(group, 16))) as [number[], number[]?];
+  return [...before, ...new Array<number>(8 - before.length - after.length).fill(0), ...after];
+}
+
 /**
  * What to count an address under. One IPv6 network hands out more addresses than can be counted, so its first four groups
  * stand for all of them. An IPv4 address stands for itself, also when it is written as an IPv6 one.
  */
 function networkOf(address: string): string {
   if (!isIPv6(address)) return address;
-  const mapped = /^::ffff:([\d.]+)$/i.exec(address);
-  if (mapped) return mapped[1]!;
-  const [before, after] = address.split('::').map(part => part.split(':').filter(group => group !== '')) as [string[], string[]?];
-  const zeros = after ? new Array<string>(8 - before.length - after.length).fill('0') : [];
-  return [...before, ...zeros, ...(after ?? [])]
-    .slice(0, 4)
-    .map(group => Number.parseInt(group, 16).toString(16))
-    .join(':');
+  const groups = groupsOf(address);
+  const isIPv4 = groups.slice(0, 6).join() === [0, 0, 0, 0, 0, 0xffff].join();
+  if (isIPv4) return groups.slice(6).flatMap(group => [Math.floor(group / 256), group % 256]).join('.');
+  return groups.slice(0, 4).map(group => group.toString(16)).join(':');
 }
 
 /** Counts requests in memory, in windows that start with a request. The returned function says whether to allow one from this address. */

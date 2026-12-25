@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import { passwordLinks, sessions, users } from '../db/schema.js';
 import { hashPassword } from './password.js';
-import { type Session, startSession, type User } from './sessions.js';
+import { type Session, startSession, type User, withEmail } from './sessions.js';
 import { hashToken, newToken } from './token.js';
 
 const LASTS = sql`now() + interval '7 days'`;
@@ -41,7 +41,7 @@ const isLink = (token: string) => and(eq(passwordLinks.tokenHash, hashToken(toke
 /** Whose password the link is for, or null when it has expired or was used. */
 export async function linkOwner(db: Database, token: string): Promise<User | null> {
   const [user] = await db.select({ id: users.id, email: users.email }).from(passwordLinks).innerJoin(users, eq(users.id, passwordLinks.userId)).where(isLink(token));
-  return user ? { id: user.id, email: user.email! } : null;
+  return user ? withEmail(user) : null;
 }
 
 /** Uses the link up: sets the password, signs every browser out and this one in. Gives null when the link has expired or was used. */

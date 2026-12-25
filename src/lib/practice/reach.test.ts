@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { draw, forAnyQuestion } from '#lib/server/testing/questions.js';
 import { reachOf } from './reach.js';
 
-it('every shape of a mental rotation question fits in its picture however it is turned, and the largest just fits', async () => {
+it('the pictures of a mental rotation question reach from the middle to the corner of the largest box around a shape, and no further', async () => {
   await forAnyQuestion((level, seed) => {
     const question = draw('mental-rotation', level, seed);
     const reach = reachOf({ id: 1, ...question });

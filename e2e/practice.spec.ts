@@ -92,7 +92,9 @@ test('practice shows every type of question on this screen, explains each answer
       expect(verdict).toBe('Wrong');
       await expect(own).toContainText('Your answer');
       await expect(own).not.toContainText('Right answer');
-      expect(await page.getByRole('heading', { name: /rule/ }).locator('+ ul > li').count()).toBeGreaterThan(0);
+      const rules = page.getByRole('heading', { name: /rule/ });
+      const isOne = (await rules.innerText()) === 'The rule you missed';
+      expect((await rules.locator('+ ul > li').count()) === 1).toBe(isOne);
     }
     await expect(page.getByRole('heading', { name: task })).toBeVisible();
     await page.getByRole('link', { name: 'Next question' }).click();
@@ -126,6 +128,7 @@ test('pointing at a link to practice does not start a question', async ({ page }
   });
   const hover = async (name: string) => {
     await page.getByRole('link', { name, exact: true }).hover();
+    // SvelteKit loads ahead once the pointer has rested on a link for 20 ms, and moving on cancels it, so the pointer has to stay.
     await page.waitForTimeout(500);
   };
   await hover('Next question');

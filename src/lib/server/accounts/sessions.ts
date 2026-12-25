@@ -13,6 +13,12 @@ export interface User {
   email: string;
 }
 
+/** A user as the app knows them. Only an email address leads to an account, so a user without one is a fault in the data. */
+export function withEmail({ id, email }: { id: string; email: string | null }): User {
+  if (email === null) throw new Error(`User ${id} has no email address`);
+  return { id, email };
+}
+
 /** What the user's browser gets to stay signed in. */
 export interface Session {
   token: string;
@@ -62,7 +68,7 @@ export async function sessionUser(db: Database, token: string): Promise<User | n
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, sql`now()`)));
-  return user ? { id: user.id, email: user.email! } : null;
+  return user ? withEmail(user) : null;
 }
 
 export async function endSession(db: Database, logger: Logger, token: string): Promise<void> {

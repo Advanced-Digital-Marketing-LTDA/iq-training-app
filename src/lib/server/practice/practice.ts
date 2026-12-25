@@ -55,8 +55,10 @@ function typeOf(logger: Logger, userId: string, { id, type }: Pick<Row, 'id' | '
   throw err;
 }
 
-function shownAs(id: number, { seed: _seed, answer: _answer, rules: _rules, ...shown }: PracticeQuestion): ShownQuestion {
-  return { id, ...shown };
+/** Names what the user gets, so that nothing a generator may add later reaches the browser. */
+function shownAs(id: number, { type, level, prompt, options }: PracticeQuestion): ShownQuestion {
+  // Taken apart, TypeScript no longer knows that the prompt and options belong to the type.
+  return { id, type, level, prompt, options } as ShownQuestion;
 }
 
 const show = (logger: Logger, row: Row): ShownQuestion => shownAs(row.id, questionOf(logger, row));
