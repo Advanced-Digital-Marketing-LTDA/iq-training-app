@@ -61,7 +61,9 @@ export function sayAttendanceClue(clue: AttendanceClue): string {
   }
 }
 
-const sayPoints = (points: number, more = ''): string => `${points} ${more}${points === 1 ? 'point' : 'points'}`;
+const sayTimes = (times: number): string => (times === 2 ? 'twice' : `${times} times`);
+
+const pointWord = (points: number): string => (points === 1 ? 'point' : 'points');
 
 export const sayPlace = (place: PointsPlace): string => `Who has the ${place.replace('-', ' ')} points?`;
 
@@ -69,13 +71,13 @@ export function sayPointsClue(clue: PointsClue): string {
   switch (clue.kind) {
     case 'more':
     case 'fewer':
-      return `${clue.name} has ${sayPoints(clue.by, `${clue.kind} `)} than ${clue.other}.`;
+      return `${clue.name} has ${clue.by} ${clue.kind} ${pointWord(clue.by)} than ${clue.other}.`;
     case 'times':
-      return `${clue.name} has ${clue.times === 2 ? 'twice' : `${clue.times} times`} as many points as ${clue.other}.`;
+      return `${clue.name} has ${sayTimes(clue.times)} as many points as ${clue.other}.`;
     case 'total':
-      return `${clue.names[0]} and ${clue.names[1]} have ${sayPoints(clue.total)} together.`;
+      return `${clue.names[0]} and ${clue.names[1]} have ${clue.total} ${pointWord(clue.total)} together.`;
     case 'known':
-      return `${clue.name} has ${sayPoints(clue.points)}.`;
+      return `${clue.name} has ${clue.points} ${pointWord(clue.points)}.`;
   }
 }
 

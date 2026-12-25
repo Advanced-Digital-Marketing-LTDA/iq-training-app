@@ -16,14 +16,20 @@ type Points = ReadonlyMap<string, number>;
 /** A clue that gives the points of either of two people from those of the other. */
 type Link = Exclude<PointsClue, { kind: 'known' }>;
 
-const linked = (clue: Link): readonly [string, string] => (clue.kind === 'total' ? clue.names : [clue.name, clue.other]);
-
 /** The points of the other person in a clue when `name` has this many. */
 function otherPoints(clue: Link, name: string, points: number): number {
   if (clue.kind === 'total') return clue.total - points;
   const isFirst = clue.name === name;
   if (clue.kind === 'times') return isFirst ? points / clue.times : points * clue.times;
   return isFirst === (clue.kind === 'more') ? points - clue.by : points + clue.by;
+}
+
+/** Who a clue about this person tells the points of when they have this many, and those points. */
+function tells(clue: PointsClue, name: string, points: number): readonly [string, number] | null {
+  if (clue.kind === 'known') return clue.name === name ? [name, clue.points] : null;
+  const [one, two] = clue.kind === 'total' ? clue.names : [clue.name, clue.other];
+  if (one !== name && two !== name) return null;
+  return [one === name ? two : one, otherPoints(clue, name, points)];
 }
 
 const isPossible = (points: number) => Number.isInteger(points) && points > 0;
@@ -33,14 +39,9 @@ function spread(clues: readonly PointsClue[], start: string, points: number): Po
   const known = new Map([[start, points]]);
   for (const [name, has] of known) {
     for (const clue of clues) {
-      if (clue.kind === 'known') {
-        if (clue.name === name && clue.points !== has) return null;
-        continue;
-      }
-      const [one, two] = linked(clue);
-      if (one !== name && two !== name) continue;
-      const other = one === name ? two : one;
-      const gets = otherPoints(clue, name, has);
+      const told = tells(clue, name, has);
+      if (!told) continue;
+      const [other, gets] = told;
       if (!isPossible(gets) || (known.get(other) ?? gets) !== gets) return null;
       known.set(other, gets);
     }
@@ -86,8 +87,8 @@ export function drawComparison(random: Random, level: number): Draft<'comparison
     const line = random.shuffle(names);
     // With a total, the people are in two groups that no clue links. The total gives the points of one group, and a number those of the other.
     const inTotal = total === TOTAL ? random.int(2, names.length - 1) : 0;
-    const starts = [0, inTotal];
-    const joined = line.map((_, i) => i).filter(i => !starts.includes(i));
+    const starts = new Set([0, inTotal]);
+    const joined = line.map((_, i) => i).filter(i => !starts.has(i));
     const timesAt = times === TIMES ? random.pick(joined) : null;
     const points = new Map<string, number>();
     const clues: PointsClue[] = [];
