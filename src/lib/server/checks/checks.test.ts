@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkQuestions, checks, practiceQuestions, users } from '../db/schema.js';
 import { CHECK_TYPES } from '../questions/index.js';
@@ -22,13 +22,13 @@ const stored = async (id: number) => (await db.select().from(checkQuestions).whe
 const { questionsOf, answerNext, answerRest, takeCheck, daysPass } = checkTaker(db, log);
 
 describe('starting a check', () => {
-  it('sets the 60 questions of the first check, and nothing of them is shown or answered', async () => {
+  it('sets the 100 questions of the first check, and nothing of them is shown or answered', async () => {
     const userId = await newUser();
     await startCheck(db, log, userId);
     const [check] = await checksOf(userId);
     expect(check).toMatchObject({ week: 0, isLong: true, finishedAt: null });
     const questions = await questionsOf(check!.id);
-    expect(questions.map(({ place }) => place)).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+    expect(questions.map(({ place }) => place)).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
     expect(new Set(questions.map(({ type }) => type))).toEqual(new Set(CHECK_TYPES));
     const levels = questions.map(({ level }) => level);
     expect([Math.min(...levels), Math.max(...levels)]).toEqual([1, 10]);
@@ -73,7 +73,7 @@ describe('starting a check', () => {
       const check = (await checksOf(userId)).at(-1)!;
       const types = (await questionsOf(check.id)).map(({ type }) => type as (typeof CHECK_TYPES)[number]);
       expect(check).toMatchObject({ week, isLong: week % 6 === 0 });
-      expect([types.length, types.some(isSealed)]).toEqual(week % 6 === 0 ? [60, true] : [20, false]);
+      expect([types.length, types.some(isSealed)]).toEqual([week === 6 ? 60 : week % 12 === 0 ? 100 : 20, week % 6 === 0]);
       await daysPass(userId, 7);
     }
     await expect(startCheck(db, log, userId)).rejects.toMatchObject({ reason: 'not-due' });
@@ -100,14 +100,22 @@ describe('the open question', () => {
     const first = (await currentCheckQuestion(db, log, userId))!;
     const row = await stored(first.question.id);
     const { type, prompt, options } = solved(row);
-    expect(first).toStrictEqual({ place: 1, count: 60, question: { id: row.id, type, prompt, options } });
+    expect(first).toStrictEqual({ place: 1, count: 100, question: { id: row.id, type, prompt, options } });
     expect(await currentCheckQuestion(db, log, userId)).toEqual(first);
     expect((await stored(row.id)).timesShown).toBe(2);
     await db.update(checkQuestions).set({ shownAt: sql`now() - interval '3 days'` }).where(eq(checkQuestions.id, row.id));
     await currentCheckQuestion(db, log, userId);
     expect(Date.now() - (await stored(row.id)).shownAt!.getTime()).toBeLessThan(10_000);
     await answerNext(userId);
-    expect(await currentCheckQuestion(db, log, userId)).toMatchObject({ place: 2, count: 60 });
+    expect(await currentCheckQuestion(db, log, userId)).toMatchObject({ place: 2, count: 100 });
+  });
+
+  it('counts the questions that the open check really has, also when a new check of that week would have more', async () => {
+    const userId = await newUser();
+    await startCheck(db, log, userId);
+    await db.delete(checkQuestions).where(and(eq(checkQuestions.checkId, (await checksOf(userId))[0]!.id), gt(checkQuestions.place, 60)));
+    expect(await currentCheckQuestion(db, log, userId)).toMatchObject({ place: 1, count: 60 });
+    expect((await checkOverview(db, log, userId)).open).toEqual({ done: 0, count: 60 });
   });
 
   it('is not another user’s', async () => {
@@ -202,20 +210,20 @@ describe('answering a check', () => {
 
 describe('the overview', () => {
   it('offers the first check to a new user', async () => {
-    expect(await checkOverview(db, log, await newUser())).toStrictEqual({ open: null, next: { isLong: true, count: 60, opensInDays: 0 }, trend: null });
+    expect(await checkOverview(db, log, await newUser())).toStrictEqual({ open: null, next: { count: 100, opensInDays: 0 }, trend: null });
   });
 
   it('tells how far an open check is, and scores it only when it is finished', async () => {
     const userId = await newUser();
     await startCheck(db, log, userId);
-    await answerRest(userId, () => true, 57);
-    expect(await checkOverview(db, log, userId)).toStrictEqual({ open: { done: 3, count: 60 }, next: null, trend: null });
+    await answerRest(userId, () => true, 97);
+    expect(await checkOverview(db, log, userId)).toStrictEqual({ open: { done: 3, count: 100 }, next: null, trend: null });
     await answerRest(userId, place => place % 2 === 0);
-    expect(await checkOverview(db, log, userId)).toMatchObject({ open: null, next: { isLong: false, count: 20, opensInDays: 7 }, trend: { gain: null, checks: [{ week: 0 }] } });
+    expect(await checkOverview(db, log, userId)).toMatchObject({ open: null, next: { count: 20, opensInDays: 7 }, trend: { gain: null, checks: [{ week: 0 }] } });
     await daysPass(userId, 5);
-    expect((await checkOverview(db, log, userId)).next).toEqual({ isLong: false, count: 20, opensInDays: 2 });
+    expect((await checkOverview(db, log, userId)).next).toEqual({ count: 20, opensInDays: 2 });
     await daysPass(userId, 2);
-    expect((await checkOverview(db, log, userId)).next).toEqual({ isLong: false, count: 20, opensInDays: 0 });
+    expect((await checkOverview(db, log, userId)).next).toEqual({ count: 20, opensInDays: 0 });
   });
 
   it('has the trend that the stored questions and choices give when they are worked out again', async () => {
@@ -350,12 +358,12 @@ describe('the log', () => {
     const same = { level: 20, userId, checkId };
     const lines = own.logs.lines().filter(line => line.userId === userId);
     expect(lines.map(({ time, service, pid, hostname, ...line }) => line)).toStrictEqual([
-      { ...same, week: 0, isLong: true, count: 60, msg: 'Check started' },
+      { ...same, week: 0, isLong: true, count: 100, msg: 'Check started' },
       { ...same, msg: 'Check is open already' },
       { ...same, questionId: question.id, place: 1, timesShown: 1, msg: 'Check question shown' },
       { ...same, questionId: question.id, choice: 0, timeTakenMs: first.timeTakenMs, msg: 'Check question answered' },
       { ...same, questionId: question.id, choice: 0, msg: 'Check answer sent again' },
-      { ...same, questionId: last, place: 60, timesShown: 1, msg: 'Check question shown' },
+      { ...same, questionId: last, place: 100, timesShown: 1, msg: 'Check question shown' },
       { ...same, questionId: last, choice: 0, timeTakenMs: final.timeTakenMs, msg: 'Check question answered' },
       { ...same, days: 0, msg: 'Check finished' },
       { level: 20, userId, msg: 'No check is open' },

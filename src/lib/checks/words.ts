@@ -11,4 +11,8 @@ export function sayTrend({ low, high }: Points): string {
   return high < 0 ? 'Your score is going down' : 'No clear change yet';
 }
 
+const SECONDS_PER_QUESTION = 45;
+
+export const minutesFor = (questions: number): number => (questions * SECONDS_PER_QUESTION) / 60;
+
 export const sayOpening = (days: number): string => `Your next check opens in ${days} ${days === 1 ? 'day' : 'days'}.`;

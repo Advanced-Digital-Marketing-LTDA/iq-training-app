@@ -2,15 +2,15 @@ import { join } from './account.js';
 import { expect, test } from './fixtures.js';
 
 test('a session comes after the first check, leads to practice and back, and goes on after a reload', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   await join(page);
   await expect(page.getByRole('button', { name: 'Start today’s session' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Go to your first check' }).click();
   await page.getByRole('button', { name: 'Start the check' }).click();
-  for (let place = 1; place <= 60; place++) {
-    await expect(page.getByText(`Question ${place} of 60`, { exact: true })).toBeVisible();
+  for (let place = 1; place <= 100; place++) {
+    await expect(page.getByText(`Question ${place} of 100`, { exact: true })).toBeVisible();
     await page.getByRole('radio').first().check();
-    await page.getByRole('button', { name: place === 60 ? 'Finish the check' : 'Next question' }).click();
+    await page.getByRole('button', { name: place === 100 ? 'Finish the check' : 'Next question' }).click();
   }
   await expect(page).toHaveURL('/checks');
 
