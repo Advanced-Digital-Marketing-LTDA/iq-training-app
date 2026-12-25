@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { expect, inject } from 'vitest';
-import { connect, type Connection } from '../db/client.js';
+import { connect, type Connection, type Transaction } from '../db/client.js';
 import { captureLogs } from './log-capture.js';
 
 /** A pool on this run's test database as the app role, the same role the web server uses. */
@@ -9,11 +9,12 @@ export function appConnection(): Connection & { logs: ReturnType<typeof captureL
   return { ...connect(inject('databaseUrl'), logs.logger, { applicationName: 'iqtraining-test', max: 2 }), logs };
 }
 
-/** Resolves once a query like this waits for a lock. Watched from a connection of its own, since a transaction keeps seeing the activity as it first found it. */
-export async function untilWaiting(query: string): Promise<void> {
+/** Resolves once a query like this waits for a lock that the transaction holds. Watched from a connection of its own, since a transaction keeps seeing the activity as it first found it. */
+export async function untilWaiting(holder: Transaction, query: string): Promise<void> {
+  const { rows } = await holder.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
   const { pool, db } = appConnection();
   try {
-    await expect.poll(() => db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like ${query}`).then(({ rowCount }) => rowCount)).toBe(1);
+    await expect.poll(() => db.execute(sql`select 1 from pg_stat_activity where ${rows[0]!.pid} = any(pg_blocking_pids(pid)) and query like ${query}`).then(({ rowCount }) => rowCount)).toBe(1);
   } finally {
     await pool.end();
   }

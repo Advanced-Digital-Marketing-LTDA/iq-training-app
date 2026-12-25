@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createRandom } from '../questions/random.js';
+import { isSealed, planCheck } from './plan.js';
 import { type CheckAnswer, type ScoredCheck, trendOf } from './score.js';
 
 const LONG_WEEKS = [0, 6, 12];
@@ -40,7 +41,9 @@ describe('the trend over the checks', () => {
     // The range is meant to hold the true gain 95 times out of 100.
     expect(gains.filter(({ low, high }) => low <= points && points <= high).length).toBeGreaterThanOrEqual(USERS * 0.88);
     expect(Math.abs(mean(gains.map(gain => gain.points)) - points)).toBeLessThan(1.5);
-    expect(mean(gains.map(({ low, high }) => high - low))).toBeLessThan(21);
+    const width = mean(gains.map(({ low, high }) => high - low));
+    expect(width).toBeGreaterThan(18.5);
+    expect(width).toBeLessThan(22);
   }, 60_000);
 
   it('recovers where a simulated user stands', () => {
@@ -78,6 +81,32 @@ describe('the trend over the checks', () => {
     expect(Math.abs(inWeek(12) - inWeek(0) - 30)).toBeLessThan(3);
     const widths = all[0]!.map(({ low, high }) => high - low);
     expect(widths[6]).toBeLessThan(widths[5]!);
+  }, 60_000);
+
+  it('gives each check a range that holds its true place, whether or not it has sealed questions', () => {
+    const all = users.map(user => trendOf(simulate(user, () => 5.5, WEEKS, 1.5)).checks).flat();
+    const holds = ({ low, high }: { low: number; high: number }) => Number(low <= 0 && 0 <= high);
+    expect(mean(all.map(holds))).toBeGreaterThan(0.9);
+    expect(mean(all.map(holds))).toBeLessThan(0.98);
+    const inWeeks = (weeks: number[]) => mean(all.filter(({ week }) => weeks.includes(week)).map(({ points }) => points));
+    expect(Math.abs(inWeeks([6]) - inWeeks([4, 5, 7, 8]))).toBeLessThan(2.5);
+  }, 60_000);
+
+  it.each([2, 8.5])('recovers the gain of simulated users who start at %s and get the questions the app would plan', from => {
+    const gains = users.slice(0, 25).map(user => {
+      const random = createRandom(`planned user ${user}`);
+      const chance = () => random.int(0, 999_999) / 1_000_000;
+      const taken: ScoredCheck[] = [];
+      for (const week of [0, 1, 2, 3, 6, 9, 12]) {
+        const ability = steady(from, 10)(week);
+        const plan = planCheck(random, LONG_WEEKS.includes(week), taken.length === 0 ? null : trendOf(taken).ability);
+        const answers = plan.map(({ type, level }) => ({ level, isSealed: isSealed(type), options: 5, isRight: chance() < 0.2 + 0.8 / (1 + Math.exp(level - ability)) }));
+        taken.push({ week, answers });
+      }
+      return trendOf(taken).gain!;
+    });
+    expect(gains.filter(({ low, high }) => low <= 10 && 10 <= high).length).toBeGreaterThanOrEqual(22);
+    expect(Math.abs(mean(gains.map(({ points }) => points)) - 10)).toBeLessThan(4);
   }, 60_000);
 
   it('gives the same result whatever order the answers of a check are in, and in whole points', async () => {

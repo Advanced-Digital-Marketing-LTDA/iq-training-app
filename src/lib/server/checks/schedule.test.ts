@@ -34,6 +34,12 @@ describe('the next check', () => {
     expect(take([0, 5, 8, 9, 14, 15]).map(({ week }) => week)).toEqual([0, 5, 8, 9, 14]);
   });
 
+  it('is not long when a missed long check would come close to the next one', () => {
+    expect(longWeeks(take([0, 9, 12]))).toEqual([0, 9, 12]);
+    expect(longWeeks(take([0, 10, 11, 12]))).toEqual([0, 12]);
+    expect(longWeeks(take([0, 40]))).toEqual([0, 40]);
+  });
+
   it('is long at most three times, first in week 0 and never twice for the same long week', async () => {
     await fc.assert(
       fc.property(anyWeeks, weeks => {
@@ -41,7 +47,7 @@ describe('the next check', () => {
         expect(long[0]).toBe(0);
         const periods = long.map(week => [0, 6, 12].filter(start => start <= week).length);
         expect(new Set(periods).size).toBe(long.length);
-        for (const period of [1, 2, 3]) expect(periods.includes(period)).toBe(weeks.some(week => [0, 6, 12].filter(start => start <= week).length === period));
+        expect(long).toEqual([weeks.find(week => week >= 0), weeks.find(week => week >= 6 && week <= 9), weeks.find(week => week >= 12)].filter(week => week !== undefined));
       })
     );
   });

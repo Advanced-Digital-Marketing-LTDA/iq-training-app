@@ -28,11 +28,12 @@ export interface Trend {
   checks: (Points & { week: number })[];
 }
 
-/** One level is ten points. The estimates are made in steps of one point. */
 const POINTS_PER_LEVEL = 10;
+/** The abilities that are weighed lie two points apart, which is far less than a check can tell. */
+const STEPS_PER_LEVEL = 5;
 const LOWEST = -3;
 const HIGHEST = 14;
-const ABILITIES = Array.from({ length: (HIGHEST - LOWEST) * POINTS_PER_LEVEL + 1 }, (_, i) => LOWEST + i / POINTS_PER_LEVEL);
+const ABILITIES = Array.from({ length: (HIGHEST - LOWEST) * STEPS_PER_LEVEL + 1 }, (_, i) => LOWEST + i / STEPS_PER_LEVEL);
 
 /** How much harder the sealed types can be than their level says, compared with the other types. It is found from the long checks, so it can't pass for a gain. */
 const MOST_OFFSET = 2;
@@ -139,11 +140,13 @@ export function trendOf(checks: readonly ScoredCheck[]): Trend {
     gains[e - s + count - 1]! += chance;
   });
 
-  const start = meanOf(starts, i => ABILITIES[i]!);
   const offset = meanOf(offsets, i => OFFSETS[i]!);
-  const alone = tables.map(({ week, usual, sealed: table }) => {
-    const chances = chancesOf(Float64Array.from(ABILITIES, ability => usual[fineAt(ability)]! + (table ? table[fineAt(ability - offset)]! : 0)));
-    return { week, ...pointsOf(chances, i => (ABILITIES[i]! - start) * POINTS_PER_LEVEL) };
-  });
-  return { ability: meanOf(ends, i => ABILITIES[i]!), gain: lastWeek === 0 ? null : pointsOf(gains, i => i - (count - 1)), checks: alone };
+  const alone = tables.map(({ week, usual, sealed: table }) => ({
+    week,
+    chances: chancesOf(Float64Array.from(ABILITIES, ability => usual[fineAt(ability)]! + (table ? table[fineAt(ability - offset)]! : 0)))
+  }));
+  // A single check is its own start.
+  const start = meanOf(lastWeek === 0 ? alone[0]!.chances : starts, i => ABILITIES[i]!);
+  const each = alone.map(({ week, chances }) => ({ week, ...pointsOf(chances, i => (ABILITIES[i]! - start) * POINTS_PER_LEVEL) }));
+  return { ability: meanOf(ends, i => ABILITIES[i]!), gain: lastWeek === 0 ? null : pointsOf(gains, i => ((i - (count - 1)) / STEPS_PER_LEVEL) * POINTS_PER_LEVEL), checks: each };
 }

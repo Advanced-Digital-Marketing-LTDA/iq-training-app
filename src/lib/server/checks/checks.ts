@@ -106,7 +106,10 @@ export function currentCheckQuestion(db: Database, logger: Logger, userId: strin
       .where(and(isOpenFor(userId), isNull(checkQuestions.answeredAt)))
       .orderBy(asc(checkQuestions.place))
       .limit(1);
-    if (!next) return null;
+    if (!next) {
+      logger.debug({ userId }, 'No check is open');
+      return null;
+    }
     const [row] = await tx
       .update(checkQuestions)
       .set({ shownAt: sql`clock_timestamp()`, timesShown: sql`${checkQuestions.timesShown} + 1` })
@@ -114,11 +117,18 @@ export function currentCheckQuestion(db: Database, logger: Logger, userId: strin
       .returning();
     const { id, checkId, place, timesShown } = row!;
     logger.debug({ userId, checkId, questionId: id, place, timesShown }, 'Check question shown');
-    return { place, count: questionCount(next.isLong), question: shownAs(id, questionOf(logger, row!)) };
+    return { place, count: questionCount(next.isLong), question: shownAs(id, questionOf(logger, userId, row!)) };
   });
 }
 
-const questionOf = (logger: Logger, { type, level, seed }: Row): CheckQuestion => checkQuestion(logger, type, level, seed);
+/** The question of a row. Throws when it is not the one that was set, which means that its generator changed. */
+function questionOf(logger: Logger, userId: string, { id, type, level, seed, optionCount }: Row): CheckQuestion {
+  const question = checkQuestion(logger, type, level, seed);
+  if (question.options.length === optionCount) return question;
+  const err = new Error(`Check question ${id} no longer has its ${optionCount} options`);
+  logger.error({ userId, questionId: id, stored: optionCount, now: question.options.length, err }, 'Check question changed after it was set');
+  throw err;
+}
 
 /**
  * Records the user's answer. It can't be changed, but sending the same one again is fine. Neither the result nor the log says whether it was right.
@@ -135,13 +145,13 @@ export function answerCheck(db: Database, logger: Logger, userId: string, questi
       .where(and(eq(checkQuestions.id, questionId), eq(checks.userId, userId), isNotNull(checkQuestions.shownAt)));
     const { row, finishedAt } = found ?? refuseAnswer('not-found');
     const { checkId } = row;
+    const { options, answer } = questionOf(logger, userId, row);
+    if (!Number.isInteger(choice) || options[choice] === undefined) refuseAnswer('no-such-option');
     if (row.choice !== null) {
       if (row.choice !== choice) refuseAnswer('already-answered');
       logger.debug({ userId, checkId, questionId, choice }, 'Check answer sent again');
       return { isFinished: finishedAt !== null };
     }
-    const { options, answer } = questionOf(logger, row);
-    if (!Number.isInteger(choice) || options[choice] === undefined) refuseAnswer('no-such-option');
     const [saved] = await tx
       .update(checkQuestions)
       .set(answerNow(checkQuestions.shownAt, choice, choice === answer))
@@ -150,8 +160,11 @@ export function answerCheck(db: Database, logger: Logger, userId: string, questi
     logger.debug({ userId, checkId, questionId, choice, timeTakenMs: saved!.timeTakenMs }, 'Check question answered');
     const isFinished = (await tx.$count(checkQuestions, and(eq(checkQuestions.checkId, checkId), isNull(checkQuestions.answeredAt)))) === 0;
     if (isFinished) {
-      await tx.update(checks).set({ finishedAt: sql`clock_timestamp()` }).where(eq(checks.id, checkId));
-      logger.debug({ userId, checkId }, 'Check finished');
+      const [check] = await tx.update(checks).set({ finishedAt: sql`clock_timestamp()` }).where(eq(checks.id, checkId)).returning();
+      const days = Math.floor((check!.finishedAt!.getTime() - check!.startedAt.getTime()) / 1000 / DAY);
+      // Its answers all count for the week it started in, so one that took longer blurs the trend.
+      if (days < 7) logger.debug({ userId, checkId, days }, 'Check finished');
+      else logger.warn({ userId, checkId, days }, 'Check finished more than a week after it started');
     }
     return { isFinished };
   });
@@ -166,6 +179,7 @@ export async function checkOverview(db: Database, logger: Logger, userId: string
     .where(isOpenFor(userId))
     .groupBy(checks.id);
   const next = open ? null : await upcoming(db, userId);
+  logger.debug({ userId, open: open ?? null, next }, 'Checks looked up');
   return {
     open: open ? { done: open.done, count: questionCount(open.isLong) } : null,
     next: next && { isLong: next.check.isLong, count: questionCount(next.check.isLong), opensInDays: next.opensInDays },

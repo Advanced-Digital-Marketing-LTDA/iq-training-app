@@ -16,11 +16,11 @@
 <main>
   <h1>Checks</h1>
   {#if open}
-    <p>You have answered {open.done} of {open.count} questions in this check.</p>
+    <p>You have answered {open.done} of {open.count} questions in this check. Finish it soon: it shows where you stood in the week you started it.</p>
     <!-- Not loaded ahead of the click: loading it starts the clock of the question. -->
     <p><a class="button primary" href="/checks/question" data-sveltekit-preload-data="off">Go on with the check</a></p>
   {:else if next?.opensInDays === 0}
-    <p>This check has {next.count} questions and takes about {next.isLong ? 45 : 15} minutes. You can stop and come back to it. It never shows whether an answer was right.</p>
+    <p>This check has {next.count} questions and takes about {next.isLong ? 45 : 15} minutes. You can stop and come back to it, but finish it within a few days: it shows where you stand this week. It never shows whether an answer was right.</p>
     <SendingForm>
       {#snippet children(isSending)}
         <button class="primary" disabled={isSending}>{isSending ? 'Starting…' : 'Start the check'}</button>

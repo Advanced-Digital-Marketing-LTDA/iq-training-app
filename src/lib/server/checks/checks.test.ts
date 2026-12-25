@@ -46,7 +46,7 @@ async function answerRest(userId: string, isRight: (place: number, level: number
 }
 
 /** Moves everything the user did this many days into the past. */
-const daysPass = (userId: string, days: number) => db.update(checks).set({ startedAt: sql`${checks.startedAt} - make_interval(days => ${days})` }).where(eq(checks.userId, userId));
+const daysPass = (userId: string, days: number) => db.update(checks).set({ startedAt: sql`${checks.startedAt} - make_interval(hours => ${days * 24})` }).where(eq(checks.userId, userId));
 
 async function takeCheck(userId: string, isRight: (place: number, level: number) => boolean = place => place % 2 === 0) {
   await startCheck(db, log, userId);
@@ -135,6 +135,9 @@ describe('the open question', () => {
     expect(first).toStrictEqual({ place: 1, count: 60, question: { id: row.id, type, prompt, options } });
     expect(await currentCheckQuestion(db, log, userId)).toEqual(first);
     expect((await stored(row.id)).timesShown).toBe(2);
+    await db.update(checkQuestions).set({ shownAt: sql`now() - interval '3 days'` }).where(eq(checkQuestions.id, row.id));
+    await currentCheckQuestion(db, log, userId);
+    expect(Date.now() - (await stored(row.id)).shownAt!.getTime()).toBeLessThan(10_000);
     await answerNext(userId);
     expect(await currentCheckQuestion(db, log, userId)).toMatchObject({ place: 2, count: 60 });
   });
@@ -202,18 +205,20 @@ describe('answering a check', () => {
     const { sent } = await db.transaction(async tx => {
       await tx.select().from(users).where(eq(users.id, userId)).for('update');
       const sent = answerCheck(db, log, userId, question.id, 0);
-      await untilWaiting('%from "users"%for update%');
+      await untilWaiting(tx, '%from "users"%for update%');
       return { sent };
     });
     expect(await sent).toEqual({ isFinished: false });
   });
 
-  it.each([-1, 99, 0.5, Number.NaN])('refuses choice %s and leaves the question open', async choice => {
+  it.each([-1, 99, 0.5, Number.NaN])('refuses choice %s, before and after the question is answered', async choice => {
     const userId = await newUser();
     await startCheck(db, log, userId);
     const { question } = (await currentCheckQuestion(db, log, userId))!;
     await expect(answerCheck(db, log, userId, question.id, choice)).rejects.toMatchObject({ reason: 'no-such-option' });
     expect((await stored(question.id)).answeredAt).toBeNull();
+    await answerCheck(db, log, userId, question.id, 0);
+    await expect(answerCheck(db, log, userId, question.id, choice)).rejects.toMatchObject({ reason: 'no-such-option' });
   });
 
   it('does not find another user’s question, one that was not shown yet, or one that is not there', async () => {
@@ -272,7 +277,34 @@ describe('the overview', () => {
   });
 });
 
+describe('a check that stays open for weeks', () => {
+  it('counts for the week it started in, and is logged as late', async () => {
+    const userId = await newUser();
+    await startCheck(db, log, userId);
+    await answerRest(userId, () => true, 1);
+    await daysPass(userId, 22);
+    await answerNext(userId);
+    const [check] = await checksOf(userId);
+    expect(check!.week).toBe(0);
+    expect(logs.lines().at(-1)).toMatchObject({ level: 40, userId, checkId: check!.id, days: 22, msg: 'Check finished more than a week after it started' });
+    await startCheck(db, log, userId);
+    expect((await checksOf(userId)).map(({ week }) => week)).toEqual([0, 3]);
+  });
+});
+
 describe('a stored check question', () => {
+  it('fails loudly when its generator gives another number of options', async () => {
+    const userId = await newUser();
+    await startCheck(db, log, userId);
+    const { question } = (await currentCheckQuestion(db, log, userId))!;
+    await db.update(checkQuestions).set({ optionCount: 20 }).where(eq(checkQuestions.id, question.id));
+    for (const again of [() => currentCheckQuestion(db, log, userId), () => answerCheck(db, log, userId, question.id, 0)]) {
+      await expect(again()).rejects.toThrow(`Check question ${question.id} no longer has its 20 options`);
+      expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: question.id, stored: 20, now: question.options.length, msg: 'Check question changed after it was set' });
+    }
+    expect((await stored(question.id)).answeredAt).toBeNull();
+  });
+
   it('fails loudly when its type is not one of a check', async () => {
     const userId = await newUser();
     await startCheck(db, log, userId);
@@ -332,6 +364,7 @@ describe('the log', () => {
     await answerRest(userId, () => true, 1);
     const last = (await currentCheckQuestion(own.db, own.logs.logger, userId))!.question.id;
     await answerCheck(own.db, own.logs.logger, userId, last, 0);
+    await currentCheckQuestion(own.db, own.logs.logger, userId);
     await checkOverview(own.db, own.logs.logger, userId);
     await own.pool.end();
     const checkId = (await checksOf(userId))[0]!.id;
@@ -346,7 +379,9 @@ describe('the log', () => {
       { ...same, questionId: question.id, choice: 0, msg: 'Check answer sent again' },
       { ...same, questionId: last, place: 60, timesShown: 1, msg: 'Check question shown' },
       { ...same, questionId: last, choice: 0, timeTakenMs: final.timeTakenMs, msg: 'Check question answered' },
-      { ...same, msg: 'Check finished' },
+      { ...same, days: 0, msg: 'Check finished' },
+      { level: 20, userId, msg: 'No check is open' },
+      { level: 20, userId, open: null, next: { check: { week: 1, isLong: false }, opensInDays: 7 }, msg: 'Checks looked up' },
       { level: 20, userId, checks: 1, gain: null, msg: 'Checks scored' }
     ]);
   });

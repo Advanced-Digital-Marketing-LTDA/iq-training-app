@@ -32,7 +32,7 @@ describe('the chart of the trend', () => {
         trend.checks.forEach(({ week, points: at, low, high }, i) => {
           expect(readWeek(number(dots[i]!, 'cx'))).toBeCloseTo(week);
           expect(readPoints(number(dots[i]!, 'cy'))).toBeCloseTo(at);
-          expect([number(ranges[i]!, 'y1'), number(ranges[i]!, 'y2')].map(readPoints).map(Math.round)).toEqual([low, high]);
+          expect([number(ranges[i]!, 'y1'), number(ranges[i]!, 'y2')].map(y => Math.round(readPoints(y)) + 0)).toEqual([low, high]);
           for (const y of [number(ranges[i]!, 'y1'), number(ranges[i]!, 'y2')]) expect(y >= 0 && y <= SIZE.height).toBe(true);
         });
         const line = /<line [^>]*class="trend[^>]*>/.exec(html)?.[0];

@@ -93,7 +93,7 @@ describe('the current question', () => {
       const waiting = currentQuestion(db, log, userId).then(() => {
         isAsked = true;
       });
-      await untilWaiting('%from "users"%for update%');
+      await untilWaiting(tx, '%from "users"%for update%');
       expect(isAsked).toBe(false);
       return { waiting };
     });
@@ -188,7 +188,7 @@ describe('answering', () => {
     const { sent } = await db.transaction(async tx => {
       await tx.select().from(practiceQuestions).where(eq(practiceQuestions.id, id)).for('update');
       const sent = answerQuestion(db, log, userId, id, 0);
-      await untilWaiting('update "practice_questions"%');
+      await untilWaiting(tx, 'update "practice_questions"%');
       await tx.update(practiceQuestions).set({ shownAt: sql`clock_timestamp()` }).where(eq(practiceQuestions.id, id));
       return { sent };
     });
