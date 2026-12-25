@@ -38,8 +38,8 @@ test('a program of 12 weeks fits the screen, with sleep and exercise under the s
 });
 
 test.describe('where the day is another one than on the server', () => {
-  const zones = ['Pacific/Kiritimati', 'Pacific/Pago_Pago'];
-  for (const timezoneId of zones) {
+  const zones = [['Pacific/Kiritimati', '840'], ['Pacific/Pago_Pago', '-660']] as const;
+  for (const [timezoneId, offset] of zones) {
     test.describe(timezoneId, () => {
       test.use({ timezoneId });
 
@@ -98,6 +98,7 @@ test.describe('where the day is another one than on the server', () => {
         await expect(save).toBeDisabled();
         ready.resolve();
         await expect(save).toBeEnabled();
+        await expect(page.locator('[name=offset]')).toHaveValue(offset);
         for (const [i, field] of fields.entries()) await expect(field).toHaveValue(values[i]!);
       });
     });

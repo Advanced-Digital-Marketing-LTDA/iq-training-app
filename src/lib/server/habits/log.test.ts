@@ -72,14 +72,14 @@ describe('a log from the form', () => {
 });
 
 describe('the daily logs', () => {
-  it('are one for each day, which the last one sent replaces, latest day first', async () => {
+  it('are one for each day, which the last one sent replaces except for its time zone, latest day first', async () => {
     const [userId, other] = [await newUser(), await newUser()];
     const entry = (day: string, sleepMinutes: number) => ({ day, sleepMinutes, exerciseMinutes: 5, utcOffsetMinutes: -60 });
     await saveLog(db, log, userId, entry('2026-03-01', 400));
     await saveLog(db, log, userId, entry('2026-03-02', 410));
     await saveLog(db, log, other, entry('2026-03-01', 100));
     await saveLog(db, log, userId, { ...entry('2026-03-01', 420), exerciseMinutes: 60, utcOffsetMinutes: 0 });
-    expect(await logsOf(db, log, userId)).toEqual([entry('2026-03-02', 410), { ...entry('2026-03-01', 420), exerciseMinutes: 60, utcOffsetMinutes: 0 }]);
+    expect(await logsOf(db, log, userId)).toEqual([entry('2026-03-02', 410), { ...entry('2026-03-01', 420), exerciseMinutes: 60 }]);
     expect(await logsOf(db, log, other)).toEqual([entry('2026-03-01', 100)]);
   });
 
