@@ -7,7 +7,8 @@ it('explains each review of the plan in one sentence', () => {
 });
 
 it('says how much of a part is done', () => {
-  expect(sayDone({ done: 0, minutes: 15 })).toBe('0 of 15 minutes done');
-  expect(sayDone({ done: 14, minutes: 15 })).toBe('14 of 15 minutes done');
-  expect(sayDone({ done: 15, minutes: 15 })).toBe('Done');
+  expect(sayDone({ done: 0, total: 15, unit: 'minutes' })).toBe('0 of 15 minutes done');
+  expect(sayDone({ done: 14, total: 15, unit: 'minutes' })).toBe('14 of 15 minutes done');
+  expect(sayDone({ done: 15, total: 15, unit: 'minutes' })).toBe('Done');
+  expect(sayDone({ done: 3, total: 8, unit: 'questions' })).toBe('3 of 8 questions done');
 });

@@ -23,4 +23,4 @@ export function sayReview({ to, minutes }: Review): string {
   return `You gained clearly more in ${area} than in the other areas, so ${minutes} more minutes a day go to ${area}.`;
 }
 
-export const sayDone = ({ done, minutes }: Progress): string => (done === minutes ? 'Done' : `${done} of ${minutes} minutes done`);
+export const sayDone = ({ done, total, unit }: Progress): string => (done === total ? 'Done' : `${done} of ${total} ${unit} done`);
