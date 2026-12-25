@@ -36,6 +36,17 @@ test.describe('a wrong password', () => {
   });
 });
 
+test.describe('an answer from the server that makes no sense', () => {
+  test.use({ causedError: 'Invalid URL' });
+
+  test('leaves the form ready to be sent again', async ({ page }) => {
+    await page.route('/sign-in', (route, request) => (request.method() === 'POST' ? route.fulfill({ json: { type: 'redirect', status: 303, location: 'http://[' } }) : route.continue()));
+    await page.goto('/sign-in');
+    await signIn(page, newEmail(), PASSWORD);
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+});
+
 test('the invite command makes no link without exactly one email address', async () => {
   for (const args of [[], ['nobody'], [newEmail(), newEmail()]]) {
     await expect(runInvite(...args)).rejects.toMatchObject({ code: 1, stdout: expect.not.stringContaining('/set-password') });

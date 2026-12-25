@@ -11,8 +11,11 @@
   const submit: SubmitFunction<Record<string, unknown> | undefined, Record<string, unknown> | undefined> = () => {
     isSending = true;
     return async ({ update }) => {
-      await update();
-      isSending = false;
+      try {
+        await update();
+      } finally {
+        isSending = false;
+      }
     };
   };
 </script>

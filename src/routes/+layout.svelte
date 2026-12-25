@@ -26,5 +26,6 @@
   header { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; align-items: center; justify-content: space-between; max-width: 64rem; margin: 0 auto; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
   nav, form { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; }
   .muted { overflow-wrap: anywhere; }
-  .loading { position: fixed; bottom: .5rem; left: 1.25rem; margin: 0; }
+  .loading { position: fixed; bottom: .5rem; left: 1.25rem; margin: 0; pointer-events: none; }
+  .loading:not(:empty) { padding: .25rem .6rem; border-radius: var(--radius); background: var(--surface); }
 </style>

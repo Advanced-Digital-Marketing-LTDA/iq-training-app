@@ -28,7 +28,7 @@
 <style>
   svg { display: block; width: 100%; height: auto; }
   .paper { fill: var(--surface); stroke: currentColor; stroke-width: 0.08; }
-  .grid { stroke: var(--line); stroke-width: 0.04; }
+  .grid { stroke: var(--muted); stroke-opacity: 0.6; stroke-width: 0.04; }
   .gone { fill: none; stroke: var(--muted); stroke-width: 0.06; stroke-dasharray: 0.2 0.15; }
   .flap { fill: var(--accent); fill-opacity: 0.35; stroke: currentColor; stroke-width: 0.06; }
   .hole { fill: currentColor; }
