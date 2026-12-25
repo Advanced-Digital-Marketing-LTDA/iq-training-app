@@ -36,6 +36,13 @@
       "when": 1798209938966,
       "tag": "0004_lessons",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798220441533,
+      "tag": "0005_practice_options",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,18 @@
 import { type CheckAnswer, type Points, trendOf } from '../checks/score.js';
-import { AREA_NAMES, type AreaName } from '../questions/areas.js';
+import { AREA_NAMES, type AreaName, AREAS } from '../questions/areas.js';
+import type { PracticeType } from '../questions/index.js';
 
 export interface AreaCheck {
   week: number;
+  finishedAt: Date;
   answers: readonly (CheckAnswer & { area: AreaName })[];
+}
+
+/** An answer to one of the mixed problems. */
+export interface PracticeAnswer extends Omit<CheckAnswer, 'isSealed'> {
+  area: AreaName;
+  type: PracticeType;
+  answeredAt: Date;
 }
 
 export type AreaMinutes = Record<AreaName, number>;
@@ -29,6 +38,7 @@ const LEAST = PRACTICE_MINUTES / 10;
 /** What an area gives when time moves. The other three give 4.5 minutes together, which keeps to half minutes and below 5. */
 const GIVEN = 1.5;
 
+const WEEK = 7 * 24 * 60 * 60 * 1000;
 const REVIEW_WEEKS = [4, 8];
 /** How many checks each side of the comparison has that tells whether a user stands still. */
 const HALF = 6;
@@ -48,26 +58,74 @@ export function moveTime(minutes: AreaMinutes, to: AreaName): AreaMinutes {
   return moved;
 }
 
-/** The area that gained more than the other three did on average, by more than the error of that difference. Null when none did, or when it did not gain at all. */
-export function gainingMost(checks: readonly AreaCheck[]): AreaName | null {
-  const gains = AREA_NAMES.map(area => ({ area, ...trendOf(checks.map(({ week, answers }) => ({ week, answers: answers.filter(answer => answer.area === area) }))).gain! }));
-  const best = gains.reduce((most, gain) => (gain.points > most.points ? gain : most), gains[0]!);
-  const others = gains.filter(gain => gain !== best);
-  const lead = best.points - meanOf(others.map(({ points }) => points));
-  const error = Math.hypot(best.points - best.low, ...others.map(({ points, high }) => (high - points) / others.length));
-  return best.points > 0 && lead > error ? best.area : null;
+/** The points an area gained, and how far off they can be. */
+interface Gain {
+  area: AreaName;
+  points: number;
+  error: number;
+}
+
+const gainOf = (area: AreaName, { points, low, high }: Points): Gain => ({ area, points, error: (high - low) / 2 });
+
+/**
+ * What an area gained by its practice in this many weeks, as if it went on at the same pace all the time.
+ * Null when the practice covers less than half of them, because a pace seen for a short time says too little about the rest.
+ */
+function practiceGain(area: AreaName, answers: readonly PracticeAnswer[], weeks: number): Gain | null {
+  const own = answers.filter(answer => answer.area === area).sort((a, b) => a.answeredAt.getTime() - b.answeredAt.getTime());
+  if (own.length === 0) return null;
+  const weekOf = ({ answeredAt }: PracticeAnswer) => (answeredAt.getTime() - own[0]!.answeredAt.getTime()) / WEEK;
+  // One type can be harder than the other at the same level, just as sealed types can in a check.
+  const [first] = AREAS[area].practice;
+  const practised = [...Map.groupBy(own, answer => Math.floor(weekOf(answer))).values()].map(ofWeek => ({
+    week: meanOf(ofWeek.map(weekOf)),
+    answers: ofWeek.map(answer => ({ ...answer, isSealed: answer.type !== first }))
+  }));
+  const start = practised[0]!.week;
+  const covered = practised.at(-1)!.week - start;
+  if (covered < weeks / 2) return null;
+  const { points, error } = gainOf(area, trendOf(practised.map(({ week, answers: ofWeek }) => ({ week: week - start, answers: ofWeek }))).gain!);
+  return { area, points: (points * weeks) / covered, error: (error * weeks) / covered };
+}
+
+/** Two measures of the same gain as one, in which the surer one counts for more. */
+function together(a: Gain, b: Gain): Gain {
+  const [weightA, weightB] = [a.error ** -2, b.error ** -2];
+  const weight = weightA + weightB;
+  return { area: a.area, points: (a.points * weightA + b.points * weightB) / weight, error: weight ** -0.5 };
 }
 
 /**
- * How the practice time is shared out, worked out from the finished checks in order. It is looked at again with the first check from week 4 on
- * and the first from week 8 on, each time with the checks up to that one, so a later check never changes what was decided.
+ * The area that gained more than the other three did on average, by more than the error of that difference, counting checks and practice.
+ * People also get better at a type of question just by repeating it, so it has to gain in the checks too, and more than each of the others.
+ * Null when there is none, or when it did not gain at all.
  */
-export function planTime(checks: readonly AreaCheck[]): TimePlan {
+export function gainingMost(checks: readonly AreaCheck[], practice: readonly PracticeAnswer[]): AreaName | null {
+  const weeks = checks.at(-1)!.week;
+  const checked = AREA_NAMES.map(area => gainOf(area, trendOf(checks.map(({ week, answers }) => ({ week, answers: answers.filter(answer => answer.area === area) }))).gain!));
+  const gains = checked.map(gain => {
+    const practised = practiceGain(gain.area, practice, weeks);
+    return practised ? together(gain, practised) : gain;
+  });
+  const best = gains.reduce((most, gain) => (gain.points > most.points ? gain : most));
+  const others = gains.filter(gain => gain !== best);
+  const lead = best.points - meanOf(others.map(({ points }) => points));
+  const error = Math.hypot(best.error, ...others.map(gain => gain.error / others.length));
+  const inChecks = checked.find(({ area }) => area === best.area)!.points;
+  const isConfirmed = inChecks > 0 && checked.every(({ area, points }) => area === best.area || points < inChecks);
+  return best.points > 0 && isConfirmed && lead > error ? best.area : null;
+}
+
+/**
+ * How the practice time is shared out, worked out from the finished checks in order and the practice. It is looked at again with the first check
+ * from week 4 on and the first from week 8 on, each time with what was answered up to that check, so later answers never change what was decided.
+ */
+export function planTime(checks: readonly AreaCheck[], practice: readonly PracticeAnswer[]): TimePlan {
   const due = new Set(REVIEW_WEEKS.map(week => checks.findIndex(check => check.week >= week)).filter(index => index >= 0));
   let minutes = Object.fromEntries(AREA_NAMES.map(area => [area, PRACTICE_MINUTES / AREA_NAMES.length])) as AreaMinutes;
   const reviews = [...due].map((index): Review => {
-    const { week } = checks[index]!;
-    const to = gainingMost(checks.slice(0, index + 1));
+    const { week, finishedAt } = checks[index]!;
+    const to = gainingMost(checks.slice(0, index + 1), practice.filter(({ answeredAt }) => answeredAt <= finishedAt));
     if (!to) return { week, to, minutes: 0 };
     const before = minutes[to];
     minutes = moveTime(minutes, to);

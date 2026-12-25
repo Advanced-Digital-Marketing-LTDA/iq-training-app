@@ -7,7 +7,7 @@ import { areaOf } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
 import { checkTaker, type IsRight } from '../testing/checks.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
-import { mixedProgress, startSession, todayOf } from './session.js';
+import { currentPlan, mixedAnswers, mixedProgress, startSession, todayOf } from './session.js';
 
 const { pool, db, logs } = appConnection();
 const log = logs.logger;
@@ -217,6 +217,49 @@ describe('the plan', () => {
     const next = new Set<string>();
     for (let i = 0; i < 4; i++) next.add(areaOf(await practise(userId, 60)));
     expect(next).toEqual(new Set(['patterns', 'numbers', 'spatial', 'logic']));
+  });
+
+  it('counts the mixed problems up to the check as evidence, but not lessons, later answers or another user', { timeout: 60_000 }, async () => {
+    const [userId, other] = [await newUser(false), await newUser(false)];
+    /** Stores five weeks of answers, in which only one area gets better. */
+    const store = (owner: string, lesson: LessonName | null, weeksAgo: number) =>
+      db.insert(practiceQuestions).values(
+        Array.from({ length: 5 }, (_, week) =>
+          (['grid-puzzle', 'number-series', 'mental-rotation', 'syllogism'] as const).flatMap(type =>
+            Array.from({ length: 20 }, (_, i) => {
+              const level = 1 + (i % 10);
+              const isRight = level <= (type === 'number-series' ? 2 + 2 * week : 2);
+              const answeredAt = sql`now() - make_interval(hours => ${Math.round((weeksAgo - week) * 168)})`;
+              return { userId: owner, type, lesson, step: 0, level, seed: i, optionCount: 6, shownAt: answeredAt, timesShown: 1, choice: 0, isRight, timeTakenMs: 1, answeredAt };
+            })
+          )
+        ).flat()
+      );
+    // A lead that the checks alone leave open.
+    for (let week = 0; week <= 4; week++) {
+      await takeCheck(userId, (_, level, type) => level <= (week > 0 && areaOf(type as PracticeType) === 'numbers' ? 3 : 2));
+      if (week < 4) await daysPass(userId, 7);
+    }
+    const movedTo = async () => (await today(userId)).plan.reviews.map(({ to }) => to);
+    expect(await movedTo()).toEqual([null]);
+    await store(other, null, 4.1);
+    await store(userId, 'same-step', 4.1);
+    await store(userId, null, -0.1);
+    expect(await movedTo()).toEqual([null]);
+    await store(userId, null, 4.1);
+    expect(await movedTo()).toEqual(['numbers']);
+    // The questions that come next follow the same plan.
+    expect((await currentPlan(db, log, userId)).minutes).toEqual((await today(userId)).plan.minutes);
+  });
+
+  it('counts the options of questions asked before their number was stored', async () => {
+    const userId = await newUser(false);
+    for (let i = 0; i < 24; i++) await practise(userId, 60);
+    const stored = await mixedAnswers(db, log, userId);
+    expect(stored).toHaveLength(24);
+    expect(new Set(stored.map(({ options }) => options)).size).toBeGreaterThan(2);
+    await db.update(practiceQuestions).set({ optionCount: null }).where(eq(practiceQuestions.userId, userId));
+    expect(new Set(await mixedAnswers(db, log, userId))).toEqual(new Set(stored));
   });
 
   it('goes on counting practice when a later look moves no time', { timeout: 30_000 }, async () => {

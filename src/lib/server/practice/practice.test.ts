@@ -46,6 +46,8 @@ describe('the current question', () => {
     const { type, level, prompt, options } = await solved(shown.id);
     expect(level).toBe(5);
     expect(shown).toStrictEqual({ id: shown.id, type, level, prompt, options });
+    const [row] = await db.select().from(practiceQuestions).where(eq(practiceQuestions.id, shown.id));
+    expect(row!.optionCount).toBe(options.length);
   });
 
   it('stays the same until it is answered, also from a new connection', async () => {
