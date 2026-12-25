@@ -23,7 +23,7 @@
     <p><a class="button primary" href="/sign-in">Sign in</a></p>
   {:else if !today.isReady}
     <h1>Start with your first check</h1>
-    <p>It sets your starting point, so take it before any training. After it, you train {minutes} minutes a day, 5 days a week, for 12 weeks.</p>
+    <p>It sets your starting point, so take it before any training. After it, you train {minutes} minutes a day, 5 days a week, for 12 weeks. If your gain isn’t clear by then, you go on for up to 24 more.</p>
     <p><a class="button primary" href="/checks">{check === 'open' ? 'Go on with your first check' : 'Go to your first check'}</a></p>
   {:else}
     <h1>Today’s session</h1>

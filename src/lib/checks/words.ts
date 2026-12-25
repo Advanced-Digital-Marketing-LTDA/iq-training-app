@@ -5,10 +5,13 @@ export const signed = (points: number): string => (points === 0 ? '0' : `${point
 
 export const sayRange = ({ low, high }: Points): string => `${signed(low)} to ${signed(high)}`;
 
+/** Whether the range leaves no doubt that the score went up. */
+export const isRising = ({ low }: Points): boolean => low > 0;
+
 /** What the range allows to be said about the direction. A range that includes 0 does not tell. */
-export function sayTrend({ low, high }: Points): string {
-  if (low > 0) return 'Your score is going up';
-  return high < 0 ? 'Your score is going down' : 'No clear change yet';
+export function sayTrend(gain: Points): string {
+  if (isRising(gain)) return 'Your score is going up';
+  return gain.high < 0 ? 'Your score is going down' : 'No clear change yet';
 }
 
 const SECONDS_PER_QUESTION = 45;

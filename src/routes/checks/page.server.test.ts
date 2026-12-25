@@ -1,3 +1,4 @@
+import type { Points } from '#lib/server/checks/score.js';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { render } from 'svelte/server';
@@ -65,9 +66,9 @@ describe('a visitor who is not signed in', () => {
 describe('the checks page', () => {
   it('starts the first check once, and goes on with it', async () => {
     const user = await newUser();
-    expect(await overview(user)).toEqual({ data: { open: null, next: { count: 100, opensInDays: 0 }, trend: null } });
+    expect(await overview(user)).toEqual({ data: { open: null, next: { count: 100, opensInDays: 0 }, isExtended: false, trend: null } });
     for (let i = 0; i < 2; i++) expect(await start(user)).toEqual({ status: 303, location: '/checks/question' });
-    expect(await overview(user)).toEqual({ data: { open: { done: 0, count: 100 }, next: null, trend: null } });
+    expect(await overview(user)).toEqual({ data: { open: { done: 0, count: 100 }, next: null, isExtended: false, trend: null } });
   });
 
   it('refuses to start a check that is not due', async () => {
@@ -85,6 +86,28 @@ describe('the words of the checks page', () => {
     const { data } = (await overview(user)) as { data: Overview };
     const { body } = render(ChecksPage, { props: { data: { ...data, email: user.email }, form: null, params: {} } });
     expect(body).toContain(`${data.next!.count} questions and takes about 75 minutes`);
+  });
+});
+
+describe('the end of the program on the checks page', () => {
+  const textOf = (gain: Points, isExtended: boolean) => {
+    const next = isExtended ? { count: 20, opensInDays: 3 } : null;
+    const trend = { gain, checks: [{ week: 0, points: 0, low: -5, high: 5 }, { week: 12, ...gain }] };
+    return render(ChecksPage, { props: { data: { open: null, next, isExtended, trend, email: 'a@example.com' }, form: null, params: {} } }).body;
+  };
+  const clear = { points: 10, low: 1, high: 19 };
+  const unclear = { points: 5, low: -4, high: 14 };
+  const ends = 'Your gain is clear, so';
+  const last = 'That was the last check';
+  const goesOn = 'You are past week 12';
+
+  it.each([
+    ['ends with a clear gain', clear, false, ends],
+    ['ends without one', unclear, false, last],
+    ['goes on', unclear, true, goesOn]
+  ])('%s', (_, gain, isExtended, said) => {
+    const text = textOf(gain, isExtended);
+    expect([ends, last, goesOn].filter(line => text.includes(line))).toEqual([said]);
   });
 });
 

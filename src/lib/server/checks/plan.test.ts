@@ -16,11 +16,11 @@ const areaOf = ({ type }: PlannedQuestion) => Object.keys(AREAS).find(area => AR
 const count = (plan: PlannedQuestion[], type: CheckType) => plan.filter(question => question.type === type).length;
 
 const anyAbility = fc.option(fc.double({ min: -3, max: 14, noNaN: true }));
-const anyWeekly = fc.integer({ min: 1, max: 12 }).map((week): TakenCheck => ({ week, isLong: false }));
-const anyMiddle = fc.integer({ min: 6, max: 9 }).map((week): TakenCheck => ({ week, isLong: true }));
-/** The last long check can be made up for in any later week. */
-const anyFirstOrLast = fc.oneof(fc.constant(0), fc.integer({ min: 12, max: 40 })).map((week): TakenCheck => ({ week, isLong: true }));
-const anyCheck = fc.oneof(anyWeekly, anyMiddle, anyFirstOrLast);
+const anyWeekly = fc.integer({ min: 1, max: 35 }).map((week): TakenCheck => ({ week, isLong: false }));
+const anyMiddle = fc.tuple(fc.constantFrom(6, 18, 30), fc.nat(3)).map(([from, late]) => from + late).map((week): TakenCheck => ({ week, isLong: true }));
+/** The one of week 36 can be made up for in any later week. */
+const anyMain = fc.oneof(fc.constant(0), fc.integer({ min: 12, max: 15 }), fc.integer({ min: 24, max: 27 }), fc.integer({ min: 36, max: 50 })).map((week): TakenCheck => ({ week, isLong: true }));
+const anyCheck = fc.oneof(anyWeekly, anyMiddle, anyMain);
 const forAnyPlan = (checks: fc.Arbitrary<TakenCheck>, see: (plan: PlannedQuestion[], ability: number | null, check: TakenCheck) => void) =>
   fc.assert(fc.property(fc.string(), checks, anyAbility, (key, check, ability) => see(planCheck(createRandom(key), check, ability), ability, check)));
 
@@ -35,7 +35,7 @@ describe('the plan of a check', () => {
 
   it.each([
     { name: 'in the middle has fifteen questions for each area, seven', checks: anyMiddle, total: 60, each: [8, 7] },
-    { name: 'at the start or the end has twenty-five questions for each area, twelve', checks: anyFirstOrLast, total: 100, each: [13, 12] }
+    { name: 'at the start or the end has twenty-five questions for each area, twelve', checks: anyMain, total: 100, each: [13, 12] }
   ])('$name of them of its sealed type', async ({ checks, total, each }) => {
     await forAnyPlan(checks, plan => {
       expect(plan).toHaveLength(total);

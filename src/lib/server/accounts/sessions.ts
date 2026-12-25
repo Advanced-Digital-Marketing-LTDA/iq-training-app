@@ -5,7 +5,7 @@ import { sessions, users } from '../db/schema.js';
 import { hashPassword, isPassword, isTooLong } from './password.js';
 import { hashToken, newToken } from './token.js';
 
-/** Somewhat longer than the 12-week program. */
+/** Somewhat longer than the first 12 weeks of the program. After that, people sign in again. */
 const LASTS = sql`now() + interval '90 days'`;
 
 export interface User {

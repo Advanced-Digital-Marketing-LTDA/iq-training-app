@@ -4,18 +4,22 @@ type Trend = NonNullable<Overview['trend']>;
 
 export const SIZE = { width: 640, height: 300 };
 export const PLOT = { left: 48, right: 628, top: 12, bottom: 262 };
-const PROGRAM_WEEKS = 12;
+/** The shortest program, which always fits in. */
+const LEAST_WEEKS = 12;
 const STEPS = [10, 20, 50];
 const MOST_LINES = 8;
 
 /** How many weeks the charts reach, by the week of the last check. */
-export const weeksShown = (lastWeek: number): number => Math.max(PROGRAM_WEEKS, lastWeek);
+export const weeksShown = (lastWeek: number): number => Math.max(LEAST_WEEKS, lastWeek);
 
 /** Where a week lies in a chart that reaches so many weeks. */
 export const weekAt = (week: number, weeks: number): number => PLOT.left + 20 + (week / weeks) * (PLOT.right - PLOT.left - 40);
 
-/** Every second week, for the labels of the axis. */
-export const weekLabels = (weeks: number) => Array.from({ length: Math.floor(weeks / 2) + 1 }, (_, i) => ({ week: i * 2, x: weekAt(i * 2, weeks) }));
+/** The labels of the axis. Ten fit on it, so the longer the program is, the more weeks lie between them. */
+export function weekLabels(weeks: number) {
+  const every = 2 * Math.ceil(weeks / 18);
+  return Array.from({ length: Math.floor(weeks / every) + 1 }, (_, i) => ({ week: i * every, x: weekAt(i * every, weeks) }));
+}
 
 /** Where everything of the trend goes in the chart. */
 export function chartOf({ gain, checks }: Trend) {

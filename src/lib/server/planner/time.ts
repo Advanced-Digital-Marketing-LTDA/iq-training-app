@@ -123,16 +123,19 @@ export function gainingMost(checks: readonly AreaCheck[], practice: readonly Pra
   return best.points > 0 && isConfirmed && lead > error ? best.area : null;
 }
 
+/** The checks with which the practice time is looked at again: the first from week 4 on and the first from week 8 on. */
+export function reviewChecks(checks: readonly AreaCheck[]): AreaCheck[] {
+  return [...new Set(REVIEW_WEEKS.map(week => checks.find(check => check.week >= week)))].filter(check => check !== undefined);
+}
+
 /**
- * How the practice time is shared out, worked out from the finished checks in order and the practice. It is looked at again with the first check
- * from week 4 on and the first from week 8 on, each time with what was answered up to that check, so later answers never change what was decided.
+ * How the practice time is shared out, worked out from the finished checks in order and the practice. Each time it is looked at again, only what was
+ * answered up to that check counts, so later answers never change what was decided.
  */
 export function planTime(checks: readonly AreaCheck[], practice: readonly PracticeAnswer[]): TimePlan {
-  const due = new Set(REVIEW_WEEKS.map(week => checks.findIndex(check => check.week >= week)).filter(index => index >= 0));
   let minutes = Object.fromEntries(AREA_NAMES.map(area => [area, PRACTICE_MINUTES / AREA_NAMES.length])) as AreaMinutes;
-  const reviews = [...due].map((index): Review => {
-    const { week, finishedAt } = checks[index]!;
-    const to = gainingMost(checks.slice(0, index + 1), practice.filter(({ answeredAt }) => answeredAt <= finishedAt));
+  const reviews = reviewChecks(checks).map(({ week, finishedAt }): Review => {
+    const to = gainingMost(checks.filter(check => check.week <= week), practice.filter(({ answeredAt }) => answeredAt <= finishedAt));
     if (!to) return { week, to, minutes: 0 };
     const before = minutes[to];
     minutes = moveTime(minutes, to);

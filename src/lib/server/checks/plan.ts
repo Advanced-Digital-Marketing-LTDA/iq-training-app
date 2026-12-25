@@ -2,7 +2,7 @@ import type { Logger } from 'pino';
 import { AREA_NAMES, AREAS } from '../questions/areas.js';
 import { checkQuestion, type CheckType, MAX_LEVEL, MAX_SEED, MIN_LEVEL } from '../questions/index.js';
 import { type Random, redrawUntil } from '../questions/random.js';
-import { isFirstOrLast, type TakenCheck } from './schedule.js';
+import { isMain, type TakenCheck } from './schedule.js';
 
 export interface PlannedQuestion {
   type: CheckType;
@@ -16,8 +16,8 @@ export interface DrawnQuestion extends PlannedQuestion {
 
 /** How many questions of each kind an area gets. */
 const LONG = { usual: 8, sealed: 7 };
-/** The first check and the last one say the most about a gain, so extra questions help most there. */
-const FIRST_OR_LAST = { usual: 13, sealed: 12 };
+/** The first check and the ones the program can end with say the most about a gain, so extra questions help most there. */
+const MAIN = { usual: 13, sealed: 12 };
 const WEEKLY = { usual: 5, sealed: 0 };
 
 /** The levels reach this far to both sides of their middle. Questions further off say little, because nearly everyone gets them right or wrong. */
@@ -29,7 +29,7 @@ export const isSealed = (type: CheckType): boolean => AREA_NAMES.some(area => AR
 
 function countsOf(check: TakenCheck): typeof WEEKLY {
   if (!check.isLong) return WEEKLY;
-  return isFirstOrLast(check) ? FIRST_OR_LAST : LONG;
+  return isMain(check) ? MAIN : LONG;
 }
 
 export const questionCount = (check: TakenCheck): number => {
