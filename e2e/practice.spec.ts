@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { inviteLink, join, newEmail, PASSWORD, runInvite } from './account.js';
 import { expect, test } from './fixtures.js';
+import { brokenProxy } from './proxy.js';
 
 const signIn = async (page: Page, email: string, password: string) => {
   await page.getByLabel('Email address').fill(email);
@@ -36,14 +37,17 @@ test.describe('a wrong password', () => {
   });
 });
 
-test.describe('an answer from the server that makes no sense', () => {
+test.describe('a broken proxy in front of the app', () => {
   test.use({ causedError: 'Invalid URL' });
 
-  test('leaves the form ready to be sent again', async ({ page }) => {
-    await page.route('/sign-in', (route, request) => (request.method() === 'POST' ? route.fulfill({ json: { type: 'redirect', status: 303, location: 'http://[' } }) : route.continue()));
-    await page.goto('/sign-in');
+  test('leaves the sign-in form ready to be sent again', async ({ page }) => {
+    const proxy = await brokenProxy('/sign-in');
+    await page.goto(new URL('/sign-in', proxy.origin).href);
     await signIn(page, newEmail(), PASSWORD);
+    await expect.poll(proxy.broken).toBe(1);
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    await page.close();
+    await proxy.close();
   });
 });
 
