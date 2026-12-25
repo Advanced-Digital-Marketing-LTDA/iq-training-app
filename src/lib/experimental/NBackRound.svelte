@@ -24,7 +24,8 @@
   let phase = $state<'ready' | 'running' | 'stopped' | 'over'>('ready');
   let moment = $state<Moment>({ trial: -1, isShown: false });
   let stoppedBy = $state('');
-  let isLost = $state(false);
+  /** Why the round is still here after it was sent. */
+  let lost = $state<App.Error>();
   const pressed = { place: new SvelteSet<number>(), letter: new SvelteSet<number>() };
   let field = $state<HTMLInputElement>();
   let progress = $state<HTMLElement>();
@@ -114,9 +115,9 @@
 {/if}
 
 {#if phase === 'over'}
-  <SendingForm onlost={() => (isLost = true)}>
+  <SendingForm onlost={error => (lost = error)}>
     {#snippet children(isSending)}
-      {#if isLost && !isSending}<p class="error" role="alert">The round could not be sent. Try again.</p>{/if}
+      {#if lost && !isSending}<p class="error" role="alert">The round could not be sent. Try again. Reference: <code>{lost.requestId}</code></p>{/if}
       <input type="hidden" name="round" value={round.id} bind:this={field} />
       <input type="hidden" name="seed" value={round.seed} />
       <input type="hidden" name="place" value={[...pressed.place].join(',')} />

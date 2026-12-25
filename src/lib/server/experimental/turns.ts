@@ -10,7 +10,7 @@ export async function takeTurn(tx: Transaction, logger: Logger, userId: string):
   // Looked up before it is inserted, since a refused insert would use up a place.
   const [known] = await tx.select().from(experimentalOrders).where(eq(experimentalOrders.userId, userId));
   const [order] = known ? [known] : await tx.insert(experimentalOrders).values({ userId }).returning();
-  const exercise = exerciseOn(first!.age, order!.place);
+  const exercise = exerciseOn(logger, first!.age, order!.place);
   logger.debug({ userId, place: order!.place, exercise }, 'Exercise chosen');
   return exercise;
 }

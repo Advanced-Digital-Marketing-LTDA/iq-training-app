@@ -1,0 +1,4 @@
+ALTER TABLE "n_back_rounds" DROP CONSTRAINT "n_back_rounds_ranges";--> statement-breakpoint
+ALTER TABLE "relational_questions" DROP CONSTRAINT "relational_questions_ranges";--> statement-breakpoint
+ALTER TABLE "n_back_rounds" ADD CONSTRAINT "n_back_rounds_ranges" CHECK ("n_back_rounds"."level" between 1 and 17 and "n_back_rounds"."seed" between 0 and 4294967295 and "n_back_rounds"."times_shown" >= 1 and "n_back_rounds"."place_mistakes" >= 0 and "n_back_rounds"."letter_mistakes" >= 0 and "n_back_rounds"."time_taken_ms" >= 0);--> statement-breakpoint
+ALTER TABLE "relational_questions" ADD CONSTRAINT "relational_questions_ranges" CHECK ("relational_questions"."step" between 0 and 39 and "relational_questions"."level" between 1 and 10 and "relational_questions"."seed" between 0 and 4294967295 and "relational_questions"."times_shown" >= 1 and "relational_questions"."choice" between 0 and 2 and "relational_questions"."time_taken_ms" >= 0);

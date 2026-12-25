@@ -116,11 +116,14 @@ describe('a relational question', () => {
     ['answer_whole', { choice: 1 }],
     ['answer_whole', { choice: 1, isRight: true, timeTakenMs: 1 }],
     ['ranges', { step: -1 }],
+    ['ranges', { step: 40 }],
     ['ranges', { level: 0 }],
+    ['ranges', { level: 11 }],
     ['ranges', { seed: -1 }],
     ['ranges', { seed: 2 ** 32 }],
     ['ranges', { timesShown: 0 }],
     ['ranges', { choice: -1, isRight: false, timeTakenMs: 1, answeredAt: new Date() }],
+    ['ranges', { choice: 3, isRight: false, timeTakenMs: 1, answeredAt: new Date() }],
     ['ranges', { choice: 1, isRight: false, timeTakenMs: -1, answeredAt: new Date() }]
   ])('is never stored broken: %s, %o', async (constraint, broken) => {
     const userId = await newUser();

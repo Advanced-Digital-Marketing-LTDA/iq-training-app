@@ -2,14 +2,16 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkOverview, checkToTake } from '../checks/checks.js';
 import { experimentalOrders, nBackRounds, practiceQuestions, relationalQuestions, trainingSessions, users, vocabularyCards } from '../db/schema.js';
+import { nBackRound } from '../experimental/n-back.js';
 import { answerRelational, openRelational } from '../experimental/questions.js';
+import { relationalQuestion } from '../experimental/relational.js';
 import type { Exercise } from '../experimental/rotation.js';
 import { finishRound, openRound } from '../experimental/rounds.js';
 import type { LessonName } from '../lessons/lessons.js';
-import { FIRST_STEP } from '../practice/difficulty.js';
+import { FIRST_STEP, levelAt, stepAfter } from '../practice/difficulty.js';
 import { answerQuestion, currentQuestion } from '../practice/practice.js';
 import { areaOf } from '../questions/areas.js';
-import type { PracticeType } from '../questions/index.js';
+import { PRACTICE_TYPES, type PracticeType } from '../questions/index.js';
 import { checkTaker, type IsRight } from '../testing/checks.js';
 import { appConnection, untilWaiting } from '../testing/database.js';
 import { answerCard, currentCard } from '../vocabulary/reviews.js';
@@ -316,19 +318,31 @@ describe('the experimental exercise', () => {
     await expect(db.insert(trainingSessions).values({ userId, exercise: 'other' as Exercise })).rejects.toMatchObject({ cause: { constraint: 'training_sessions_exercise' } });
   });
 
-  it('changes neither the score nor the plan nor the difficulty of practice', async () => {
+  it.each([true, false])('changes neither the score nor the plan nor the difficulty of practice, whether it goes well: %s', async isGood => {
     const userId = await newUser();
     await start(userId);
+    // Every type of practice has moved from where it starts.
+    const step = FIRST_STEP + 6;
+    await db.insert(practiceQuestions).values(PRACTICE_TYPES.map(type => ({ userId, type, step, level: levelAt(step), seed: 0, choice: 0, isRight: true, timeTakenMs: 1000, answeredAt: sql`now()` })));
     const state = async () => {
       const { plan, isFlat, lesson, parts } = await today(userId);
       return { trend: (await checkOverview(db, log, userId)).trend, plan, isFlat, lesson, parts: parts.slice(0, 3) };
     };
     const before = await state();
-    for (let i = 0; i < 4; i++) for (const name of ['n-back', 'relational'] as const) await exercise(userId, 200, name);
+    for (let i = 0; i < 4; i++) {
+      const round = await openRound(db, log, userId);
+      const { matches } = nBackRound(log, round.level, round.seed);
+      const inOrder = (trials: readonly number[]) => (isGood ? [...trials].sort((a, b) => a - b) : []);
+      await finishRound(db, log, userId, round.id, round.seed, { place: inOrder(matches.place), letter: inOrder(matches.letter) });
+      const { id } = await openRelational(db, log, userId);
+      const [row] = await db.select().from(relationalQuestions).where(eq(relationalQuestions.id, id));
+      const { answer } = relationalQuestion(log, row!.level, row!.seed);
+      await answerRelational(db, log, userId, id, isGood ? answer : (answer + 1) % 3);
+    }
     expect(await state()).toEqual(before);
-    await practise(userId, 1);
-    const [first] = await db.select().from(practiceQuestions).where(eq(practiceQuestions.userId, userId));
-    expect(first!.step).toBe(FIRST_STEP);
+    const { id } = await currentQuestion(db, log, userId);
+    const [next] = await db.select().from(practiceQuestions).where(eq(practiceQuestions.id, id));
+    expect(next!.step).toBe(stepAfter(step, true));
   });
 });
 

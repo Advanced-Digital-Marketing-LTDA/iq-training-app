@@ -192,7 +192,7 @@ export const nBackRounds = pgTable(
     uniqueIndex('n_back_rounds_one_open').on(table.userId).where(sql`${table.answeredAt} is null`),
     index('n_back_rounds_by_user').on(table.userId, table.answeredAt),
     check('n_back_rounds_answer_whole', sql`num_nulls(${table.placePresses}, ${table.letterPresses}, ${table.placeMistakes}, ${table.letterMistakes}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 6)`),
-    check('n_back_rounds_ranges', sql`${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.placeMistakes} >= 0 and ${table.letterMistakes} >= 0 and ${table.timeTakenMs} >= 0`)
+    check('n_back_rounds_ranges', sql`${table.level} between 1 and 17 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.placeMistakes} >= 0 and ${table.letterMistakes} >= 0 and ${table.timeTakenMs} >= 0`)
   ]
 );
 
@@ -218,6 +218,6 @@ export const relationalQuestions = pgTable(
     uniqueIndex('relational_questions_one_open').on(table.userId).where(sql`${table.answeredAt} is null`),
     index('relational_questions_by_user').on(table.userId, table.answeredAt),
     check('relational_questions_answer_whole', sql`num_nulls(${table.choice}, ${table.isRight}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 4)`),
-    check('relational_questions_ranges', sql`${table.step} >= 0 and ${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.choice} >= 0 and ${table.timeTakenMs} >= 0`)
+    check('relational_questions_ranges', sql`${table.step} between 0 and 39 and ${table.level} between 1 and 10 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.choice} between 0 and 2 and ${table.timeTakenMs} >= 0`)
   ]
 );

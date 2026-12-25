@@ -1,7 +1,7 @@
 import pg from 'pg';
 import type { Page } from '@playwright/test';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, test, UUID_V4 } from './fixtures.js';
 
 /** Puts the user in a session with this exercise. Which one a session gets depends on how many users came before. */
 async function startSessionWith(email: string, exercise: 'n-back' | 'relational') {
@@ -108,7 +108,7 @@ test('a round stops when the device went past a square', async ({ page }) => {
 });
 
 test.describe('without a connection at the end', () => {
-  test.use({ causedError: 'ERR_FAILED' });
+  test.use({ causedError: 'ERR_INTERNET_DISCONNECTED' });
 
   test('a round is kept and can be sent again', async ({ page, browserProblems }) => {
     await startSessionWith(await join(page), 'n-back');
@@ -116,12 +116,13 @@ test.describe('without a connection at the end', () => {
     const start = page.getByRole('button', { name: 'Start the round' });
     await expect(start).toBeVisible();
     await page.clock.install();
-    await page.route('/exercise/n-back', route => (route.request().method() === 'POST' ? route.abort() : route.continue()));
     await start.click();
+    await page.context().setOffline(true);
     await page.clock.runFor(60_000);
     await expect(page.getByRole('alert')).toContainText('The round could not be sent');
+    await expect(page.getByRole('alert').locator('code')).toHaveText(UUID_V4);
     expect(browserProblems.splice(0)).toEqual([expect.stringContaining('request failed: POST'), expect.stringContaining('Client error')]);
-    await page.unroute('/exercise/n-back');
+    await page.context().setOffline(false);
     await page.getByRole('button', { name: 'Send the round' }).click();
     await expect(page).toHaveURL(/\/exercise\/n-back\/\d+$/);
     await expect(page.getByRole('listitem').filter({ hasText: '0 of 6 matches found, no wrong presses' })).toHaveCount(2);

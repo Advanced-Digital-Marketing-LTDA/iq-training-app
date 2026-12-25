@@ -1,14 +1,15 @@
 import { randomInt } from 'node:crypto';
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { lockUser, timeNow } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { nBackRounds } from '../db/schema.js';
 import { MAX_SEED } from '../questions/index.js';
-import { refuse as refuseRequest, type RefusalReason } from '../refusal.js';
 import { FIRST_LEVEL, levelAfterRound, nBackRound, type Pressed, scoreRound, type Stream, STREAMS, type Trial } from './n-back.js';
+import { type ExerciseRows, exerciseRows } from './rows.js';
 
 type Row = typeof nBackRounds.$inferSelect;
+const ROUNDS: ExerciseRows<Row> = exerciseRows(nBackRounds, 'roundId', 'no-round');
 
 /** What the user needs to play a round. */
 export interface ShownRound {
@@ -28,20 +29,11 @@ export interface RoundResult {
   nextLevel: number;
 }
 
-function refuse(logger: Logger, userId: string, roundId: number, reason: RefusalReason): never {
-  refuseRequest(logger, 'Exercise', reason, { userId, roundId });
-}
-
 const mistakesOf = ({ placeMistakes, letterMistakes }: Row) => ({ place: placeMistakes!, letter: letterMistakes! });
 
 /** The level that the last finished round leads to. */
 async function nextLevel(db: Transaction, userId: string): Promise<number> {
-  const [last] = await db
-    .select()
-    .from(nBackRounds)
-    .where(and(eq(nBackRounds.userId, userId), isNotNull(nBackRounds.answeredAt)))
-    .orderBy(desc(nBackRounds.id))
-    .limit(1);
+  const last = await ROUNDS.lastAnswered(db, userId);
   return last ? levelAfterRound(last.level, mistakesOf(last)) : FIRST_LEVEL;
 }
 
@@ -63,33 +55,24 @@ export function openRound(db: Database, logger: Logger, userId: string): Promise
   });
 }
 
-async function ownRound(db: Database | Transaction, logger: Logger, userId: string, roundId: number): Promise<Row> {
-  if (!Number.isSafeInteger(roundId)) refuse(logger, userId, roundId, 'no-round');
-  const [row] = await db
-    .select()
-    .from(nBackRounds)
-    .where(and(eq(nBackRounds.id, roundId), eq(nBackRounds.userId, userId)));
-  return row ?? refuse(logger, userId, roundId, 'no-round');
-}
-
 const isSame = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 
 /** Records what the user pressed in a round. It can't be changed, but the same can be sent again. */
 export function finishRound(db: Database, logger: Logger, userId: string, roundId: number, seed: number, pressed: Pressed): Promise<void> {
   return db.transaction(async tx => {
     await lockUser(tx, logger, userId);
-    const row = await ownRound(tx, logger, userId, roundId);
-    if (Number.isNaN(seed)) refuse(logger, userId, roundId, 'broken-round');
-    if (row.seed !== seed) refuse(logger, userId, roundId, 'round-replaced');
+    const row = await ROUNDS.own(tx, logger, userId, roundId);
+    if (Number.isNaN(seed)) ROUNDS.refuse(logger, userId, roundId, 'broken-round');
+    if (row.seed !== seed) ROUNDS.refuse(logger, userId, roundId, 'round-replaced');
     if (row.answeredAt) {
-      if (!isSame(row.placePresses!, pressed.place) || !isSame(row.letterPresses!, pressed.letter)) refuse(logger, userId, roundId, 'already-finished');
+      if (!isSame(row.placePresses!, pressed.place) || !isSame(row.letterPresses!, pressed.letter)) ROUNDS.refuse(logger, userId, roundId, 'already-finished');
       logger.debug({ userId, roundId }, 'N-back round sent again');
       return;
     }
     const { back, trials, matches } = nBackRound(logger, row.level, seed);
     // Trials go up and come once, and the first ones have nothing to match.
     const isPossible = (presses: readonly number[]) => presses.every((trial, i) => Number.isInteger(trial) && trial >= back && trial < trials.length && (i === 0 || trial > presses[i - 1]!));
-    if (!STREAMS.every(stream => isPossible(pressed[stream]))) refuse(logger, userId, roundId, 'broken-round');
+    if (!STREAMS.every(stream => isPossible(pressed[stream]))) ROUNDS.refuse(logger, userId, roundId, 'broken-round');
     const mistakes = scoreRound(matches, pressed);
     await tx
       .update(nBackRounds)
@@ -101,8 +84,8 @@ export function finishRound(db: Database, logger: Logger, userId: string, roundI
 
 /** How a finished round went. */
 export async function roundResult(db: Database, logger: Logger, userId: string, roundId: number): Promise<RoundResult> {
-  const row = await ownRound(db, logger, userId, roundId);
-  if (!row.answeredAt) refuse(logger, userId, roundId, 'not-finished');
+  const row = await ROUNDS.own(db, logger, userId, roundId);
+  if (!row.answeredAt) ROUNDS.refuse(logger, userId, roundId, 'not-finished');
   const { back, matches } = nBackRound(logger, row.level, row.seed);
   const pressed: Pressed = { place: row.placePresses!, letter: row.letterPresses! };
   const inStream = (stream: Stream) => ({

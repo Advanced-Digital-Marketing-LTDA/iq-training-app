@@ -28,7 +28,7 @@ async function play(userId: string, isPerfect: boolean) {
 }
 
 describe('a round', () => {
-  it('starts at 2-back and does not say where the matches are', async () => {
+  it('starts at 2-back, with the squares to show', async () => {
     const round = await open(await newUser());
     const { back, trials } = nBackRound(log, FIRST_LEVEL, round.seed);
     expect(back).toBe(2);
@@ -123,6 +123,7 @@ describe('a round', () => {
     ['answer_whole', { answeredAt: new Date() }],
     ['answer_whole', { placePresses: [], letterPresses: [], placeMistakes: 0, letterMistakes: 0, timeTakenMs: 0 }],
     ['ranges', { level: 0 }],
+    ['ranges', { level: 18 }],
     ['ranges', { seed: -1 }],
     ['ranges', { seed: 2 ** 32 }],
     ['ranges', { timesShown: 0 }],
