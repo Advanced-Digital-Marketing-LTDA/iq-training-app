@@ -312,6 +312,9 @@ describe('the plan', () => {
     expect(new Set(before)).toEqual(new Set(all.filter(({ answeredAt }) => answeredAt <= until)));
     expect(before.length).toBeGreaterThan(0);
     expect(before.length).toBeLessThan(6);
+    // Dates have milliseconds and the database has microseconds, so an answer later in the same millisecond still counts.
+    await db.update(practiceQuestions).set({ answeredAt: sql`${until.toISOString()}::timestamptz + interval '400 microseconds'` }).where(eq(practiceQuestions.userId, userId));
+    expect(await mixedAnswers(db, log, userId, until)).toHaveLength(6);
   });
 
   it('goes on counting practice when a later look moves no time', { timeout: 30_000 }, async () => {

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { finishedChecks } from '../checks/checks.js';
 import { inRound, LESSON_QUESTIONS, type LessonStates, lessonStates, nextLesson } from '../lessons/progress.js';
@@ -66,7 +66,7 @@ export async function mixedAnswers(db: Database | Transaction, logger: Logger, u
   const rows = await db
     .select({ id, type, level, seed, optionCount, isRight, answeredAt })
     .from(practiceQuestions)
-    .where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson), lte(answeredAt, until)));
+    .where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson), lt(answeredAt, new Date(until.getTime() + 1))));
   logger.debug({ userId, until, answers: rows.length, optionsRecounted: rows.filter(({ optionCount }) => optionCount === null).length }, 'Mixed problems looked up');
   return rows.map(row => {
     const known = storedType(logger, 'Practice', PRACTICE_TYPES, userId, row);
