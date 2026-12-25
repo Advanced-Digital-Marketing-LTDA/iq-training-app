@@ -42,6 +42,8 @@ export const practiceQuestions = pgTable(
     id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     type: text().notNull(),
+    /** The lesson it was asked in. None for the mixed problems. Those move the step, and lesson questions leave it as it is. */
+    lesson: text(),
     /** Where the user stood for this type. Several steps share a level. */
     step: integer().notNull(),
     level: integer().notNull(),
@@ -57,7 +59,7 @@ export const practiceQuestions = pgTable(
     answeredAt: timestamp('answered_at', { withTimezone: true })
   },
   table => [
-    uniqueIndex('practice_questions_one_open').on(table.userId).where(sql`${table.answeredAt} is null`),
+    uniqueIndex('practice_questions_one_open_each').on(table.userId, sql`coalesce(${table.lesson}, '')`).where(sql`${table.answeredAt} is null`),
     index('practice_questions_by_type').on(table.userId, table.type, table.id),
     check('practice_questions_answer_whole', sql`num_nulls(${table.choice}, ${table.isRight}, ${table.timeTakenMs}, ${table.answeredAt}) in (0, 4)`),
     check('practice_questions_ranges', sql`${table.step} >= 0 and ${table.level} >= 1 and ${table.seed} between 0 and 4294967295 and ${table.timesShown} >= 1 and ${table.choice} >= 0 and ${table.timeTakenMs} >= 0`)

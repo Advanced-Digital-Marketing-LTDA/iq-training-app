@@ -1,13 +1,14 @@
 <script lang="ts">
+  import { LESSON_WORDS } from '#lib/lessons/words.js';
   import { sayDone } from '#lib/planner/words.js';
-  import QuestionOption from '#lib/practice/QuestionOption.svelte';
+  import AnsweredOptions from '#lib/practice/AnsweredOptions.svelte';
   import QuestionPrompt from '#lib/practice/QuestionPrompt.svelte';
-  import { isDrawn, sayRule, TASKS } from '#lib/practice/words.js';
+  import { sayRule, TASKS } from '#lib/practice/words.js';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
-  const { question, isRight, choice, answer, missed, progress } = $derived(data);
-  const isDone = $derived(progress !== null && progress.done === progress.minutes);
+  const { question, isRight, choice, answer, missed, progress, lesson } = $derived(data);
+  const isDone = $derived(lesson ? lesson.place === lesson.total : progress !== null && progress.done === progress.total);
 </script>
 
 <svelte:head>
@@ -21,29 +22,26 @@
   {#if !isRight}
     <h2>{missed.length === 1 ? 'The rule you missed' : 'The rules in this question'}</h2>
     <ul>
-      {#each missed as use}<li>{sayRule(question.type, use)}</li>{/each}
+      {#each missed as use}<li>{sayRule(question.type, use)} <a href="/lessons/{use.lesson}">Lesson: {LESSON_WORDS[use.lesson].title}</a></li>{/each}
     </ul>
   {/if}
-  {#if progress}
+  {#if lesson}
+    <p>{LESSON_WORDS[lesson.name].title}: <strong>{isDone ? `lesson finished, ${lesson.right} of ${lesson.total} right` : `question ${lesson.place} of ${lesson.total}`}</strong></p>
+  {:else if progress}
     <p>Mixed problems: <strong>{sayDone(progress)}</strong></p>
   {/if}
   <!-- Not loaded ahead of the click: loading it starts the clock of the next question. -->
   <p class="actions">
-    <a class={['button', !isDone && 'primary']} href="/practice" data-sveltekit-preload-data="off">Next question</a>
+    {#if lesson && isDone}
+      <a class="button" href="/lessons">See all lessons</a>
+    {:else}
+      <a class={['button', !isDone && 'primary']} href={lesson ? `/lessons/${lesson.name}/question` : '/practice'} data-sveltekit-preload-data="off">Next question</a>
+    {/if}
     {#if progress}<a class={['button', isDone && 'primary']} href="/">Back to today’s session</a>{/if}
   </p>
   <h2>{TASKS[question.type]}</h2>
   <QuestionPrompt {question} />
-  <ul class={['options', isDrawn(question.type) && 'drawn']} aria-label="Answers">
-    {#each question.options as _, index}
-      <li class={['option', index === answer && 'right', index === choice && index !== answer && 'wrong']}>
-        <QuestionOption {question} {index} />
-        {#if index === answer || index === choice}
-          <strong>{[index === answer && 'Right answer', index === choice && 'Your answer'].filter(Boolean).join(', ')}</strong>
-        {/if}
-      </li>
-    {/each}
-  </ul>
+  <AnsweredOptions {question} {answer} {choice} />
 </main>
 
 <style>

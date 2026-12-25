@@ -244,7 +244,7 @@ describe('the explanation', () => {
     const userId = await newUser();
     const shown = await currentQuestion(db, log, userId);
     const { id, result } = await answerCurrent(userId, false);
-    expect(await explainQuestion(db, log, userId, id)).toStrictEqual({ ...result, question: shown });
+    expect(await explainQuestion(db, log, userId, id)).toStrictEqual({ ...result, question: shown, lesson: null });
   });
 
   it('fails loudly when the question no longer gives the stored result', async () => {
@@ -279,7 +279,7 @@ describe('the database', () => {
   it('keeps a user to one open question', async () => {
     const userId = await newUser();
     await db.insert(practiceQuestions).values([{ ...row(userId), ...answered }, { ...row(userId), ...answered }, row(userId)]);
-    await expect(db.insert(practiceQuestions).values(row(userId))).rejects.toMatchObject({ cause: { constraint: 'practice_questions_one_open' } });
+    await expect(db.insert(practiceQuestions).values(row(userId))).rejects.toMatchObject({ cause: { constraint: 'practice_questions_one_open_each' } });
   });
 
   it.each(['choice', 'isRight', 'timeTakenMs', 'answeredAt'] as const)('refuses an answer without its %s', async missing => {
@@ -313,8 +313,8 @@ describe('the log', () => {
     const lines = own.logs.lines().filter(line => line.questionId === id);
     const same = { level: 20, userId, questionId: id };
     expect(lines.map(({ time, service, pid, hostname, ...line }) => line)).toStrictEqual([
-      { ...same, type, step, questionLevel: level, seed, msg: 'Practice question asked' },
-      { ...same, timesShown: 2, msg: 'Practice question resumed' },
+      { ...same, type, lesson: null, step, questionLevel: level, seed, msg: 'Practice question asked' },
+      { ...same, lesson: null, timesShown: 2, msg: 'Practice question resumed' },
       { ...same, choice: 0, isRight, timeTakenMs, msg: 'Practice question answered' },
       { ...same, choice: 0, msg: 'Practice answer sent again' },
       { ...same, msg: 'Practice question explained' }

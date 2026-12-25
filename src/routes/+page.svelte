@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LESSON_WORDS } from '#lib/lessons/words.js';
   import { AREA_LABELS, PART_NAMES, sayDone, sayReview } from '#lib/planner/words.js';
   import SendingForm from '#lib/SendingForm.svelte';
   import type { AreaName } from '#lib/server/questions/areas.js';
@@ -44,11 +45,18 @@
         <li class="card">
           <div>
             <h2>{PART_NAMES[part.name]}</h2>
+            {#if part.name === 'coaching' && part.done < part.total}<p>{LESSON_WORDS[today.lesson].title}</p>{/if}
             <p class="muted">{!part.isBuilt ? `${part.minutes} minutes. Not in the app yet` : today.hasSession ? sayDone(part) : `${part.minutes} minutes`}</p>
           </div>
           {#if today.hasSession && part.name === 'mixed'}
             <!-- Not loaded ahead of the click: loading it starts the clock of the question. -->
-            <a class={['button', part.done < part.minutes && 'primary']} href="/practice" data-sveltekit-preload-data="off">{part.done < part.minutes ? 'Practice mixed problems' : 'Practice more mixed problems'}</a>
+            <a class={['button', part.done < part.total && 'primary']} href="/practice" data-sveltekit-preload-data="off">{part.done < part.total ? 'Practice mixed problems' : 'Practice more mixed problems'}</a>
+          {:else if today.hasSession && part.name === 'coaching'}
+            {#if part.done < part.total}
+              <a class="button primary" href="/lessons/{today.lesson}">{part.done > 0 ? 'Go on with your lesson' : 'Start your lesson'}</a>
+            {:else}
+              <a class="button" href="/lessons">See all lessons</a>
+            {/if}
           {/if}
         </li>
       {/each}

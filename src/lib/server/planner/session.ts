@@ -1,6 +1,8 @@
-import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { finishedChecks } from '../checks/checks.js';
+import { inRound, LESSON_QUESTIONS, type LessonStates, lessonStates, nextLesson } from '../lessons/progress.js';
+import type { LessonName } from '../lessons/lessons.js';
 import { lockUser } from '../db/answers.js';
 import type { Database, Transaction } from '../db/client.js';
 import { practiceQuestions, trainingSessions } from '../db/schema.js';
@@ -10,7 +12,7 @@ import { type AreaMinutes, isFlat, planTime, PRACTICE_MINUTES, type TimePlan } f
 const MIXED = { name: 'mixed', minutes: PRACTICE_MINUTES / 2, isBuilt: true } as const;
 /** The parts of a session in order. The ones that are not built say so on the page, and don't keep a session from being done. */
 const PARTS = [
-  { name: 'coaching', minutes: PRACTICE_MINUTES / 2, isBuilt: false },
+  { name: 'coaching', minutes: PRACTICE_MINUTES / 2, isBuilt: true },
   MIXED,
   { name: 'vocabulary', minutes: 5, isBuilt: false },
   { name: 'experimental', minutes: 10, isBuilt: false }
@@ -24,14 +26,17 @@ const MINUTE = 60_000;
 /** A question that took longer was left open, so the rest of its time does not count as practice. */
 const MOST_COUNTED = 5 * MINUTE;
 
+/** How much of a part is done, in whole minutes or in questions, up to the total. */
 export interface Progress {
-  /** Whole minutes, up to the minutes of the part. */
   done: number;
-  minutes: number;
+  total: number;
+  unit: 'minutes' | 'questions';
 }
 
 export interface Part extends Progress {
   name: PartName;
+  /** The time it is planned to take. */
+  minutes: number;
   isBuilt: boolean;
 }
 
@@ -42,6 +47,8 @@ export interface Today {
   hasSession: boolean;
   isDone: boolean;
   parts: Part[];
+  /** The lesson to coach next, or the one under way. */
+  lesson: LessonName;
   plan: TimePlan;
   /** Whether the last six checks came out lower than the six before them. */
   isFlat: boolean;
@@ -75,28 +82,42 @@ async function currentStart(db: Database | Transaction, userId: string): Promise
 /** How much of the mixed problems of today's session is done, or null without a session. */
 export async function mixedProgress(db: Database, logger: Logger, userId: string): Promise<Progress | null> {
   const start = await currentStart(db, userId);
-  if (!start) {
-    logger.debug({ userId }, 'No session is going on');
-    return null;
-  }
-  const [row] = await db.select({ ms: practicedMs(start) }).from(practiceQuestions).where(eq(practiceQuestions.userId, userId));
-  const { minutes } = MIXED;
-  const done = Math.min(minutes, Math.floor(row!.ms / MINUTE));
+  if (start) return mixedSince(db, logger, userId, start);
+  logger.debug({ userId }, 'No session is going on');
+  return null;
+}
+
+async function mixedSince(db: Database, logger: Logger, userId: string, start: Date): Promise<Progress> {
+  const [row] = await db.select({ ms: practicedMs(start) }).from(practiceQuestions).where(and(eq(practiceQuestions.userId, userId), isNull(practiceQuestions.lesson)));
+  const total = MIXED.minutes;
+  const done = Math.min(total, Math.floor(row!.ms / MINUTE));
   logger.debug({ userId, start, ms: row!.ms, done }, 'Mixed problems counted');
-  return { done, minutes };
+  return { done, total, unit: 'minutes' };
+}
+
+/** One lesson finished in today's session is the whole part. Until then, it is as far as the lesson that is up. */
+function coachingProgress(states: LessonStates, lesson: LessonName, start: Date | null): Progress {
+  const isDone = start !== null && Object.values(states).some(({ finishedAt }) => finishedAt.some(at => at > start));
+  return { done: isDone ? LESSON_QUESTIONS : inRound(states[lesson].answered), total: LESSON_QUESTIONS, unit: 'questions' };
 }
 
 /** Today's session with what is done of it, and the plan behind it. */
 export async function todayOf(db: Database, logger: Logger, userId: string): Promise<Today> {
   const checks = await finishedChecks(db, logger, userId);
-  const mixed = await mixedProgress(db, logger, userId);
-  const parts = PARTS.map(part => ({ ...part, done: part === MIXED ? (mixed?.done ?? 0) : 0 }));
+  const plan = planTime(checks);
+  const start = await currentStart(db, userId);
+  const states = await lessonStates(db, logger, userId);
+  const lesson = nextLesson(states, plan.minutes);
+  const progress: Partial<Record<PartName, Progress>> = { coaching: coachingProgress(states, lesson, start) };
+  if (start) progress.mixed = await mixedSince(db, logger, userId, start);
+  const parts = PARTS.map((part): Part => ({ ...part, ...(progress[part.name] ?? { done: 0, total: part.minutes, unit: 'minutes' }) }));
   const today = {
     isReady: checks.length > 0,
-    hasSession: mixed !== null,
-    isDone: parts.every(({ isBuilt, done, minutes }) => !isBuilt || done === minutes),
+    hasSession: start !== null,
+    isDone: parts.every(({ isBuilt, done, total }) => !isBuilt || done === total),
     parts,
-    plan: planTime(checks),
+    lesson,
+    plan,
     isFlat: isFlat(checks)
   };
   logger.debug({ userId, ...today }, 'Today looked up');
