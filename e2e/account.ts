@@ -21,8 +21,10 @@ export async function inviteLink(email: string): Promise<string> {
 export async function join(page: Page, email = newEmail()): Promise<string> {
   await page.goto(await inviteLink(email));
   await page.getByLabel('New password', { exact: true }).fill(PASSWORD);
-  await page.getByLabel('New password again').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Save and sign in' }).click();
+  const again = page.getByLabel('New password again');
+  await again.fill(PASSWORD);
+  // A click would leave the pointer resting on whatever link the next page has there, which starts loading it.
+  await again.press('Enter');
   await page.waitForURL('/');
   return email;
 }

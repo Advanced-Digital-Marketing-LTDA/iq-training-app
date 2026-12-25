@@ -46,9 +46,13 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 `lesson` on `practice_questions` names the lesson a question was asked in, and is empty for the mixed problems. Lesson questions leave the difficulty of the mixed problems and the time per area as they are. Every 8 answers in a lesson finish it once, so its progress is worked out from the rows. The lessons, the rules each one teaches and its worked example are in `src/lib/server/lessons/lessons.ts`, and its words in `src/lib/lessons/lessons.json`. When a question type gets a new rule, a lesson has to teach it: the tests fail until one does.
 
+## Vocabulary
+
+`vocabulary_cards` has one row for every time a word was asked, with the four options in the order shown. `choice` 4 is "I don't know". A user has at most one open card for each word. No schedule is stored: when a word is due again follows from its answers, by the gaps in `docs/VOCABULARY.md`.
+
 ## Sessions
 
-`training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each. Rule coaching is done when one lesson was finished since then.
+`training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each. Rule coaching is done when one lesson was finished since then. Vocabulary counts the time on each word and up to half a minute of reading after it, and is also done when no word that was due at the start and no new word is left.
 
 The plan is not stored either. The minutes a day for each area are worked out from the finished checks: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
 
