@@ -32,7 +32,7 @@
   <AnsweredOptions question={example} {answer} />
 
   <h2>Your turn</h2>
-  <p>{total} questions. The first is an easy one, with the steps next to it.</p>
+  <p>{total} questions. The first is an easy one, with the steps above it.</p>
   <!-- Not loaded ahead of the click: loading it starts the clock of the question. -->
   <p><a class="button primary" href="/lessons/{name}/question" data-sveltekit-preload-data="off">{inRound > 0 ? `Go on with question ${inRound + 1} of ${total}` : 'Start the questions'}</a></p>
 </main>

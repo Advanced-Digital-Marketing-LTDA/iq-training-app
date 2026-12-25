@@ -45,7 +45,7 @@ export async function lessonStates(db: Database | Transaction, logger: Logger, u
     const finished = Math.floor(answers.length / LESSON_QUESTIONS) * LESSON_QUESTIONS;
     return {
       answered: answers.length,
-      finishedAt: answers.slice(0, finished).filter((_, i) => inRound(i + 1) === 0).map(row => row.answeredAt!),
+      finishedAt: answers.filter((_, i) => inRound(i + 1) === 0).map(row => row.answeredAt!),
       lastRight: answers.slice(Math.max(0, finished - LESSON_QUESTIONS), finished).filter(row => row.isRight).length,
       lastId: answers.at(-1)?.id ?? 0
     };

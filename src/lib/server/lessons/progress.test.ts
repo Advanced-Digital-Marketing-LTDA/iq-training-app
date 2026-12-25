@@ -58,6 +58,8 @@ describe('the next lesson', () => {
     expect(nextLesson(states, EVEN)).toBe('some');
     states['two-series'] = { answered: 9, finishedAt: [new Date()], lastRight: 8, lastId: 12 };
     expect(nextLesson(states, EVEN)).toBe('two-series');
+    states.some.lastId = 13;
+    expect(nextLesson(states, EVEN)).toBe('some');
   });
 });
 
@@ -123,6 +125,8 @@ describe('what is done of the lessons', () => {
     expect(await roundOf(db, log, userId, 'chain', rows[4]!.id)).toEqual({ place: 5, right: 2 });
     expect(await roundOf(db, log, userId, 'chain', rows[7]!.id)).toEqual({ place: 8, right: 5 });
     expect(await roundOf(db, log, userId, 'chain', rows[9]!.id)).toEqual({ place: 2, right: 1 });
+    const later = await answer(userId, 'chain', W, W, W, W, W, R);
+    expect((await lessonStates(db, log, userId)).chain).toEqual({ answered: 16, finishedAt: [rows[7]!.answeredAt, later[5]!.answeredAt], lastRight: 2, lastId: later[5]!.id });
   });
 
   it('fails loudly on a stored lesson that is not known', async () => {

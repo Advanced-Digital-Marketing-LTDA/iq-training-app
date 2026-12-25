@@ -40,11 +40,15 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 ## Practice
 
-`practice_questions` has one row for every question a user was given. A row without an answer is the open question, and a user has at most one, so practice always resumes there. The type, level and seed give the same question again, so scores can be worked out from the rows at any time. `time_taken_ms` counts from the last time the question was shown; `times_shown` above 1 marks the ones that were shown more than once.
+`practice_questions` has one row for every question a user was given. A row without an answer is the open question, and a user has at most one for the mixed problems and one for each lesson, so each of them always resumes there. The type, level and seed give the same question again, so scores can be worked out from the rows at any time. `time_taken_ms` counts from the last time the question was shown; `times_shown` above 1 marks the ones that were shown more than once.
+
+## Lessons
+
+`lesson` on `practice_questions` names the lesson a question was asked in, and is empty for the mixed problems. Lesson questions leave the difficulty of the mixed problems and the time per area as they are. Every 8 answers in a lesson finish it once, so its progress is worked out from the rows. The lessons, the rules each one teaches and its worked example are in `src/lib/server/lessons/lessons.ts`, and its words in `src/lib/lessons/words.ts`. When a question type gets a new rule, a lesson has to teach it: the tests fail until one does.
 
 ## Sessions
 
-`training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each.
+`training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each. Rule coaching is done when one lesson was finished since then.
 
 The plan is not stored either. The minutes a day for each area are worked out from the finished checks: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
 
