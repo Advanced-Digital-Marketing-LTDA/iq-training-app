@@ -110,6 +110,14 @@ describe('runMigrations', () => {
     expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 4 });
   });
 
+  it('fails when the other run never lets go of the lock', async () => {
+    await applyThree();
+    await withClient(ownerUrl, quiet, async holder => {
+      await holder.query('select pg_advisory_lock($1)', [MIGRATION_LOCK]);
+      await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder, 1_500)).rejects.toThrow('Another migration run still holds the lock after 1.5 seconds');
+    });
+  });
+
   it.each([2_500, 3_000])('applies nothing new when an older migration, or one as old as the newest, was never applied: %i', async late => {
     await applyThree();
     writeMigrations([CREATE, INSERT, 'create table late (id integer);', 'insert into steps values (2);', 'create table newer (id integer);'], [1_000, 2_000, late, 3_000, 4_000]);

@@ -14,6 +14,9 @@ const PRODUCTION_BRANCH = 'main';
 /** Names the Postgres lock that makes migration runs take turns. The number has no meaning of its own. */
 export const MIGRATION_LOCK = 4_917_203;
 
+/** How many milliseconds a run waits for another one. */
+const LOCK_PATIENCE = 10 * 60_000;
+
 interface AppliedMigration extends Record<string, unknown> {
   hash: string;
   /** The migration's time in the journal, which the driver returns as text. */
@@ -51,17 +54,19 @@ function compare(migrationsFolder: string, applied: readonly AppliedMigration[])
   return { missing, unknown: unmatched.length };
 }
 
-/** Waits for its turn. It asks every second, because one statement that waits is stopped after 15 seconds and another run may take longer. */
-async function takeLock(db: Database, logger: Logger): Promise<void> {
+/** Waits for its turn, and fails when that does not come in time. It asks every second, because one statement that waits is stopped after 15 seconds and another run may take longer. */
+async function takeLock(db: Database, logger: Logger, patience: number): Promise<void> {
+  const deadline = performance.now() + patience;
   const ask = async () => (await db.execute<{ taken: boolean }>(sql`select pg_try_advisory_lock(${MIGRATION_LOCK}) as taken`)).rows[0]!.taken;
   while (!(await ask())) {
+    if (performance.now() >= deadline) throw new Error(`Another migration run still holds the lock after ${patience / 1_000} seconds`);
     logger.info('Waiting for another migration run to finish');
     await setTimeout(1_000);
   }
 }
 
 /** Applies every pending migration in the folder as the owner role, in order, all in one transaction, and proves the database has applied each one as written. */
-export async function runMigrations(url: string, logger: Logger, migrationsFolder: string): Promise<void> {
+export async function runMigrations(url: string, logger: Logger, migrationsFolder: string, lockPatience = LOCK_PATIENCE): Promise<void> {
   const { pool, db } = connect(url, logger, { applicationName: 'iqtraining-migrate', max: 1 });
   await closingAfter(
     url,
@@ -69,7 +74,7 @@ export async function runMigrations(url: string, logger: Logger, migrationsFolde
     async () => {
       logger.info({ migrationsFolder }, 'Applying migrations');
       // Drizzle reads what is applied before its transaction, so two runs at once could apply a migration twice. Closing the connection frees the lock.
-      await takeLock(db, logger);
+      await takeLock(db, logger, lockPatience);
       const before = await appliedMigrations(db);
       const newest = Math.max(...before.map(row => Number(row.created_at)));
       // Drizzle would skip these and still apply the newer ones, so they have to stop the run before it changes anything.
