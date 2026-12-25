@@ -50,9 +50,17 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 `vocabulary_cards` has one row for every time a word was asked, with the four options in the order shown. `choice` 4 is "I don't know". A user has at most one open card for each word. No schedule is stored: when a word is due again follows from its answers, by the gaps in `docs/VOCABULARY.md`.
 
+## Experimental exercises
+
+`n_back_rounds` has one row for every round of n-back a user was given, and `relational_questions` one for every relational question. A user has at most one open row in each. The level and seed give the same round or question again, so mistakes and right answers can be worked out again too. An open round gets a new seed each time it is shown, so nobody sees its start twice, and only the round that was shown last can be finished.
+
+The two exercises take turns, two weeks each, counted from the start of the user's first check. `experimental_orders` gives every user a place at their first session, and every second user begins with the other exercise. `exercise` on `training_sessions` records which one was up in each session, whether the user did it or not. The rule is in `src/lib/server/experimental/rotation.ts`.
+
+Neither exercise touches the score, the plan or the difficulty of practice. The app gives no verdict on them, since only the results of many users together can tell whether one helps. To pool them, join `training_sessions` to the checks of each user.
+
 ## Sessions
 
-`training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each. Rule coaching is done when one lesson was finished since then. Vocabulary counts the time on each word and up to half a minute of reading after it, and is also done when no word that was due at the start and no new word is left.
+`training_sessions` has one row for every daily session a user started, and the next one can start 16 hours after that. What was done in a session is worked out from the practice questions answered since it started, with at most 5 minutes for each. Rule coaching is done when one lesson was finished since then. Vocabulary counts the time on each word and up to half a minute of reading after it, and is also done when no word that was due at the start and no new word is left. The experimental slot counts the time on the rounds or questions of the session's own exercise, at most 5 minutes for each. A session with an empty `exercise` is from before there was one, and has three parts.
 
 The plan is not stored either. The minutes a day for each area are worked out from the finished checks and the answers to the mixed problems up to each look: the first check from week 4 on and the first from week 8 on can each move up to 5 minutes a day to the area that gained more than the other three. Time moves only if that area gained at all and the difference is bigger than its error. It also has to gain in the checks alone, and more than each other area does there, because people get better at a type of question just by repeating it. The answers to the mixed problems of an area count once they cover at least half of the time since the first check. Lessons don't count. When one check is the first for both weeks, it counts once. Practice picks its questions so that the time spent since the last move follows those minutes.
 
