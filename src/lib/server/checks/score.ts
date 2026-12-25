@@ -33,7 +33,8 @@ const POINTS_PER_LEVEL = 10;
 const STEPS_PER_LEVEL = 5;
 const LOWEST = -3;
 const HIGHEST = 14;
-const ABILITIES = Array.from({ length: (HIGHEST - LOWEST) * STEPS_PER_LEVEL + 1 }, (_, i) => LOWEST + i / STEPS_PER_LEVEL);
+const abilityAt = (place: number) => LOWEST + place / STEPS_PER_LEVEL;
+const ABILITIES = Array.from({ length: (HIGHEST - LOWEST) * STEPS_PER_LEVEL + 1 }, (_, i) => abilityAt(i));
 
 /** How much harder the sealed types can be than their level says, compared with the other types. It is found from the long checks, so it can't pass for a gain. */
 const MOST_OFFSET = 2;
@@ -72,19 +73,18 @@ function chancesOf(logs: Float64Array): Float64Array {
 
 const meanOf = (chances: Float64Array, valueAt: (i: number) => number) => chances.reduce((sum, chance, i) => sum + chance * valueAt(i), 0);
 
-/** The mean and range of a value that grows with its place. */
-function pointsOf(chances: Float64Array, valueAt: (i: number) => number): Points {
+/** The place, with its fraction, that has this share of the chances below it. Each chance is spread evenly over the step around its place. */
+function placeBelow(chances: Float64Array, share: number): number {
   let below = 0;
-  let low = 0;
-  let high = 0;
-  chances.forEach((chance, i) => {
-    if (below <= OUTSIDE) low = i;
-    if (below < 1 - OUTSIDE) high = i;
-    below += chance;
-  });
+  const i = chances.findIndex(chance => (below += chance) >= share);
+  return i + 0.5 - (below - share) / chances[i]!;
+}
+
+/** The mean and range of a value that grows evenly with its place. */
+function pointsOf(chances: Float64Array, valueAt: (i: number) => number): Points {
   // Adding 0 turns -0 into 0.
   const whole = (value: number) => Math.round(value) + 0;
-  return { points: whole(meanOf(chances, valueAt)), low: whole(valueAt(low)), high: whole(valueAt(high)) };
+  return { points: whole(meanOf(chances, valueAt)), low: whole(valueAt(placeBelow(chances, OUTSIDE))), high: whole(valueAt(placeBelow(chances, 1 - OUTSIDE))) };
 }
 
 function refuseUnscorable(checks: readonly ScoredCheck[]): void {
@@ -147,6 +147,6 @@ export function trendOf(checks: readonly ScoredCheck[]): Trend {
   }));
   // A single check is its own start.
   const start = meanOf(lastWeek === 0 ? alone[0]!.chances : starts, i => ABILITIES[i]!);
-  const each = alone.map(({ week, chances }) => ({ week, ...pointsOf(chances, i => (ABILITIES[i]! - start) * POINTS_PER_LEVEL) }));
+  const each = alone.map(({ week, chances }) => ({ week, ...pointsOf(chances, i => (abilityAt(i) - start) * POINTS_PER_LEVEL) }));
   return { ability: meanOf(ends, i => ABILITIES[i]!), gain: lastWeek === 0 ? null : pointsOf(gains, i => ((i - (count - 1)) / STEPS_PER_LEVEL) * POINTS_PER_LEVEL), checks: each };
 }

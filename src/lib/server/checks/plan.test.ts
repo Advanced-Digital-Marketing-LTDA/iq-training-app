@@ -2,7 +2,8 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CHECK_TYPES, type CheckType } from '../questions/index.js';
 import { createRandom } from '../questions/random.js';
-import { isSealed, planCheck, type PlannedQuestion } from './plan.js';
+import { isSealed, planCheck, type PlannedQuestion, questionCount } from './plan.js';
+import type { TakenCheck } from './schedule.js';
 
 const AREAS: Record<string, CheckType[]> = {
   patterns: ['figure-sequence', 'odd-one-out'],
@@ -14,35 +15,49 @@ const areaOf = ({ type }: PlannedQuestion) => Object.keys(AREAS).find(area => AR
 const count = (plan: PlannedQuestion[], type: CheckType) => plan.filter(question => question.type === type).length;
 
 const anyAbility = fc.option(fc.double({ min: -3, max: 14, noNaN: true }));
-const forAnyPlan = (isLong: boolean, check: (plan: PlannedQuestion[], ability: number | null) => void) =>
-  fc.assert(fc.property(fc.string(), anyAbility, (key, ability) => check(planCheck(createRandom(key), isLong, ability), ability)));
+const anyWeekly = fc.integer({ min: 1, max: 12 }).map((week): TakenCheck => ({ week, isLong: false }));
+const anyMiddle = fc.integer({ min: 6, max: 9 }).map((week): TakenCheck => ({ week, isLong: true }));
+/** The last long check can be made up for in any later week. */
+const anyFirstOrLast = fc.oneof(fc.constant(0), fc.integer({ min: 12, max: 40 })).map((week): TakenCheck => ({ week, isLong: true }));
+const anyCheck = fc.oneof(anyWeekly, anyMiddle, anyFirstOrLast);
+const forAnyPlan = (checks: fc.Arbitrary<TakenCheck>, see: (plan: PlannedQuestion[], ability: number | null, check: TakenCheck) => void) =>
+  fc.assert(fc.property(fc.string(), checks, anyAbility, (key, check, ability) => see(planCheck(createRandom(key), check, ability), ability, check)));
 
 describe('the plan of a check', () => {
   it('of a week has five questions for each area, and none of a sealed type', async () => {
-    await forAnyPlan(false, plan => {
+    await forAnyPlan(anyWeekly, plan => {
       expect(plan).toHaveLength(20);
       for (const [usual, sealed] of Object.values(AREAS)) expect([count(plan, usual!), count(plan, sealed!)]).toEqual([5, 0]);
       expect(plan.some(({ type }) => isSealed(type))).toBe(false);
     });
   });
 
-  it('that is long has fifteen questions for each area, seven of them of its sealed type', async () => {
-    await forAnyPlan(true, plan => {
-      expect(plan).toHaveLength(60);
-      for (const [usual, sealed] of Object.values(AREAS)) expect([count(plan, usual!), count(plan, sealed!)]).toEqual([8, 7]);
+  it.each([
+    { name: 'in the middle has fifteen questions for each area, seven', checks: anyMiddle, total: 60, each: [8, 7] },
+    { name: 'at the start or the end has twenty-five questions for each area, twelve', checks: anyFirstOrLast, total: 100, each: [13, 12] }
+  ])('$name of them of its sealed type', async ({ checks, total, each }) => {
+    await forAnyPlan(checks, plan => {
+      expect(plan).toHaveLength(total);
+      for (const [usual, sealed] of Object.values(AREAS)) expect([count(plan, usual!), count(plan, sealed!)]).toEqual(each);
+    });
+  });
+
+  it('has as many questions as the user is told before it starts', async () => {
+    await forAnyPlan(anyCheck, (plan, _, check) => {
+      expect(plan).toHaveLength(questionCount(check));
     });
   });
 
   it('covers the four areas in every four questions', async () => {
-    await forAnyPlan(true, plan => {
+    await forAnyPlan(anyCheck, plan => {
       for (let i = 0; i < plan.length; i += 4) expect(new Set(plan.slice(i, i + 4).map(areaOf)).size).toBe(4);
     });
   });
 
   it('spreads over every level when nothing is known of the user', async () => {
     await fc.assert(
-      fc.property(fc.string(), fc.boolean(), (key, isLong) => {
-        const plan = planCheck(createRandom(key), isLong, null);
+      fc.property(fc.string(), anyCheck, (key, check) => {
+        const plan = planCheck(createRandom(key), check, null);
         for (const type of new Set(plan.map(question => question.type))) {
           const levels = plan.filter(question => question.type === type).map(({ level }) => level).sort((a, b) => a - b);
           expect([levels[0], levels.at(-1)]).toEqual([1, 10]);
@@ -52,21 +67,21 @@ describe('the plan of a check', () => {
     );
   });
 
-  it('stays within two levels of what the user can do, as far as there are levels', async () => {
-    await forAnyPlan(false, (plan, ability) => {
+  it('stays within one level of a point half a level below what the user can do, as far as there are levels', async () => {
+    await forAnyPlan(anyWeekly, (plan, ability) => {
       if (ability === null) return;
-      const middle = Math.min(Math.max(ability, 3), 8);
+      const middle = Math.min(Math.max(ability - 0.5, 2), 9);
       for (const area of Object.keys(AREAS)) {
         const levels = plan.filter(question => areaOf(question) === area).map(({ level }) => level).sort((a, b) => a - b);
-        expect(levels).toEqual([-2, -1, 0, 1, 2].map(step => Math.round(middle + step)));
+        expect(levels).toEqual([-1, -0.5, 0, 0.5, 1].map(step => Math.round(middle + step)));
       }
     });
   });
 
   it('has the levels and types in no fixed order, and seeds that differ', () => {
-    const plans = Array.from({ length: 50 }, (_, i) => planCheck(createRandom(`plan ${i}`), true, 6));
+    const plans = Array.from({ length: 50 }, (_, i) => planCheck(createRandom(`plan ${i}`), { week: 6, isLong: true }, 6.5));
     expect(new Set(plans.map(plan => plan[0]!.type)).size).toBeGreaterThan(5);
-    expect(new Set(plans.map(plan => plan[0]!.level)).size).toBe(5);
+    expect(new Set(plans.map(plan => plan[0]!.level)).size).toBe(3);
     const seeds = plans.flatMap(plan => plan.map(({ seed }) => seed));
     expect(new Set(seeds).size).toBeGreaterThan(seeds.length - 5);
     expect(Math.min(...seeds)).toBeGreaterThanOrEqual(0);

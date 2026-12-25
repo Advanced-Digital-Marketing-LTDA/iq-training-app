@@ -21,7 +21,7 @@ function simulate(key: string, abilityIn: (week: number) => number, weeks = WEEK
       return { level, isSealed, options, isRight: knows || chance() < 1 / options };
     };
     const ask = (count: number, isSealed: boolean) => Array.from({ length: count }, (_, i) => answer(week === 0 ? 1 + (i % 10) : Math.round(ability) - 2 + (i % 5), isSealed, 4 + (i % 4)));
-    return { week, answers: LONG_WEEKS.includes(week) ? [...ask(32, false), ...ask(28, true)] : ask(20, false) };
+    return { week, answers: week === 6 ? [...ask(32, false), ...ask(28, true)] : LONG_WEEKS.includes(week) ? [...ask(52, false), ...ask(48, true)] : ask(20, false) };
   });
 }
 
@@ -95,13 +95,25 @@ describe('the trend over the checks', () => {
     { points: -10, sealed: 0 },
     { points: 10, sealed: 1.5 }
   ])('recovers a gain of $points points of simulated users within its range, with sealed questions $sealed levels off', ({ points, sealed }) => {
-    const gains = users.map(user => trendOf(simulate(user, steady(5.5, points), WEEKS, sealed)).gain!);
+    // The average of fewer users is often off by more than the bias it is meant to show.
+    const many = Array.from({ length: 2 * USERS }, (_, i) => String(i));
+    const gains = many.map(user => trendOf(simulate(user, steady(5.5, points), WEEKS, sealed)).gain!);
     // The range is meant to hold the true gain 95 times out of 100.
-    expect(gains.filter(({ low, high }) => low <= points && points <= high).length).toBeGreaterThanOrEqual(USERS * 0.88);
+    expect(gains.filter(({ low, high }) => low <= points && points <= high).length).toBeGreaterThanOrEqual(many.length * 0.88);
     expect(Math.abs(mean(gains.map(gain => gain.points)) - points)).toBeLessThan(1.5);
     const width = mean(gains.map(({ low, high }) => high - low));
-    expect(width).toBeGreaterThan(18.5);
-    expect(width).toBeLessThan(22);
+    expect(width).toBeGreaterThan(15.5);
+    expect(width).toBeLessThan(18.5);
+  }, 60_000);
+
+  it('has range ends between the abilities it weighs, so they are not cut to steps of two points', () => {
+    const ends = users.flatMap(user => {
+      const { low, high } = trendOf(simulate(user, steady(5.5, 10), [0, 1])).gain!;
+      return [low, high];
+    });
+    const odd = ends.filter(end => end % 2 !== 0).length / ends.length;
+    expect(odd).toBeGreaterThan(0.3);
+    expect(odd).toBeLessThan(0.7);
   }, 60_000);
 
   it('has a range that gets narrower with more checks', () => {
@@ -142,7 +154,7 @@ describe('the trend over the checks', () => {
       const taken: ScoredCheck[] = [];
       for (const week of [0, 1, 2, 3, 6, 9, 12]) {
         const ability = steady(from, 10)(week);
-        const plan = planCheck(random, LONG_WEEKS.includes(week), taken.length === 0 ? null : trendOf(taken).ability);
+        const plan = planCheck(random, { week, isLong: LONG_WEEKS.includes(week) }, taken.length === 0 ? null : trendOf(taken).ability);
         const answers = plan.map(({ type, level }) => ({ level, isSealed: isSealed(type), options: 5, isRight: chance() < 0.2 + 0.8 / (1 + Math.exp(level - ability)) }));
         taken.push({ week, answers });
       }

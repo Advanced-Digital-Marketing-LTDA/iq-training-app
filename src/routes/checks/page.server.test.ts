@@ -65,9 +65,9 @@ describe('a visitor who is not signed in', () => {
 describe('the checks page', () => {
   it('starts the first check once, and goes on with it', async () => {
     const user = await newUser();
-    expect(await overview(user)).toEqual({ data: { open: null, next: { isLong: true, count: 60, opensInDays: 0 }, trend: null } });
+    expect(await overview(user)).toEqual({ data: { open: null, next: { count: 100, opensInDays: 0 }, trend: null } });
     for (let i = 0; i < 2; i++) expect(await start(user)).toEqual({ status: 303, location: '/checks/question' });
-    expect(await overview(user)).toEqual({ data: { open: { done: 0, count: 60 }, next: null, trend: null } });
+    expect(await overview(user)).toEqual({ data: { open: { done: 0, count: 100 }, next: null, trend: null } });
   });
 
   it('refuses to start a check that is not due', async () => {
@@ -118,7 +118,7 @@ describe('the question of a check', () => {
     expect((await open(user)).data).toMatchObject({ place: 3 });
     await skipToLast(user);
     const { place, question } = (await open(user)).data as OpenQuestion;
-    expect(place).toBe(60);
+    expect(place).toBe(100);
     expect(await submit(user, { question: String(question.id), choice: '0' })).toEqual({ status: 303, location: '/checks' });
   });
 

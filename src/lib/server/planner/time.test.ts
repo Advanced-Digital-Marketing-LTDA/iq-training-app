@@ -107,7 +107,7 @@ function simulate(key: string, points: number, last: number, start = 3 + (Number
   const chance = () => random.int(0, 999_999) / 1_000_000;
   return weeks(last).map(week => {
     const ability = start + (points / 10) * (week / 12);
-    const answers = planCheck(random, week % 6 === 0, week === 0 ? null : ability).map(({ type, level }) => ({
+    const answers = planCheck(random, { week, isLong: week % 6 === 0 }, week === 0 ? null : ability).map(({ type, level }) => ({
       area: areaOf(type),
       level,
       isSealed: isSealed(type),
