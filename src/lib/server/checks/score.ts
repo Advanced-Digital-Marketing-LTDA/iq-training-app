@@ -148,15 +148,15 @@ export function trendOf(checks: readonly ScoredCheck[]): Trend {
   const least = best[s0]! + Math.max(...sealedAlong(s0, usualAlong[s0]!.indexOf(best[s0]!))) + NEGLIGIBLE;
   const mostSealed = sealed.reduce((sum, { table }) => sum + mostOf(table), 0);
   // After one check there is no line, only a place to stand.
-  const lines = usualAlong.flatMap((row, s) => Array.from(row, (usual, e) => ({ s, e, usual })).filter(({ e, usual }) => (lastWeek > 0 || s === e) && usual + mostSealed >= least));
-  const highest = best[s0]! + mostSealed;
+  const lines = usualAlong.flatMap((row, s) => Array.from(row, (usual, e) => ({ s, e, usual })).filter(({ e, usual }) => (lastWeek > 0 || s === e) && usual + mostSealed >= least)).map(({ s, e, usual }) => ({ s, e, logs: sealedAlong(s, e).map(log => usual + log) }));
+  const highest = lines.reduce((most, { logs }) => Math.max(most, mostOf(logs)), Number.NEGATIVE_INFINITY);
 
   const starts = new Float64Array(count);
   const ends = new Float64Array(count);
   const gains = new Float64Array(2 * count - 1);
   let offsets = new Float64Array(OFFSETS.length);
-  for (const { s, e, usual } of lines) {
-    const byOffset = sealedAlong(s, e).map(log => Math.exp(usual + log - highest));
+  for (const { s, e, logs } of lines) {
+    const byOffset = logs.map(log => Math.exp(log - highest));
     const chance = sumOf(byOffset);
     starts[s]! += chance;
     ends[e]! += chance;

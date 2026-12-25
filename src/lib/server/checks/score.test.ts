@@ -93,6 +93,15 @@ describe('the trend over the checks', () => {
     );
   }, 180_000);
 
+  it('scores answers that contradict each other, however many there are', () => {
+    const many = (week: number, isRight: boolean) => ({ week, answers: Array.from({ length: 600 }, () => ({ level: 5, isSealed: true, options: 5, isRight })) });
+    const { ability, gain } = trendOf([many(0, false), many(6, true), many(12, false)]);
+    // The answers are the same at both ends, so there is no gain.
+    expect(gain!.points).toBe(0);
+    expect(ability).toBeGreaterThan(-3);
+    expect(ability).toBeLessThan(14);
+  });
+
   it('recovers where a simulated user stands', () => {
     for (const ability of [3, 5.5, 8]) {
       const errors = users.map(user => trendOf(simulate(user, () => ability, [0])).ability - ability);
