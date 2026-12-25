@@ -120,7 +120,7 @@ describe('a stored type, level and seed', () => {
     ['ordering', '19434701961c6358'],
     ['comparison', 'e2a3ea3023d2de0e'],
     ['deduction', '7436670641e71c49'],
-    ['odd-word-out', 'b150fc897014a8a4'],
+    ['odd-word-out', '326a68eaacd793a3'],
     ['analogy', '934e96be5a226d1a'],
     ['rule-testing', '0da6ef13417eee8d']
   ])('still gives the same %s questions at every level', (type, digest) => {

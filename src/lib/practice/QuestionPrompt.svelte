@@ -7,7 +7,7 @@
   import { reachOf } from './reach.js';
   import ShapePicture from './ShapePicture.svelte';
   import SymbolPicture from './SymbolPicture.svelte';
-  import WordGroupSource from './WordGroupSource.svelte';
+  import WordNetSource from '#lib/WordNetSource.svelte';
   import { sayAttendanceClue, sayClue, sayFigure, sayPlace, sayPointsClue, sayShape, sayStatement } from './words.js';
 
   let { question }: { question: Shown } = $props();
@@ -53,7 +53,7 @@
     {#each question.prompt.clues as clue}<li>{sayAttendanceClue(clue)}</li>{/each}
   </ul>
 {:else if question.type === 'odd-word-out'}
-  <WordGroupSource />
+  <WordNetSource of="Word groups" />
 {:else if question.type === 'figure-sequence'}
   <ol class="sequence" aria-label="Six figures in a line; the seventh is missing">
     {#each question.prompt.figures as figure}
