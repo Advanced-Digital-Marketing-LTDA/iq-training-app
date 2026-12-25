@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cannotBeGuessed, draw, forAnyQuestion, levels } from '../testing/questions.js';
+import { cannotBeGuessed, draw, forAnyQuestion, levels, range, SEEDS } from '../testing/questions.js';
 import type { Question } from './index.js';
 
 // These tests solve each question by trying every number of points, and share no rule code with the app.
@@ -9,8 +9,6 @@ type Points = Record<string, number>;
 
 /** Higher than anyone gets while the person that the clues start from has up to 60. */
 const MOST = 260;
-const SEEDS = 60;
-const range = (min: number, max: number) => Array.from({ length: max - min + 1 }, (_, i) => min + i);
 
 const peopleIn = (clue: Clue): string[] => (clue.kind === 'total' ? clue.names : 'other' in clue ? [clue.name, clue.other] : [clue.name]);
 

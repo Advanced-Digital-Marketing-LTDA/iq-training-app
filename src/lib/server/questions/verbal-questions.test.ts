@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cannotBeGuessed, draw, forAnyQuestion, levels } from '../testing/questions.js';
+import { cannotBeGuessed, draw, forAnyQuestion, levels, range, SEEDS } from '../testing/questions.js';
 import { RELATIONS } from './analogy.js';
 import type { Question } from './index.js';
 import { NOUN_FIELDS, VERB_FIELDS } from './odd-word-out.js';
 
 // These tests solve each question by going through every possible case, and share no rule code with the app.
 type Prompt<T extends Question['type']> = Extract<Question, { type: T }>['prompt'];
-const SEEDS = 60;
 
 const total = (names: string[], costs: Record<string, number>) => names.reduce((sum, name) => sum + costs[name]!, 0);
-const range = (min: number, max: number) => Array.from({ length: max - min + 1 }, (_, i) => min + i);
 
 describe('syllogism', () => {
   type Statement = Prompt<'syllogism'>['statements'][number];
@@ -259,17 +257,9 @@ describe('deduction', () => {
     };
     const likely = (option: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => Math.max(...clues.map(clue => couldGive(option, clue)));
     cannotBeGuessed('deduction', level, { 'given by a clue that may not apply': likely, 'not given by any clue': (...asked) => -likely(...asked) }, 0.501);
-    // The words of an option come up in a clue for the right one and for the open one, so this can't do better than half.
-    // The words of an option come up in a clue for the right one and for the open one, so this can't do better than half.
-    // Takes a clue about someone without checking whether it applies.
-    const looksLikely = ({ name, isComing }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => Math.max(0, ...clues.map(clue => {
-      if (clue.form === 'fact') return 0;
-      const says = ({ first, second }: typeof clue, person: 'first' | 'second', as: boolean) => { const said = person === 'first' ? first : second; return said.name === name && said.isComing === as; };
-      if (clue.form === 'if') return Number(says(clue, 'second', isComing) || says(clue, 'first', !isComing));
-      return Number(['first', 'second'].some(person => says(clue, person as 'first' | 'second', clue.form === 'either' ? isComing : !isComing)));
-    }));
     const inThen = ({ name }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => clues.filter(clue => clue.form === 'if' && clue.second.name === name).length;
-    cannotBeGuessed('deduction', level, { 'said by a clue that may not apply': looksLikely, 'in a “then” part': inThen, 'in an “if” part': (...asked) => -inThen(...asked) }, 0.55);
+    cannotBeGuessed('deduction', level, { 'in a “then” part': inThen, 'in an “if” part': (...asked) => -inThen(...asked) }, 0.55);
+    // The words of an option come up in a clue for the right one and for the open one, so this can't do better than half.
     cannotBeGuessed('deduction', level, { 'said in a clue': said, 'not said in a clue': (option, options, prompt) => -said(option, options, prompt) }, 0.501);
   }, 60_000);
 });

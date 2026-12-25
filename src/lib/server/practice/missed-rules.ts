@@ -2,7 +2,7 @@ import { allEqual, type Attribute, type Figure } from '../questions/figure.js';
 import type { Question, RuleUse } from '../questions/question.js';
 import { mirrorShape, turnKey } from '../questions/shapes.js';
 
-/** Rules that make a question longer without being something to learn. */
+/** Rules that make a question longer or harder without being something to learn. */
 const PADDING = new Set(['extra-hole', 'extra-name', 'shuffled', 'second-most', 'other-field', 'wide-group', 'same-field', 'rare-word']);
 
 const byName = (uses: readonly RuleUse[]): RuleUse[] => [...new Map(uses.map(use => [use.rule, use])).values()];

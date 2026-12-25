@@ -9,7 +9,10 @@ const { logger } = captureLogs('web', { LOG_LEVEL: 'warn' });
 export const practiceQuestion = (type: string, level: number, seed: number) => questions.practiceQuestion(logger, type, level, seed);
 export const checkQuestion = (type: string, level: number, seed: number) => questions.checkQuestion(logger, type, level, seed);
 
-export const levels = Array.from({ length: questions.MAX_LEVEL - questions.MIN_LEVEL + 1 }, (_, i) => questions.MIN_LEVEL + i);
+export const range = (min: number, max: number) => Array.from({ length: max - min + 1 }, (_, i) => min + i);
+export const levels = range(questions.MIN_LEVEL, questions.MAX_LEVEL);
+/** How many questions of a level a test draws when it goes through them all. */
+export const SEEDS = 60;
 
 /** Checks questions of any level and seed. A failure names the simplest level and seed that fast-check finds for it. */
 export const forAnyQuestion = (check: (level: number, seed: number) => void, numRuns = 500) =>

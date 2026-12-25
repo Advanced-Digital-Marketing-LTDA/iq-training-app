@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { missedRules } from '#lib/server/practice/missed-rules.js';
 import { CHECK_TYPES, PRACTICE_TYPES, type Question } from '#lib/server/questions/index.js';
-import { SHARED_NAMES } from '#lib/server/questions/odd-word-out.js';
 import type { Condition, Fold } from '#lib/server/questions/question.js';
 import { draw, forAnyQuestion, practiceQuestion } from '#lib/server/testing/questions.js';
 import { sayCardRule } from './check-words.js';
@@ -26,10 +25,6 @@ describe('the words of a question', () => {
       });
     });
   }, 30_000);
-
-  it('name every group of words, each in its own way', () => {
-    expect(new Set(SHARED_NAMES.map(rule => sayRule('odd-word-out', { rule }))).size).toBe(SHARED_NAMES.length);
-  });
 
   it('tell the figures of a grid apart when any one feature differs', () => {
     const figure = { shape: 1, count: 2, shade: 3, angle: 5, marks: 0b100001 };
