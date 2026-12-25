@@ -81,6 +81,23 @@ test.describe('where the day is another one than on the server', () => {
         await expect(exercise).toHaveValue('40');
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       });
+
+      test('what was put in before the page is ready stays', async ({ page }) => {
+        await join(page);
+        const ready = Promise.withResolvers<void>();
+        await page.route('**/*.js', async route => {
+          await ready.promise;
+          await route.continue();
+        });
+        await page.goto('/progress', { waitUntil: 'commit' });
+        const fields = [page.getByLabel('Day', { exact: true }), page.getByLabel('Sleep that night, in hours'), page.getByLabel('Exercise that day, in minutes')];
+        const values = [new Date(Date.now() - 3 * 24 * 3_600_000).toISOString().slice(0, 10), '6.5', '15'];
+        for (const [i, field] of fields.entries()) await field.fill(values[i]!);
+        await expect(page.locator('[name=offset]')).toHaveValue('0');
+        ready.resolve();
+        await expect(page.locator('[name=offset]')).not.toHaveValue('0');
+        for (const [i, field] of fields.entries()) await expect(field).toHaveValue(values[i]!);
+      });
     });
   }
 });

@@ -45,9 +45,9 @@
 
   onMount(() => {
     const now = new Date();
-    day = localDay(now);
     offset = -now.getTimezoneOffset();
-    // Numbers can be typed before the page is ready.
+    // The fields can be filled in before the page is ready.
+    if (day === today) day = localDay(now);
     isTyped = sleep !== filled.sleep || exercise !== filled.exercise;
     fill();
     isShown = true;
