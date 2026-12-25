@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Premise, RelationalAnswer } from '#lib/server/experimental/relational.js';
-import { sayAnswer, sayPremise, sayStream, sayWhy } from './words.js';
+import { sayAnswer, sayPremise, saySquare, sayStream, sayWhy } from './words.js';
 
 const premise = (relation: Premise['relation']): Premise => ({ left: 'DAX', relation, right: 'KIV' });
 const why = (options: readonly RelationalAnswer[], answer: number, ...relations: Premise['relation'][]) => sayWhy({ premises: relations.map(premise), asked: ['DAX', 'ZOR'], options, answer });
@@ -38,6 +38,14 @@ describe('the words of the relational questions', () => {
 });
 
 describe('the words of a round', () => {
+  it.each([
+    [0, 'Row 1, column 1: K'],
+    [5, 'Row 2, column 3: K'],
+    [7, 'Row 3, column 2: K']
+  ])('say where the square in cell %d is', (cell, said) => {
+    expect(saySquare(cell, 'K')).toBe(said);
+  });
+
   it.each([
     [{ matches: 6, missed: 0, extra: 0 }, 'All 6 matches found, no wrong presses'],
     [{ matches: 6, missed: 2, extra: 1 }, '4 of 6 matches found, 1 wrong press'],

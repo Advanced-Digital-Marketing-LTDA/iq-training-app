@@ -6,6 +6,7 @@
   import type { Stream } from '#lib/server/experimental/n-back.js';
   import type { ShownRound } from '#lib/server/experimental/rounds.js';
   import { isSkipped, type Moment, momentAt } from './run.js';
+  import { saySquare } from './words.js';
 
   /** Runs one round on the screen and sends what was pressed when it is over. */
   let { round }: { round: ShownRound } = $props();
@@ -26,12 +27,13 @@
   let isLost = $state(false);
   const pressed = { place: new SvelteSet<number>(), letter: new SvelteSet<number>() };
   let field = $state<HTMLInputElement>();
+  let progress = $state<HTMLElement>();
   let timer: ReturnType<typeof setInterval> | undefined;
 
   const shown = $derived(phase === 'running' && moment.isShown ? round.trials[moment.trial]! : null);
   const canPress = $derived(phase === 'running' && moment.trial >= round.back);
 
-  function start() {
+  async function start() {
     phase = 'running';
     const startedAt = performance.now();
     let seen = -1;
@@ -44,6 +46,9 @@
         seen = now.trial;
       }
     }, TICK_MS);
+    // The button that had the focus is gone.
+    await tick();
+    progress!.focus();
   }
 
   function stop(reason: string) {
@@ -94,8 +99,9 @@
   <p class="error" role="alert">The round stopped because {stoppedBy}. It does not count.</p>
   <button class="primary" onclick={() => invalidateAll()}>Get a new round</button>
 {:else}
-  <p class="muted">{phase === 'over' ? 'Round over' : moment.trial < 0 ? 'Get ready' : `${moment.trial + 1} of ${round.trials.length}`}</p>
-  <div class="grid">
+  <p class="muted" tabindex="-1" bind:this={progress}>{phase === 'over' ? 'Round over' : moment.trial < 0 ? 'Get ready' : `${moment.trial + 1} of ${round.trials.length}`}</p>
+  <p class="sr-only" role="status">{shown ? saySquare(CELLS.indexOf(shown.place), LETTERS[shown.letter]!) : ''}</p>
+  <div class="grid" aria-hidden="true">
     {#each CELLS as place}
       <div class={['cell', shown && place === shown.place && 'on']}>{shown && place === shown.place ? LETTERS[shown.letter] : ''}</div>
     {/each}

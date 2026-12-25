@@ -33,19 +33,22 @@ test('a round of n-back that is played well finds all matches and leads to a har
   await page.clock.install();
   await page.clock.pauseAt(Date.now() + 60_000);
   await start.click();
-  await expect(page.getByText('Get ready')).toBeVisible();
+  await expect(page.getByText('Get ready')).toBeFocused();
   // Too early to match anything, so it does not count.
   await page.keyboard.press('a');
   await page.clock.runFor(1600);
 
   const seen: { place: number; letter: string | undefined }[] = [];
   const [samePlace, sameLetter] = [page.getByRole('button', { name: 'Same place' }), page.getByRole('button', { name: 'Same letter' })];
+  const said = page.getByRole('main').getByRole('status');
   for (let trial = 0; trial < 22; trial++) {
     await expect(page.getByText(`${trial + 1} of 22`, { exact: true })).toBeVisible();
     const square = await squareOn(page);
     expect(square.place).toBeGreaterThanOrEqual(0);
     const before = seen.at(-2);
     seen.push(square);
+    // Whoever hears the page is told the same as whoever sees it.
+    await expect(said).toHaveText(`Row ${Math.floor(square.place / 3) + 1}, column ${(square.place % 3) + 1}: ${square.letter}`);
     if (!before) {
       await expect(samePlace).toBeDisabled();
       await page.keyboard.press('a');
@@ -60,6 +63,8 @@ test('a round of n-back that is played well finds all matches and leads to a har
     }
     await page.clock.runFor(600);
     expect((await squareOn(page)).place).toBe(-1);
+    // Emptied in between, so that a square that comes twice in a row is said twice.
+    await expect(said).toBeEmpty();
     if (before?.letter === square.letter) await (trial % 2 ? sameLetter.click() : page.keyboard.press('l'));
     if (trial === 5) expect(await fits(page)).toBe(true);
     if (trial === 21) await page.clock.resume();

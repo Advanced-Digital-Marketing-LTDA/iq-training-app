@@ -22,6 +22,9 @@ export function sayWhy({ premises, asked: [first, last], options, answer }: Rela
   return `${count} between ${first} and ${last}. ${right === 'same' ? 'An even number cancels out, so they are the same.' : 'An odd number makes them opposites.'}`;
 }
 
+/** Where a square is in the grid of three by three, and its letter. */
+export const saySquare = (cell: number, letter: string): string => `Row ${Math.floor(cell / 3) + 1}, column ${(cell % 3) + 1}: ${letter}`;
+
 /** How one stream of an n-back round went. */
 export function sayStream({ matches, missed, extra }: RoundResult['streams']['place']): string {
   const found = missed === 0 ? `All ${matches} matches found` : `${matches - missed} of ${matches} matches found`;

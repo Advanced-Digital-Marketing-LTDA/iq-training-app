@@ -14,7 +14,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 /** The trials that a field lists, with NaN for whatever is not one. */
-const trialsIn = (field: FormDataEntryValue | null): number[] => (field === '' ? [] : typeof field === 'string' ? field.split(',').map(wholeNumber) : [Number.NaN]);
+function trialsIn(field: FormDataEntryValue | null): number[] {
+  if (field === '') return [];
+  return typeof field === 'string' ? field.split(',').map(wholeNumber) : [Number.NaN];
+}
 
 export const actions = {
   default: async ({ request, locals }) => {

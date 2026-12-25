@@ -18,4 +18,7 @@ export function momentAt(ms: number, count: number): Moment | null {
 }
 
 /** Whether a square never made it to the screen by this moment, when `seen` was the last trial that did. */
-export const isSkipped = (seen: number, moment: Moment | null, count: number): boolean => (moment ? moment.trial - (moment.isShown ? 1 : 0) : count - 1) > seen;
+export function isSkipped(seen: number, moment: Moment | null, count: number): boolean {
+  if (!moment) return count - 1 > seen;
+  return (moment.isShown ? moment.trial - 1 : moment.trial) > seen;
+}

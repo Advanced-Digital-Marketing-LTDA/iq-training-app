@@ -42,7 +42,7 @@ function drawWords(random: Random, count: number): string[] {
 /** The relations along a chain whose ends relate as the answer says. */
 function drawLinks(random: Random, count: number, answer: RelationalAnswer, [one, other]: readonly [Relation, Relation]): Relation[] {
   if (one === 'more') {
-    if (answer !== 'unknown') return Array<Relation>(count).fill(answer as Relation);
+    if (answer !== 'unknown') return new Array<Relation>(count).fill(answer as Relation);
     // Without one direction throughout, the ends can lie either way.
     return redrawUntil(random, 'the directions', () => {
       const links = Array.from({ length: count }, () => random.pick([one, other]));
