@@ -1,6 +1,6 @@
 import type { Attribute, Figure } from '#lib/server/questions/figure.js';
 import type { PracticeType } from '#lib/server/practice/next-type.js';
-import type { Attendance, AttendanceClue, Cell, Clue, Contents, Fold, PointsClue, QuestionType, RuleUse, Statement } from '#lib/server/questions/question.js';
+import type { Attendance, AttendanceClue, Cell, Clue, Contents, Fold, PointsClue, PointsPlace, QuestionType, RuleUse, Statement } from '#lib/server/questions/question.js';
 import type { Shown } from '#lib/server/questions/shown.js';
 import { capital, sayCards, sayCube } from './check-words.js';
 import { TURNING } from './symbols.js';
@@ -14,7 +14,7 @@ export const TASKS: Record<QuestionType, string> = {
   'paper-folding': 'The paper is folded and then punched. Where are the holes when it is opened again?',
   syllogism: 'Which of these must be true?',
   ordering: 'Who stands there?',
-  comparison: 'Who has more?',
+  comparison: 'Who is it?',
   deduction: 'Which of these has to be true?',
   'odd-word-out': 'Which word does not belong with the others?',
   'figure-sequence': 'Which figure comes next?',
@@ -62,6 +62,8 @@ export function sayAttendanceClue(clue: AttendanceClue): string {
 }
 
 const sayPoints = (points: number, more = ''): string => `${points} ${more}${points === 1 ? 'point' : 'points'}`;
+
+export const sayPlace = (place: PointsPlace): string => `Who has the ${place.replace('-', ' ')} points?`;
 
 export function sayPointsClue(clue: PointsClue): string {
   switch (clue.kind) {
@@ -171,7 +173,7 @@ const WORD_GROUPS: Record<string, string> = {
   aircraft: 'aircraft',
   jobs: 'jobs',
   doctor: 'doctors',
-  scientist: 'scientists',
+  athlete: 'athletes',
   musician: 'musicians',
   feelings: 'feelings',
   happiness: 'kinds of happiness',
@@ -234,11 +236,11 @@ const RULES: Record<Exclude<PracticeType, 'grid-puzzle'>, Record<string, string>
   comparison: {
     more: '“3 more than” and “3 fewer than” give the distance between two people. Put them on one line.',
     times: '“Twice as many” multiplies. The distance between the two depends on how many they have.',
-    total: 'With a total, take away the difference and halve what is left. That gives the smaller one.'
+    total: 'With a total, take away the distance between the two and halve what is left. That gives the smaller one.'
   },
   deduction: {
-    forward: '“If A, then B” gives you B once you know A. Knowing B tells you nothing about A.',
-    backward: '“If A, then B” also works backward: without B, there is no A.',
+    forward: '“If A, then B” gives you B once you know A. Without A, it tells you nothing about B.',
+    backward: '“If A, then B” also works backward: without B, there is no A. Knowing B tells you nothing about A.',
     either: '“A or B, or both” gives you one of them only when the other is ruled out.',
     'not-both': '“It can’t be that A and B” rules one out only when you know the other is true.'
   },

@@ -92,6 +92,18 @@ describe('comparison', () => {
     }
   }, 60_000);
 
+  it('gives a total only for two people whose distance the other clues tell', async () => {
+    await forAnyQuestion((level, seed) => {
+      const { prompt: { clues } } = draw('comparison', level, seed);
+      const total = clues.find(clue => clue.kind === 'total');
+      if (!total) return;
+      const steps = clues.filter(clue => clue.kind === 'more' || clue.kind === 'fewer');
+      const reached = new Set([total.names[0]]);
+      for (const name of reached) for (const step of steps) if (peopleIn(step).includes(name)) for (const other of peopleIn(step)) reached.add(other);
+      expect(reached.has(total.names[1]), `level ${level} seed ${seed}`).toBe(true);
+    });
+  });
+
   it('grows harder by more names, more kinds of clue and the place in between, which add up to the level', () => {
     const costs: Record<string, number> = { 'extra-name': 2, more: 1, times: 2, total: 3, 'second-most': 1 };
     const used = new Set<string>();
@@ -122,6 +134,14 @@ describe('comparison', () => {
     const mentions = (name: string, _: string[], { clues }: Prompt) => clues.filter(clue => peopleIn(clue).includes(name)).length;
     const places = [0, 1, 2, 3].map(place => [`name ${place + 1}`, (name: string, _: string[], { names }: Prompt) => Number(names[place] === name)] as const);
     const known = (name: string, _: string[], { clues }: Prompt) => clues.filter(clue => clue.kind === 'known' && clue.name === name).length;
+    // Joins no clues: counts how often someone is above or below another, or adds up only their own gaps. With few people, the one at the end is often there in every clue.
+    const gaps = (name: string, { clues }: Prompt, sizeOf: (by: number) => number) => clues.reduce((sum, clue) => {
+      if (clue.kind !== 'more' && clue.kind !== 'fewer') return sum;
+      const side = clue.name === name ? 1 : clue.other === name ? -1 : 0;
+      return sum + side * (clue.kind === 'more' ? 1 : -1) * sizeOf(clue.by);
+    }, 0);
+    const toward = (prompt: Prompt) => (prompt.place === 'fewest' ? -1 : 1);
+    cannotBeGuessed('comparison', level, { 'above others': (name, _, prompt) => toward(prompt) * gaps(name, prompt, () => 1), 'own gaps': (name, _, prompt) => toward(prompt) * gaps(name, prompt, by => by) }, level <= 3 ? 0.85 : 0.6);
     cannotBeGuessed('comparison', level, { ...Object.fromEntries(places), 'most mentioned': mentions, 'least mentioned': (...asked) => -mentions(...asked), 'the one with a number': known }, 0.45);
   }, 60_000);
 });

@@ -5,7 +5,7 @@ import type { Random } from './random.js';
 /** A clue about two people that leads from what is known of the first to the second. */
 interface Link extends Choice {
   say: (known: Attendance, next: Attendance) => AttendanceClue;
-  /** A clue of the same form about the same two people, from which nothing follows for the second. */
+  /** A clue of the same form from which nothing follows for the second. Both clues name the second in the same part, so neither stands out. */
   sayDeadEnd: (known: Attendance, next: Attendance) => AttendanceClue;
 }
 
@@ -16,8 +16,8 @@ const opposite = ({ name, isComing }: Attendance): Attendance => ({ name, isComi
 const sayIf = (first: Attendance, second: Attendance): AttendanceClue => ({ form: 'if', first, second });
 
 const LINKS: readonly Link[] = [
-  { rules: ['forward'], cost: 1, say: sayIf, sayDeadEnd: (known, next) => sayIf(next, known) },
-  { rules: ['backward'], cost: 2, say: (known, next) => sayIf(opposite(next), opposite(known)), sayDeadEnd: (known, next) => sayIf(opposite(known), opposite(next)) },
+  { rules: ['forward'], cost: 1, say: sayIf, sayDeadEnd: (known, next) => sayIf(opposite(known), next) },
+  { rules: ['backward'], cost: 2, say: (known, next) => sayIf(opposite(next), opposite(known)), sayDeadEnd: (known, next) => sayIf(next, known) },
   { rules: ['either'], cost: 2, say: (known, next) => ({ form: 'either', first: opposite(known), second: next }), sayDeadEnd: (known, next) => ({ form: 'either', first: known, second: next }) },
   { rules: ['not-both'], cost: 2, say: (known, next) => ({ form: 'not-both', first: known, second: opposite(next) }), sayDeadEnd: (known, next) => ({ form: 'not-both', first: opposite(known), second: next }) }
 ];

@@ -8,7 +8,7 @@
   import ShapePicture from './ShapePicture.svelte';
   import SymbolPicture from './SymbolPicture.svelte';
   import WordGroupSource from './WordGroupSource.svelte';
-  import { sayAttendanceClue, sayClue, sayFigure, sayPointsClue, sayShape, sayStatement } from './words.js';
+  import { sayAttendanceClue, sayClue, sayFigure, sayPlace, sayPointsClue, sayShape, sayStatement } from './words.js';
 
   let { question }: { question: Shown } = $props();
 </script>
@@ -47,7 +47,7 @@
   <ul class="lines">
     {#each question.prompt.clues as clue}<li>{sayPointsClue(clue)}</li>{/each}
   </ul>
-  <p><strong>Who has the {question.prompt.place.replace('-', ' ')} points?</strong></p>
+  <p><strong>{sayPlace(question.prompt.place)}</strong></p>
 {:else if question.type === 'deduction'}
   <ul class="lines">
     {#each question.prompt.clues as clue}<li>{sayAttendanceClue(clue)}</li>{/each}

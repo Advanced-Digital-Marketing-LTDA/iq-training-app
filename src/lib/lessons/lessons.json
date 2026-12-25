@@ -158,9 +158,9 @@
   "points-total": {
     "title": "Split a total",
     "steps": [
-      "Find the two people whose points are given together, and the difference between them.",
-      "Take the difference away from the total. What is left is twice the smaller number.",
-      "Halve it to get the smaller one, and add the difference to get the bigger one.",
+      "Find the two people whose points are given together, and how far apart they are. When the clues link them through others, go from one to the other and add up the steps.",
+      "Take that distance away from the total. What is left is twice the smaller number.",
+      "Halve it to get the smaller one, and add the distance to get the bigger one.",
       "Follow the other clues from there, and compare with everyone else."
     ],
     "worked": [
@@ -320,7 +320,7 @@
     "worked": [
       "Dan is coming. “If Ben is not coming, then Dan is not coming” has a false “then” part, so its “if” part is false too: Ben is coming.",
       "“If Ben is coming, then Sam is not coming” has a true “if” part, so Sam is not coming.",
-      "“If Kira is not coming, then Ben is coming” has a true “then” part. That tells you nothing about Kira."
+      "“If Ben is not coming, then Kira is not coming” has a false “if” part. That tells you nothing about Kira."
     ]
   },
   "either-or": {
@@ -347,7 +347,7 @@
     ],
     "worked": [
       "All five are animals, so that group is too wide.",
-      "A penguin, a parrot, a sparrow and a finch are birds.",
+      "A pigeon, a parrot, a sparrow and a finch are birds.",
       "A crocodile is a reptile, so it does not belong."
     ]
   }

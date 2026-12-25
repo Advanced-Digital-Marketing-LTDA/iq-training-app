@@ -249,7 +249,27 @@ describe('deduction', () => {
     const mentions = ({ name }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => clues.filter(clue => peopleIn([clue]).includes(name)).length;
     const early = ({ name }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => -clues.findIndex(clue => peopleIn([clue]).includes(name));
     cannotBeGuessed('deduction', level, { coming: ({ isComing }) => Number(isComing), 'not coming': ({ isComing }) => Number(!isComing), 'most mentioned': mentions, 'mentioned first': early, 'mentioned last': (option, options, prompt) => -early(option, options, prompt) }, 0.36);
+    // Takes what a clue says about someone without checking whether it applies: a "then" part first, and otherwise whatever the clue could give.
+    const isSame = (one: Attendance, two: Attendance) => one.name === two.name && one.isComing === two.isComing;
+    const opposite = ({ name, isComing }: Attendance) => ({ name, isComing: !isComing });
+    const couldGive = (option: Attendance, clue: Prompt<'deduction'>['clues'][number]) => {
+      if (clue.form === 'fact') return 0;
+      if (clue.form === 'if') return isSame(clue.second, option) ? 2 : Number(isSame(clue.first, opposite(option)));
+      return Number([clue.first, clue.second].some(said => isSame(clue.form === 'either' ? said : opposite(said), option)));
+    };
+    const likely = (option: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => Math.max(...clues.map(clue => couldGive(option, clue)));
+    cannotBeGuessed('deduction', level, { 'given by a clue that may not apply': likely, 'not given by any clue': (...asked) => -likely(...asked) }, 0.501);
     // The words of an option come up in a clue for the right one and for the open one, so this can't do better than half.
+    // The words of an option come up in a clue for the right one and for the open one, so this can't do better than half.
+    // Takes a clue about someone without checking whether it applies.
+    const looksLikely = ({ name, isComing }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => Math.max(0, ...clues.map(clue => {
+      if (clue.form === 'fact') return 0;
+      const says = ({ first, second }: typeof clue, person: 'first' | 'second', as: boolean) => { const said = person === 'first' ? first : second; return said.name === name && said.isComing === as; };
+      if (clue.form === 'if') return Number(says(clue, 'second', isComing) || says(clue, 'first', !isComing));
+      return Number(['first', 'second'].some(person => says(clue, person as 'first' | 'second', clue.form === 'either' ? isComing : !isComing)));
+    }));
+    const inThen = ({ name }: Attendance, _: Attendance[], { clues }: Prompt<'deduction'>) => clues.filter(clue => clue.form === 'if' && clue.second.name === name).length;
+    cannotBeGuessed('deduction', level, { 'said by a clue that may not apply': looksLikely, 'in a “then” part': inThen, 'in an “if” part': (...asked) => -inThen(...asked) }, 0.55);
     cannotBeGuessed('deduction', level, { 'said in a clue': said, 'not said in a clue': (option, options, prompt) => -said(option, options, prompt) }, 0.501);
   }, 60_000);
 });
@@ -288,6 +308,24 @@ describe('odd word out', () => {
       expect(rules.map(({ rule }) => rule), name).toEqual([isWide ? first!.field : first!.group, ...seen]);
       expect(total(seen, costs), name).toBe(level);
     });
+  });
+
+  /** Things that words have in common across the groups, judged by reading. Such a thing must never point to another odd word than the group does. */
+  const ALSO_SHARED: Record<string, string[]> = {
+    'can fly': ['eagle', 'sparrow', 'pigeon', 'parrot', 'heron', 'finch', 'kestrel', 'starling', 'moth', 'wasp', 'beetle', 'mosquito', 'hornet', 'mayfly', 'locust', 'weevil'],
+    'is green': ['cabbage', 'broccoli', 'parsley', 'basil', 'thyme', 'rosemary', 'tarragon', 'chervil', 'marjoram', 'coriander'],
+    'plays a tune': ['guitar', 'violin', 'cello', 'banjo', 'lute', 'zither', 'mandolin', 'balalaika', 'flute', 'trumpet', 'clarinet', 'trombone', 'bassoon', 'oboe', 'piccolo', 'bugle'],
+    'has an engine': ['ferry', 'taxi', 'limousine', 'jeep', 'ambulance', 'hatchback', 'roadster', 'coupe', 'jalopy', 'helicopter', 'airliner', 'airship', 'seaplane', 'biplane', 'monoplane', 'zeppelin', 'autogyro'],
+    'is about food': ['bakery', 'patisserie', ...homes.filter(({ field }) => field === 'food').map(({ word }) => word)]
+  };
+
+  it('has no second word that could be the odd one, by its ending or by something else that four words share', async () => {
+    await forAnyQuestion((level, seed) => {
+      const { options, answer } = draw('odd-word-out', level, seed);
+      const loner = (isShared: (word: string) => boolean) => (options.filter(isShared).length === 4 ? options.find(word => !isShared(word)) : options[answer]);
+      for (const length of [3, 4, 5]) for (const word of options) expect(loner(other => other.endsWith(word.slice(-length))), `level ${level} seed ${seed}: ends like ${word}`).toBe(options[answer]);
+      for (const [trait, words] of Object.entries(ALSO_SHARED)) expect(loner(word => words.includes(word)), `level ${level} seed ${seed}: ${trait}`).toBe(options[answer]);
+    }, 5000);
   });
 
   it('spreads the four words of a wide group over all the groups it has', () => {

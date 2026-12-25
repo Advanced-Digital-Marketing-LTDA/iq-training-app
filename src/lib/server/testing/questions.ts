@@ -12,12 +12,12 @@ export const checkQuestion = (type: string, level: number, seed: number) => ques
 export const levels = Array.from({ length: questions.MAX_LEVEL - questions.MIN_LEVEL + 1 }, (_, i) => questions.MIN_LEVEL + i);
 
 /** Checks questions of any level and seed. A failure names the simplest level and seed that fast-check finds for it. */
-export const forAnyQuestion = (check: (level: number, seed: number) => void) =>
+export const forAnyQuestion = (check: (level: number, seed: number) => void, numRuns = 500) =>
   fc.assert(
     fc.property(fc.constantFrom(...levels), fc.integer({ min: 0, max: 2 ** 32 - 1 }), (level, seed) => {
       check(level, seed);
     }),
-    { numRuns: 500 }
+    { numRuns }
   );
 
 type Drawn<T extends questions.QuestionType> = Extract<questions.Question, { type: T }>;

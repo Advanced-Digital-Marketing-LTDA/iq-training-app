@@ -1,13 +1,13 @@
 {
   "nouns": {
     "animals": {
-      "bird": { "common": ["eagle", "sparrow", "penguin", "parrot"], "rare": ["heron", "finch", "kestrel", "starling"] },
-      "insect": { "common": ["ant", "wasp", "beetle", "mosquito"], "rare": ["earwig", "weevil", "termite", "locust"] },
-      "reptile": { "common": ["lizard", "crocodile", "tortoise", "snake"], "rare": ["gecko", "iguana", "chameleon", "terrapin"] },
+      "bird": { "common": ["eagle", "sparrow", "pigeon", "parrot"], "rare": ["heron", "finch", "kestrel", "starling"] },
+      "insect": { "common": ["moth", "wasp", "beetle", "mosquito"], "rare": ["hornet", "weevil", "mayfly", "locust"] },
+      "reptile": { "common": ["lizard", "crocodile", "tortoise", "alligator"], "rare": ["gecko", "iguana", "chameleon", "terrapin"] },
       "dog": { "common": ["poodle", "beagle", "spaniel", "bulldog"], "rare": ["whippet", "mastiff", "dachshund", "borzoi"] }
     },
     "food": {
-      "vegetable": { "common": ["onion", "cabbage", "broccoli", "spinach"], "rare": ["parsnip", "artichoke", "turnip", "kohlrabi"] },
+      "vegetable": { "common": ["onion", "cabbage", "cauliflower", "broccoli"], "rare": ["parsnip", "turnip", "celeriac", "rutabaga"] },
       "fruit": { "common": ["banana", "strawberry", "pineapple", "peach"], "rare": ["apricot", "papaya", "quince", "guava"] },
       "herb": { "common": ["parsley", "basil", "thyme", "rosemary"], "rare": ["tarragon", "chervil", "marjoram", "coriander"] },
       "pasta": { "common": ["spaghetti", "macaroni", "lasagna", "ravioli"], "rare": ["linguine", "tagliatelle", "vermicelli", "fettuccine"] }
@@ -21,17 +21,17 @@
     "instruments": {
       "strings": { "common": ["guitar", "violin", "cello", "banjo"], "rare": ["lute", "zither", "mandolin", "balalaika"] },
       "wind": { "common": ["flute", "trumpet", "clarinet", "trombone"], "rare": ["bassoon", "oboe", "piccolo", "bugle"] },
-      "percussion": { "common": ["drum", "cymbal", "gong", "tambourine"], "rare": ["marimba", "glockenspiel", "maraca", "vibraphone"] }
+      "percussion": { "common": ["drum", "cymbal", "gong", "tambourine"], "rare": ["maraca", "bongo", "tabor", "timbrel"] }
     },
     "vehicles": {
       "boat": { "common": ["canoe", "ferry", "kayak", "rowboat"], "rare": ["dinghy", "catamaran", "gondola", "coracle"] },
       "car": { "common": ["taxi", "limousine", "jeep", "ambulance"], "rare": ["hatchback", "roadster", "coupe", "jalopy"] },
-      "aircraft": { "common": ["helicopter", "glider", "airliner", "airship"], "rare": ["biplane", "seaplane", "zeppelin", "autogyro"] }
+      "aircraft": { "common": ["helicopter", "seaplane", "airliner", "airship"], "rare": ["biplane", "monoplane", "zeppelin", "autogyro"] }
     },
     "jobs": {
-      "doctor": { "common": ["surgeon", "psychiatrist", "dermatologist", "cardiologist"], "rare": ["oncologist", "podiatrist", "radiologist", "urologist"] },
-      "scientist": { "common": ["biologist", "physicist", "geologist", "botanist"], "rare": ["entomologist", "ornithologist", "seismologist", "paleontologist"] },
-      "musician": { "common": ["pianist", "drummer", "guitarist", "singer"], "rare": ["cellist", "flautist", "harpist", "percussionist"] }
+      "doctor": { "common": ["psychiatrist", "dermatologist", "cardiologist", "neurologist"], "rare": ["oncologist", "podiatrist", "radiologist", "urologist"] },
+      "athlete": { "common": ["swimmer", "footballer", "cricketer", "skater"], "rare": ["hurdler", "vaulter", "marathoner", "luger"] },
+      "musician": { "common": ["pianist", "guitarist", "cellist", "organist"], "rare": ["flautist", "harpist", "percussionist", "trombonist"] }
     },
     "feelings": {
       "happiness": { "common": ["joy", "merriment", "happiness", "cheerfulness"], "rare": ["elation", "euphoria", "mirth", "jubilation"] },
@@ -42,14 +42,14 @@
     "buildings": {
       "house": { "common": ["cottage", "bungalow", "villa", "mansion"], "rare": ["chalet", "hacienda", "maisonette", "dacha"] },
       "worship": { "common": ["church", "mosque", "temple", "cathedral"], "rare": ["synagogue", "basilica", "pagoda", "minster"] },
-      "shop": { "common": ["bakery", "bookshop", "pharmacy", "toyshop"], "rare": ["haberdashery", "delicatessen", "patisserie", "perfumery"] }
+      "shop": { "common": ["bakery", "bookshop", "pharmacy", "toyshop"], "rare": ["haberdashery", "pawnshop", "patisserie", "perfumery"] }
     }
   },
   "verbs": {
     "movement": {
       "walk": { "common": ["stroll", "march", "stride", "tiptoe"], "rare": ["amble", "saunter", "trudge", "traipse"] },
-      "run": { "common": ["sprint", "jog", "rush", "trot"], "rare": ["scurry", "scamper", "lope", "scuttle"] },
-      "jump": { "common": ["leap", "hop", "bounce", "skip"], "rare": ["vault", "leapfrog", "hurdle", "caper"] }
+      "run": { "common": ["sprint", "jog", "trot", "scurry"], "rare": ["scamper", "lope", "scuttle", "skitter"] },
+      "jump": { "common": ["leap", "hop", "skip", "spring"], "rare": ["vault", "leapfrog", "hurdle", "caper"] }
     },
     "voice": {
       "laugh": { "common": ["giggle", "chuckle", "cackle", "snicker"], "rare": ["guffaw", "chortle", "titter", "cachinnate"] },

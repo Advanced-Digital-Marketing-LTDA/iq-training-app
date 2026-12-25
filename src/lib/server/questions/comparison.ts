@@ -101,6 +101,8 @@ export function drawComparison(random: Random, level: number): Draft<'comparison
     if (!allDiffer(points) || ![...points.values()].every(has => isPossible(has) && has <= MOST_POINTS)) return null;
     if (total === TOTAL) {
       const [one, two] = random.shuffle(line.slice(0, inTotal)) as [string, string];
+      // The distance between the two has to be known, and a "times" clue doesn't tell one.
+      if (!spread(clues.filter(clue => clue.kind !== 'times'), one, points.get(one)!)?.has(two)) return null;
       clues.push({ kind: 'total', names: [one, two], total: points.get(one)! + points.get(two)! });
     }
     // "More" and "fewer" alone put everyone in order, whatever the numbers.

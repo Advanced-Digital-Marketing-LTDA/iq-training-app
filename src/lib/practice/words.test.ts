@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { missedRules } from '#lib/server/practice/missed-rules.js';
 import { CHECK_TYPES, PRACTICE_TYPES, type Question } from '#lib/server/questions/index.js';
+import { SHARED_NAMES } from '#lib/server/questions/odd-word-out.js';
 import type { Condition, Fold } from '#lib/server/questions/question.js';
 import { draw, forAnyQuestion, practiceQuestion } from '#lib/server/testing/questions.js';
 import { sayCardRule } from './check-words.js';
-import { sayAttendanceClue, sayClue, sayFigure, sayFold, sayOption, sayPointsClue, sayRule, sayStatement } from './words.js';
+import { sayAttendanceClue, sayClue, sayFigure, sayFold, sayOption, sayPlace, sayPointsClue, sayRule, sayStatement } from './words.js';
 
 const sayOptions = (question: Question) => question.options.map((_, index) => sayOption(question, index));
 
@@ -25,6 +26,10 @@ describe('the words of a question', () => {
       });
     });
   }, 30_000);
+
+  it('name every group of words, each in its own way', () => {
+    expect(new Set(SHARED_NAMES.map(rule => sayRule('odd-word-out', { rule }))).size).toBe(SHARED_NAMES.length);
+  });
 
   it('tell the figures of a grid apart when any one feature differs', () => {
     const figure = { shape: 1, count: 2, shade: 3, angle: 5, marks: 0b100001 };
@@ -122,6 +127,12 @@ describe('clues about points in words', () => {
       'Ana has 3 more points than Ben.', 'Ana has 1 fewer point than Ben.', 'Ana has 1 more point than Ben.', 'Ana has twice as many points as Ben.', 'Ana has 3 times as many points as Ben.',
       'Ana and Ben have 30 points together.', 'Ana has 12 points.', 'Ana has 1 point.'
     ]);
+  });
+});
+
+describe('the place in a comparison in words', () => {
+  it('asks for the one that is meant', () => {
+    expect((['most', 'second-most', 'fewest'] as const).map(sayPlace)).toEqual(['Who has the most points?', 'Who has the second most points?', 'Who has the fewest points?']);
   });
 });
 

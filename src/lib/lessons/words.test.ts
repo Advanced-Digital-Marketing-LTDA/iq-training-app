@@ -34,9 +34,9 @@ it('work through the questions they were written for', () => {
     'some 495ef265cbbe',
     'next-to 7759bb6f0469',
     'some-not d01354f698a1',
-    'if-then 6f973a362fc4',
+    'if-then 81e5d4d79e49',
     'either-or ef0514d29080',
-    'word-groups 6e092acaca14'
+    'word-groups 9c4893ab3b39'
   ]);
 });
 

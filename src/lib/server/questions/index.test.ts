@@ -118,9 +118,9 @@ describe('a stored type, level and seed', () => {
     ['shape-assembly', '9a35ce7d68eeb067'],
     ['syllogism', 'd456750f385a559c'],
     ['ordering', '19434701961c6358'],
-    ['comparison', 'da5e4791ebbdb52a'],
-    ['deduction', '596c8632132dbd3e'],
-    ['odd-word-out', 'b46bb83f74158bf1'],
+    ['comparison', 'e2a3ea3023d2de0e'],
+    ['deduction', '7436670641e71c49'],
+    ['odd-word-out', 'b150fc897014a8a4'],
     ['analogy', '934e96be5a226d1a'],
     ['rule-testing', '0da6ef13417eee8d']
   ])('still gives the same %s questions at every level', (type, digest) => {
