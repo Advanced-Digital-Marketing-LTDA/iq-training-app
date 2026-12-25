@@ -309,14 +309,46 @@ describe('odd word out', () => {
     'is about food': ['bakery', 'patisserie', ...homes.filter(({ field }) => field === 'food').map(({ word }) => word)]
   };
 
-  it('has no second word that could be the odd one, by its ending or by something else that four words share', async () => {
-    await forAnyQuestion((level, seed) => {
-      const { options, answer } = draw('odd-word-out', level, seed);
-      const loner = (isShared: (word: string) => boolean) => (options.filter(isShared).length === 4 ? options.find(word => !isShared(word)) : options[answer]);
-      for (const length of [3, 4, 5]) for (const word of options) expect(loner(other => other.endsWith(word.slice(-length))), `level ${level} seed ${seed}: ends like ${word}`).toBe(options[answer]);
-      for (const [trait, words] of Object.entries(ALSO_SHARED)) expect(loner(word => words.includes(word)), `level ${level} seed ${seed}: ${trait}`).toBe(options[answer]);
-    }, 5000);
-  });
+  /** Every choice of `count` of the items. */
+  const choose = <T>(items: readonly T[], count: number): T[][] =>
+    count === 0 ? [[]] : items.flatMap((item, i) => choose(items.slice(i + 1), count - 1).map(rest => [item, ...rest]));
+  /** Every four words that can belong together: of one group, or spread evenly over the groups of a field. */
+  const foursOf = (groups: string[][]): string[][] => {
+    const each = Math.floor(4 / groups.length);
+    const spread = (left: string[][], extra: number): string[][] => {
+      const [group, ...others] = left;
+      if (!group) return extra === 0 ? [[]] : [];
+      return [0, 1].filter(more => more <= extra).flatMap(more => choose(group, each + more).flatMap(some => spread(others, extra - more).map(rest => [...some, ...rest])));
+    };
+    return spread(groups, 4 % groups.length);
+  };
+
+  it('can never have a second word that could be the odd one, by how it begins or ends or by something else that four words share', () => {
+    const alike = [3, 4, 5].flatMap(length => [(word: string) => `begins with ${word.slice(0, length)}`, (word: string) => `ends in ${word.slice(-length)}`]);
+    const traitsOf = (word: string) => [...new Set(alike.map(say => say(word))), ...Object.keys(ALSO_SHARED).filter(trait => ALSO_SHARED[trait]!.includes(word))];
+    const traits = new Map(homes.map(({ word }) => [word, traitsOf(word)]));
+    const doubtful = new Set<string>();
+    kinds.forEach((fields, kind) => {
+      for (const [field, groups] of Object.entries(fields)) {
+        const wordsOf = Object.entries(groups).map(([group, { common, rare }]) => ({ group, words: [...common, ...rare] }));
+        const sets = [
+          ...wordsOf.map(({ group, words }) => ({ fours: choose(words, 4), isOdd: (home: (typeof homes)[number]) => home.group !== group })),
+          { fours: foursOf(wordsOf.map(({ words }) => words)), isOdd: (home: (typeof homes)[number]) => home.field !== field }
+        ];
+        for (const { fours, isOdd } of sets) {
+          const odd = homes.filter(home => home.kind === kind && isOdd(home));
+          for (const four of fours) {
+            const shared = four.flatMap(word => traits.get(word)!);
+            for (const trait of new Set(shared)) {
+              if (shared.filter(other => other === trait).length !== 3) continue;
+              for (const { word } of odd) if (traits.get(word)!.includes(trait)) doubtful.add(`${word} with ${four.join(', ')}: ${trait}`);
+            }
+          }
+        }
+      }
+    });
+    expect([...doubtful].slice(0, 20)).toEqual([]);
+  }, 30_000);
 
   it('spreads the four words of a wide group over all the groups it has', () => {
     for (let seed = 0; seed < 300; seed++) {

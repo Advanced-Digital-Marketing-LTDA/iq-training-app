@@ -14,3 +14,5 @@ In WordNet, every word is a kind of the meaning that its group stands for, and o
 ## Changing the words
 
 Practice questions are stored by type, level and seed, so any change to this file changes questions that were already answered. The digest for `odd-word-out` in `src/lib/server/questions/index.test.ts` fails when that happens. Words from `src/lib/server/questions/analogy.ts` stay out, because analogies are kept for the checks.
+
+No question may have a second word that could be the odd one. A test goes through every four words that can belong together and fails when three of them share a beginning or an ending, or a trait listed in the test, with a word that can be the odd one. For example, "raincoat", "overcoat" and "greatcoat" rule out "rowboat" in every other group.

@@ -7,7 +7,7 @@
       "dog": { "common": ["poodle", "beagle", "spaniel", "bulldog"], "rare": ["whippet", "mastiff", "dachshund", "borzoi"] }
     },
     "food": {
-      "vegetable": { "common": ["onion", "cabbage", "cauliflower", "broccoli"], "rare": ["parsnip", "turnip", "celeriac", "rutabaga"] },
+      "vegetable": { "common": ["radish", "cabbage", "cauliflower", "broccoli"], "rare": ["parsnip", "turnip", "celeriac", "rutabaga"] },
       "fruit": { "common": ["banana", "strawberry", "pineapple", "peach"], "rare": ["apricot", "papaya", "quince", "guava"] },
       "herb": { "common": ["parsley", "basil", "thyme", "rosemary"], "rare": ["tarragon", "chervil", "marjoram", "coriander"] },
       "pasta": { "common": ["spaghetti", "macaroni", "lasagna", "ravioli"], "rare": ["linguine", "tagliatelle", "vermicelli", "fettuccine"] }
@@ -24,23 +24,23 @@
       "percussion": { "common": ["drum", "cymbal", "gong", "tambourine"], "rare": ["maraca", "bongo", "tabor", "timbrel"] }
     },
     "vehicles": {
-      "boat": { "common": ["canoe", "ferry", "kayak", "rowboat"], "rare": ["dinghy", "catamaran", "gondola", "coracle"] },
+      "boat": { "common": ["canoe", "ferry", "kayak", "barge"], "rare": ["dinghy", "catamaran", "gondola", "coracle"] },
       "car": { "common": ["taxi", "limousine", "jeep", "ambulance"], "rare": ["hatchback", "roadster", "coupe", "jalopy"] },
       "aircraft": { "common": ["helicopter", "seaplane", "airliner", "airship"], "rare": ["biplane", "monoplane", "zeppelin", "autogyro"] }
     },
     "jobs": {
       "doctor": { "common": ["psychiatrist", "dermatologist", "cardiologist", "neurologist"], "rare": ["oncologist", "podiatrist", "radiologist", "urologist"] },
-      "athlete": { "common": ["swimmer", "footballer", "cricketer", "skater"], "rare": ["hurdler", "vaulter", "marathoner", "luger"] },
+      "athlete": { "common": ["swimmer", "footballer", "cricketer", "skier"], "rare": ["hurdler", "vaulter", "marathoner", "luger"] },
       "musician": { "common": ["pianist", "guitarist", "cellist", "organist"], "rare": ["flautist", "harpist", "percussionist", "trombonist"] }
     },
     "feelings": {
       "happiness": { "common": ["joy", "merriment", "happiness", "cheerfulness"], "rare": ["elation", "euphoria", "mirth", "jubilation"] },
-      "sadness": { "common": ["sadness", "sorrow", "grief", "misery"], "rare": ["melancholy", "despondency", "woe", "dejectedness"] },
+      "sadness": { "common": ["sadness", "sorrow", "grief", "heartache"], "rare": ["melancholy", "despondency", "woe", "dejectedness"] },
       "fear": { "common": ["fear", "terror", "panic", "horror"], "rare": ["trepidation", "foreboding", "dread", "apprehension"] },
       "anger": { "common": ["anger", "rage", "fury", "annoyance"], "rare": ["ire", "wrath", "indignation", "exasperation"] }
     },
     "buildings": {
-      "house": { "common": ["cottage", "bungalow", "villa", "mansion"], "rare": ["chalet", "hacienda", "maisonette", "dacha"] },
+      "house": { "common": ["cottage", "bungalow", "villa", "cabin"], "rare": ["chalet", "hacienda", "maisonette", "dacha"] },
       "worship": { "common": ["church", "mosque", "temple", "cathedral"], "rare": ["synagogue", "basilica", "pagoda", "minster"] },
       "shop": { "common": ["bakery", "bookshop", "pharmacy", "toyshop"], "rare": ["haberdashery", "pawnshop", "patisserie", "perfumery"] }
     }
