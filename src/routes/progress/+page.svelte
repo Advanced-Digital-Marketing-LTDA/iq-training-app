@@ -77,6 +77,9 @@
   {:else}
     <p>No change yet. The first look at your plan comes with the check of week 4.</p>
   {/if}
+
+  <h2>Outside IQ tests</h2>
+  <p>Took an IQ test with a psychologist? <a href="/outside-tests">Add the result</a></p>
 </main>
 
 {#snippet habitCharts()}

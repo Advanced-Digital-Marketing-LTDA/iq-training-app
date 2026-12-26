@@ -13,12 +13,13 @@ const ANSWERS = {
   'already-finished': [409, 'You already finished this round'],
   'round-replaced': [409, 'This round was started again in another tab'],
   'broken-round': [400, 'This round did not arrive whole'],
+  'no-result': [404, 'There is no such result'],
   'no-first-check': [409, 'Take your first check before you train']
 } as const satisfies Record<string, readonly [status: number, message: string]>;
 
 export type RefusalReason = keyof typeof ANSWERS;
 
-/** A request that practice, a check, a session, a lesson, a word or an exercise does not allow. */
+/** A request that practice, a check, a session, a lesson, a word, an exercise or an outside test does not allow. */
 export class Refusal extends Error {
   constructor(
     readonly reason: RefusalReason,
@@ -29,7 +30,7 @@ export class Refusal extends Error {
 }
 
 /** Logs the refusal, and throws it. */
-export function refuse(logger: Logger, feature: 'Practice' | 'Check' | 'Session' | 'Lesson' | 'Word' | 'Exercise', reason: RefusalReason, context: Record<string, unknown>): never {
+export function refuse(logger: Logger, feature: 'Practice' | 'Check' | 'Session' | 'Lesson' | 'Word' | 'Exercise' | 'Outside test', reason: RefusalReason, context: Record<string, unknown>): never {
   const err = new Refusal(reason, feature);
   logger.warn({ ...context, reason, err }, `${feature} request refused`);
   throw err;

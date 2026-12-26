@@ -33,8 +33,8 @@ describe('scrub', () => {
     expect(scrub({ params: [hash, 'some-id'] })).toEqual({ params: ['[redacted]', 'some-id'] });
   });
 
-  it('leaves the values of a failed query on the daily logs out, however the query names the table', () => {
-    for (const table of ['"daily_logs"', 'daily_logs', 'public.daily_logs', 'DAILY_LOGS']) {
+  it('leaves the values of a failed query on the private tables out, however the query names the table', () => {
+    for (const table of ['"outside_tests"', '"daily_logs"', 'daily_logs', 'public.daily_logs', 'DAILY_LOGS']) {
       const query = `select * from ${table} where sleep_minutes = $1`;
       const error = Object.assign(new Error(`Failed query: ${query}\nparams: 7531`), { query, params: [7531] });
       expect(scrub(error)).toMatchObject({ message: `Failed query: ${query}\nparams: ${REDACTED}`, params: REDACTED, query });

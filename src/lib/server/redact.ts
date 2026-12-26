@@ -30,9 +30,9 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/g;
 const URL_PASSWORD = /(:\/\/[^\s:/@]*:)[^\s/]*@/g;
 /** A stored password hash, which a failed query repeats among its values. */
 const PASSWORD_HASH = /\$argon2id\$[A-Za-z0-9+/=,$]*?p=\d+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+/g;
-/** A table with values that are nobody else's business. An error on it is logged without them. */
-const PRIVATE_TABLE = 'daily_logs';
-const PRIVATE_QUERY = new RegExp(String.raw`\b${PRIVATE_TABLE}\b`, 'i');
+/** Tables with values that are nobody else's business. An error on one is logged without them. */
+const PRIVATE_TABLES = ['daily_logs', 'outside_tests'];
+const PRIVATE_QUERY = new RegExp(String.raw`\b(?:${PRIVATE_TABLES.join('|')})\b`, 'i');
 /** The values of a failed query, which end its message. */
 const QUERY_VALUES = /\nparams: [\s\S]*?(?=\n {4}at |$)/g;
 const MAX_DEPTH = 8;
@@ -91,6 +91,6 @@ function errorFields(error: Error): Record<string, unknown> {
     fields.params = REDACTED;
   }
   // Postgres repeats the whole row that it refused.
-  if (fields.table === PRIVATE_TABLE) fields.detail = REDACTED;
+  if (PRIVATE_TABLES.some(table => table === fields.table)) fields.detail = REDACTED;
   return fields;
 }

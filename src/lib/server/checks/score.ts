@@ -28,7 +28,7 @@ export interface Trend {
   checks: (Points & { week: number })[];
 }
 
-const POINTS_PER_LEVEL = 10;
+export const POINTS_PER_LEVEL = 10;
 /** The abilities that are weighed lie two points apart, which is far less than a check can tell. */
 const STEPS_PER_LEVEL = 5;
 const LOWEST = -3;
