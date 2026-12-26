@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { finishedChecks } from './checks/checks.js';
-import { experimentalOrders, outsideTests, users } from './db/schema.js';
+import { checks, experimentalOrders, outsideTests, users } from './db/schema.js';
 import { finishers, testedUsers } from './pooled.js';
 import { checkTaker } from './testing/checks.js';
 import { appConnection } from './testing/database.js';
@@ -26,19 +27,24 @@ async function newUser(weeks: readonly number[], hasTrained = true): Promise<{ i
 
 describe('the users who finished the program', () => {
   it('are the ones with a long check from week 12 on, with their checks up to the first of those', { timeout: 60_000 }, async () => {
-    const done = await newUser([0, 12, 13, 18]);
+    const done = await newUser([0, 5, 12, 13, 18]);
     const late = await newUser([0, 6, 14]);
-    const others = [await newUser([0, 6, 11]), await newUser([0, 12], false), await newUser([0, 6])];
+    const missedLong = await newUser([0, 6, 16, 18]);
+    const others = [await newUser([0, 6, 16]), await newUser([0, 12]), await newUser([0, 6, 11]), await newUser([0, 6, 12], false), await newUser([0, 6])];
     // This one has only begun the check of week 12.
-    await daysPass(others[2]!.id, 42);
-    await startOnly(others[2]!.id);
+    await daysPass(others.at(-1)!.id, 42);
+    await startOnly(others.at(-1)!.id);
     const found = await finishers(db, log);
     const weeksOf = (place: number | null) => found.filter(user => user.place === place).map(user => user.checks.map(({ week }) => week));
-    expect(weeksOf(done.place)).toEqual([[0, 12]]);
+    expect(weeksOf(done.place)).toEqual([[0, 5, 12]]);
+    expect(weeksOf(missedLong.place)).toEqual([[0, 6, 16, 18]]);
     expect(weeksOf(late.place)).toEqual([[0, 6, 14]]);
     for (const { place } of others) expect(weeksOf(place)).toEqual([]);
+    const [first] = await db.select().from(checks).where(and(eq(checks.userId, done.id), eq(checks.week, 0)));
     const all = await finishedChecks(db, log, done.id);
-    expect(found.find(({ place }) => place === done.place)).toEqual({ place: done.place, finishedAt: all[1]!.finishedAt, checks: all.slice(0, 2) });
+    expect(found.find(({ place }) => place === done.place)).toEqual({ place: done.place, startedAt: first!.startedAt, checks: all.slice(0, 3) });
+    // Two of them have too few checks, or never trained.
+    expect(logs.lines()).toContainEqual(expect.objectContaining({ level: 20, users: 3, leftOut: 2, msg: 'Users who finished the program looked up' }));
   });
 });
 

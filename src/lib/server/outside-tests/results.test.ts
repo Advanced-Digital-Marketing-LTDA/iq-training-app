@@ -80,7 +80,7 @@ describe('the results', () => {
 
   it('are never stored broken, and a failure keeps the score out of the log lines', async () => {
     const userId = await newUser();
-    for (const [broken, constraint] of [[{ score: 39 }, 'outside_tests_score'], [{ score: 7531 }, 'outside_tests_score'], [{ test: 'x' as 'sb5' }, 'outside_tests_test']] as const) {
+    for (const [broken, constraint] of [[{ score: 39 }, 'outside_tests_score'], [{ score: 7531 }, 'outside_tests_score'], [{ score: 161 }, 'outside_tests_score'], [{ test: 'other', score: 201 }, 'outside_tests_score'], [{ test: 'x' as 'sb5' }, 'outside_tests_test']] as const) {
       const err: unknown = await saveResult(db, log, userId, { test: 'sb5', takenOn: '2027-01-05', score: 120, ...broken }).catch((thrown: unknown) => thrown);
       expect(err).toMatchObject({ cause: { constraint } });
       log.error({ err }, 'Failed');

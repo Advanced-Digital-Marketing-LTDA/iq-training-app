@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import { POINTS_PER_LEVEL, type ScoredCheck, trendOf } from '../checks/score.js';
+import { dayOf } from '../habits/weeks.js';
 import type { OutsideResult } from './results.js';
 
 export interface TestedUser {
@@ -48,12 +49,28 @@ const LATER = 12;
 const sumOf = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
 const meanOf = (values: readonly number[]) => sumOf(values) / values.length;
 
-const daysBetween = ({ takenOn }: OutsideResult, { finishedAt }: { finishedAt: Date }) => Math.abs(Date.parse(takenOn) - finishedAt.getTime()) / DAY;
+const daysBetween = ({ takenOn }: OutsideResult, { finishedAt }: { finishedAt: Date }) => Math.abs(Date.parse(takenOn) - Date.parse(dayOf(finishedAt))) / DAY;
+
+interface Pair<Check> {
+  result: OutsideResult;
+  check: Check;
+  days: number;
+}
 
 /** The result and the check that lie closest together, or null when none are close enough. */
-function closest<Check extends { finishedAt: Date }>(results: readonly OutsideResult[], checks: readonly Check[]): { result: OutsideResult; check: Check } | null {
+function closest<Check extends { finishedAt: Date }>(results: readonly OutsideResult[], checks: readonly Check[]): Pair<Check> | null {
   const pairs = results.flatMap(result => checks.map(check => ({ result, check, days: daysBetween(result, check) })));
   return pairs.filter(({ days }) => days <= DAYS_APART).toSorted((a, b) => a.days - b.days)[0] ?? null;
+}
+
+/** The two results of one test that show a gain, or null when no test was taken twice at the right times. Of several tests, the one closest to the first check counts. */
+function takenTwice({ results, checks }: TestedUser): { start: Pair<TestedUser['checks'][number]>; end: Pair<TestedUser['checks'][number]> } | null {
+  const pairs = [...Map.groupBy(results, ({ test }) => test).values()].flatMap(same => {
+    const start = closest(same, checks.slice(0, 1));
+    const end = start && closest(same.filter(({ takenOn }) => takenOn > start.result.takenOn), checks.filter(({ week }) => week >= LATER));
+    return end ? [{ start, end }] : [];
+  });
+  return pairs.toSorted((a, b) => a.start.days - b.start.days)[0] ?? null;
 }
 
 function levelMatch(people: readonly { level: number; score: number }[]): LevelMatch {
@@ -82,17 +99,15 @@ const shown = <Person, Finding>(people: readonly Person[], find: (people: readon
 
 /** How the scores of the app go together with those of outside tests: for the level at the start, and for the gain since then. */
 export function matchOutsideTests(logger: Logger, users: readonly TestedUser[]): Match {
-  const started = users.flatMap(({ results, checks }) => {
+  const levels = users.flatMap(({ results, checks }) => {
     const start = closest(results, checks.slice(0, 1));
-    return start ? [{ start, results, checks }] : [];
+    return start ? [{ level: trendOf([start.check]).ability * POINTS_PER_LEVEL, score: start.result.score }] : [];
   });
-  const levels = started.map(({ start }) => ({ level: trendOf([start.check]).ability * POINTS_PER_LEVEL, score: start.result.score }));
-  const gains = started.flatMap(({ start, results, checks }) => {
-    const again = results.filter(({ test, takenOn }) => test === start.result.test && takenOn > start.result.takenOn);
-    const end = closest(again, checks.filter(({ week }) => week >= LATER));
-    if (!end) return [];
-    const until = checks.filter(({ week }) => week <= end.check.week);
-    return [{ appPoints: trendOf(until).gain!.points, outside: end.result.score - start.result.score }];
+  const gains = users.flatMap(user => {
+    const twice = takenTwice(user);
+    if (!twice) return [];
+    const until = user.checks.filter(({ week }) => week <= twice.end.check.week);
+    return [{ appPoints: trendOf(until).gain!.points, outside: twice.end.result.score - twice.start.result.score }];
   });
   const match = { level: shown(levels, levelMatch), gain: shown(gains, gainMatch) };
   logger.debug({ users: users.length, match }, 'Outside tests matched');

@@ -71,6 +71,11 @@ describe('the level next to an outside test', () => {
     expect([-29, -28, 0, 28, 29].map(people)).toEqual([0, 3, 3, 3, 0]);
   });
 
+  it('counts whole days, whatever the time of the check', () => {
+    const inTheAfternoon = (days: number) => starters(1, 0, days).map(({ checks, results }) => ({ results, checks: checks.map(check => ({ ...check, finishedAt: new Date(check.finishedAt.getTime() + 15 * 3_600_000) })) }));
+    expect([-29, -28, 28, 29].map(days => match(inTheAfternoon(days)).level.people)).toEqual([0, 1, 1, 0]);
+  });
+
   it('takes the test closest to the first check, and only that check', () => {
     const near = starters(100, 0);
     const others = near.map(({ checks, results }) => ({ checks, results: [took(-9, 60), ...results, took(5, 150)] }));
@@ -116,6 +121,17 @@ describe('the gain next to a second outside test', () => {
     expect(peopleWith(took(0, 100), took(84, 105, 'wais-iv'))).toBe(0);
     expect(peopleWith(took(84, 105))).toBe(0);
     expect(peopleWith(took(0, 100))).toBe(0);
+  });
+
+  it('finds the test taken twice also when another one lies closer to the first check', () => {
+    expect(peopleWith(took(0, 100, 'wais-iv'), took(5, 100), took(84, 105))).toBe(2);
+  });
+
+  it('never takes one result for both tests', () => {
+    const { checks } = user('slow', 2, WEEKS, 0, []);
+    // The first check was finished 60 days after it was started.
+    const slow = { checks: [{ ...checks[0]!, finishedAt: new Date(day(60)) }, ...checks.slice(1)], results: [took(70, 100)] };
+    expect(match([slow])).toMatchObject({ level: { people: 1 }, gain: { people: 0 } });
   });
 
   it('counts the app’s gain up to the check next to the second test', () => {

@@ -1,5 +1,5 @@
 {
-  "id": "d03f8094-faf9-4d3e-8a26-2ae2f97f755f",
+  "id": "068bdeb4-a0f2-4537-8793-cfc7a4ee8f95",
   "prevId": "2c72682f-6c73-4d81-aebf-6bd17092fa30",
   "version": "7",
   "dialect": "postgresql",
@@ -646,7 +646,7 @@
         },
         "outside_tests_score": {
           "name": "outside_tests_score",
-          "value": "\"outside_tests\".\"score\" between 40 and 200"
+          "value": "\"outside_tests\".\"score\" between 40 and case when \"outside_tests\".\"test\" = 'other' then 200 else 160 end"
         }
       },
       "isRLSEnabled": false

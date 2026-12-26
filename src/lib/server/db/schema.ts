@@ -257,6 +257,6 @@ export const outsideTests = pgTable(
   table => [
     primaryKey({ columns: [table.userId, table.test, table.takenOn] }),
     check('outside_tests_test', sql`${table.test} in ('wais-5', 'wais-iv', 'sb5', 'other')`),
-    check('outside_tests_score', sql`${table.score} between 40 and 200`)
+    check('outside_tests_score', sql`${table.score} between 40 and case when ${table.test} = 'other' then 200 else 160 end`)
   ]
 );

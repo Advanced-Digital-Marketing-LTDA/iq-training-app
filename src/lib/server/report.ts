@@ -17,13 +17,13 @@ const sayCount = <Finding>(what: string, { people, finding }: Shown<Finding>, sa
 const sayLevel = ({ base, perPoint, correlation, within }: LevelMatch) =>
   `outside score = ${oneDecimal(base)} + ${perPoint.toFixed(2)} x level in points. Correlation ${correlation.toFixed(2)}. 95 of 100 people are within ${oneDecimal(within)} IQ points of it.`;
 
-const sayGain = ({ appPoints, outside }: GainMatch) => `${oneDecimal(appPoints)} points in the app went with ${oneDecimal(outside.points)} IQ points outside, range ${oneDecimal(outside.low)} to ${oneDecimal(outside.high)}.`;
+const sayGain = ({ appPoints, outside }: GainMatch) => `${oneDecimal(appPoints)} points in the app went with ${oneDecimal(outside.points)} IQ points outside, range ${oneDecimal(outside.low)} to ${oneDecimal(outside.high)}. Taking an IQ test twice raises its score too.`;
 
 /** What all users together show, for whoever runs the app. */
 export function sayReport({ finishers, looks, nextLook }: Comparison, { level, gain }: Match): string {
   return [
     'Experimental exercises',
-    `${finishers} users have come to the end of 12 weeks.${nextLook === null ? '' : ` The next comparison comes at ${nextLook}.`}`,
+    `${finishers} users who trained have come to the end of 12 weeks.${nextLook === null ? '' : ` The next comparison comes at ${nextLook}.`}`,
     ...looks.map(sayLook),
     '',
     'Outside IQ tests',
