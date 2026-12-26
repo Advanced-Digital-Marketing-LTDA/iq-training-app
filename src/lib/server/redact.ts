@@ -91,6 +91,6 @@ function errorFields(error: Error): Record<string, unknown> {
     fields.params = REDACTED;
   }
   // Postgres repeats the whole row that it refused.
-  if (PRIVATE_TABLES.some(table => table === fields.table)) fields.detail = REDACTED;
+  if (PRIVATE_TABLES.includes(String(fields.table))) fields.detail = REDACTED;
   return fields;
 }

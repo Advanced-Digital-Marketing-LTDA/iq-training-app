@@ -1,6 +1,7 @@
 import { type CheckAnswer, type Points, trendOf } from '../checks/score.js';
 import { AREA_NAMES, type AreaName } from '../questions/areas.js';
 import type { PracticeType } from '../questions/index.js';
+import { meanOf, sumOf } from '../sums.js';
 
 export interface AreaCheck {
   week: number;
@@ -47,9 +48,6 @@ const REVIEW_WEEKS = [4, 8];
 const HALF = 6;
 /** A smaller drop than this many points says nothing. Of simulated users who gain 10 points in 12 weeks, fewer than 6 of 100 drop more, wherever they start. */
 const CHANCE_DROP = 2;
-
-const sumOf = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
-const meanOf = (values: readonly number[]) => sumOf(values) / values.length;
 
 export function moveTime(minutes: AreaMinutes, to: AreaName): AreaMinutes {
   const moved = { ...minutes };

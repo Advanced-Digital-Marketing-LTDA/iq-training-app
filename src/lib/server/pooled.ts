@@ -19,15 +19,17 @@ export async function finishers(db: Database, logger: Logger): Promise<Finisher[
     .where(isNotNull(checks.finishedAt))
     .orderBy(asc(checks.week));
   const found: Finisher[] = [];
-  let leftOut = 0;
   for (const [userId, taken] of Map.groupBy(rows, row => row.userId)) {
     const end = taken.findIndex(canEnd);
     if (end < 0) continue;
     const { place, startedAt } = taken[0]!;
-    if (place === null || end + 1 < CHECKS_NEEDED) leftOut += 1;
-    else found.push({ place, startedAt, checks: (await finishedChecks(db, logger, userId)).slice(0, end + 1) });
+    if (place === null || end + 1 < CHECKS_NEEDED) {
+      logger.debug({ userId, checks: end + 1, reason: place === null ? 'never trained' : 'too few checks' }, 'User left out of the comparison');
+      continue;
+    }
+    found.push({ place, startedAt, checks: (await finishedChecks(db, logger, userId)).slice(0, end + 1) });
   }
-  logger.debug({ users: found.length, leftOut }, 'Users who finished the program looked up');
+  logger.debug({ users: found.length }, 'Users who finished the program looked up');
   return found;
 }
 

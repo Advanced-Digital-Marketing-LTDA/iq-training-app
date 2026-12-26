@@ -44,7 +44,8 @@ function program(name: string, places: readonly number[], { nBack = 0, relationa
 
 const upTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
-describe('the comparison of the exercises', () => {
+// Hundreds of scores take many times longer while mutations are measured.
+describe('the comparison of the exercises', { timeout: 60_000 }, () => {
   it('gives no answer before 300 users', () => {
     const users = program('few', upTo(2), { nBack: 60 });
     expect(compare([])).toEqual({ finishers: 0, looks: [], nextLook: 300 });
@@ -75,7 +76,7 @@ describe('the comparison of the exercises', () => {
     expect(Math.abs(look!.lead.points)).toBeLessThan(3);
   });
 
-  it('looks at the first 300 and the first 1,000 to finish, whatever order they come in', { timeout: 30_000 }, () => {
+  it('looks at the first 300 and the first 1,000 to finish, whatever order they come in', () => {
     const early = program('first', upTo(300), { nBack: 10 });
     const later = program('later', upTo(700), { relational: 12 }).map(user => ({ ...user, checks: user.checks.map(check => ({ ...check, finishedAt: new Date(check.finishedAt.getTime() + 400 * DAY) })), startedAt: new Date(user.startedAt.getTime() + 400 * DAY) }));
     // Without answers there is no trend, so counting this user would fail.

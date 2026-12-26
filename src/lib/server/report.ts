@@ -11,8 +11,10 @@ function sayLook({ users, lead, better }: Look): string {
   return `First ${users} users: ${verdict} N-back minus relational reasoning, six weeks of each: ${oneDecimal(lead.points)} points, range ${oneDecimal(lead.low)} to ${oneDecimal(lead.high)}.`;
 }
 
-const sayCount = <Finding>(what: string, { people, finding }: Shown<Finding>, say: (finding: Finding) => string): string =>
-  `${what}: ${finding ? `${say(finding)} (${people} people)` : `${people} of the ${PEOPLE_NEEDED} people needed.`}`;
+function sayFinding<Finding>(what: string, { people, finding }: Shown<Finding>, say: (finding: Finding) => string): string {
+  const said = finding ? `${say(finding)} (${people} people)` : `${people} of the ${PEOPLE_NEEDED} people needed.`;
+  return `${what}: ${said}`;
+}
 
 const sayLevel = ({ base, perPoint, correlation, within }: LevelMatch) =>
   `outside score = ${oneDecimal(base)} + ${perPoint.toFixed(2)} x level in points. Correlation ${correlation.toFixed(2)}. 95 of 100 people are within ${oneDecimal(within)} IQ points of it.`;
@@ -21,13 +23,14 @@ const sayGain = ({ appPoints, outside }: GainMatch) => `${oneDecimal(appPoints)}
 
 /** What all users together show, for whoever runs the app. */
 export function sayReport({ finishers, looks, nextLook }: Comparison, { level, gain }: Match): string {
+  const next = nextLook === null ? '' : ` The next comparison comes at ${nextLook}.`;
   return [
     'Experimental exercises',
-    `${finishers} users who trained have come to the end of 12 weeks.${nextLook === null ? '' : ` The next comparison comes at ${nextLook}.`}`,
+    `${finishers} users who trained have come to the end of 12 weeks.${next}`,
     ...looks.map(sayLook),
     '',
     'Outside IQ tests',
-    sayCount('Level at the first check', level, sayLevel),
-    sayCount('Average gain after 12 weeks or more', gain, sayGain)
+    sayFinding('Level at the first check', level, sayLevel),
+    sayFinding('Average gain after 12 weeks or more', gain, sayGain)
   ].join('\n');
 }

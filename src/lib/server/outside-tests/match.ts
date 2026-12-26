@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import { POINTS_PER_LEVEL, type ScoredCheck, trendOf } from '../checks/score.js';
 import { dayOf } from '../habits/weeks.js';
+import { meanOf, sumOf } from '../sums.js';
 import type { OutsideResult } from './results.js';
 
 export interface TestedUser {
@@ -45,9 +46,6 @@ const DAY = 24 * 60 * 60 * 1000;
 const DAYS_APART = 28;
 /** The later test counts with a check from this week on. */
 const LATER = 12;
-
-const sumOf = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
-const meanOf = (values: readonly number[]) => sumOf(values) / values.length;
 
 const daysBetween = ({ takenOn }: OutsideResult, { finishedAt }: { finishedAt: Date }) => Math.abs(Date.parse(takenOn) - Date.parse(dayOf(finishedAt))) / DAY;
 

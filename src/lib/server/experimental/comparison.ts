@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
 import { type CheckAnswer, type Points, POINTS_PER_LEVEL, type ScoredCheck, trendOf } from '../checks/score.js';
+import { sumOf } from '../sums.js';
 import { type Exercise, EXERCISES, exerciseOn } from './rotation.js';
 
 /** A user who has come to the first check that the program can end with. */
@@ -35,7 +36,6 @@ const ERRORS = 2.2414;
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const WEEKS_EACH = 6;
-const sumOf = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
 
 /** The weeks with n-back minus those with relational reasoning, up to a time in weeks since the first check began. Part of a week counts as such, since a check can be taken days after it opens. */
 function leadInWeeks(logger: Logger, place: number, time: number): number {
@@ -96,6 +96,12 @@ function agreed(first: Exercise, group: readonly Evidence[]): { mean: number; va
   return { mean, variance: (spread * group.length) / (group.length - 1) / weight ** 2 };
 }
 
+/** The exercise that the whole range speaks for, if any. */
+function betterOf({ low, high }: Points): Exercise | null {
+  if (low > 0) return 'n-back';
+  return high < 0 ? 'relational' : null;
+}
+
 function lookAt(users: readonly (Evidence & { first: Exercise })[]): Look {
   // Scores can rise faster early on for everyone. That favors one exercise for those who began with it and the other one for the rest, so with both halves counting the same it cancels out.
   const halves = EXERCISES.map(first => agreed(first, users.filter(user => user.first === first)));
@@ -103,8 +109,8 @@ function lookAt(users: readonly (Evidence & { first: Exercise })[]): Look {
   const scale = 2 * WEEKS_EACH * POINTS_PER_LEVEL;
   const points = (scale * sumOf(halves.map(({ mean }) => mean))) / 2;
   const reach = (ERRORS * scale * Math.sqrt(sumOf(halves.map(({ variance }) => variance)))) / 2;
-  const [low, high] = [points - reach, points + reach];
-  return { users: users.length, lead: { points, low, high }, better: low > 0 ? 'n-back' : high < 0 ? 'relational' : null };
+  const lead = { points, low: points - reach, high: points + reach };
+  return { users: users.length, lead, better: betterOf(lead) };
 }
 
 /** Which exercise adds more to the score, judged on all users together. For one user the checks are too rough to tell. */

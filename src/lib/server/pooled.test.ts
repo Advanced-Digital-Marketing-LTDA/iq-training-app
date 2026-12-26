@@ -30,7 +30,9 @@ describe('the users who finished the program', () => {
     const done = await newUser([0, 5, 12, 13, 18]);
     const late = await newUser([0, 6, 14]);
     const missedLong = await newUser([0, 6, 16, 18]);
-    const others = [await newUser([0, 6, 16]), await newUser([0, 12]), await newUser([0, 6, 11]), await newUser([0, 6, 12], false), await newUser([0, 6])];
+    const tooFew = await newUser([0, 12]);
+    const untrained = await newUser([0, 6, 12], false);
+    const others = [tooFew, untrained, await newUser([0, 6, 16]), await newUser([0, 6, 11]), await newUser([0, 6])];
     // This one has only begun the check of week 12.
     await daysPass(others.at(-1)!.id, 42);
     await startOnly(others.at(-1)!.id);
@@ -43,10 +45,14 @@ describe('the users who finished the program', () => {
     const [first] = await db.select().from(checks).where(and(eq(checks.userId, done.id), eq(checks.week, 0)));
     const all = await finishedChecks(db, log, done.id);
     expect(found.find(({ place }) => place === done.place)).toEqual({ place: done.place, startedAt: first!.startedAt, checks: all.slice(0, 3) });
-    // Two of them have too few checks, or never trained. Other tests can have users like that in the same database.
-    const { users: count, leftOut } = logs.lines().findLast(({ msg }) => msg === 'Users who finished the program looked up')!;
-    expect(count).toBe(found.length);
-    expect(leftOut).toBeGreaterThanOrEqual(2);
+    expect(logs.lines().findLast(({ msg }) => msg === 'Users who finished the program looked up')!.users).toBe(found.length);
+    // Other tests can have users in the same database.
+    const own = [done, late, missedLong, ...others].map(({ id }) => id);
+    const leftOut = logs.lines().filter(({ msg, userId }) => msg === 'User left out of the comparison' && own.includes(String(userId)));
+    expect(leftOut.map(({ userId, checks: count, reason }) => ({ userId, count, reason }))).toEqual(
+      expect.arrayContaining([{ userId: tooFew.id, count: 2, reason: 'too few checks' }, { userId: untrained.id, count: 3, reason: 'never trained' }])
+    );
+    expect(leftOut).toHaveLength(2);
   });
 });
 

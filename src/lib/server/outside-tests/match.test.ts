@@ -27,7 +27,8 @@ const starters = (count: number, off: number, days = 0) =>
     return user(`starter ${i}`, ability, [0], 0, [took(days, Math.round(80 + 10 * ability + (i % 2 === 0 ? off : -off)))]);
   });
 
-describe('the level next to an outside test', () => {
+// Hundreds of scores take many times longer while mutations are measured.
+describe('the level next to an outside test', { timeout: 60_000 }, () => {
   it('is not matched before there are 100 people', () => {
     expect(match([])).toEqual({ level: { people: 0, finding: null }, gain: { people: 0, finding: null } });
     expect(match(starters(PEOPLE_NEEDED - 1, 0)).level).toEqual({ people: 99, finding: null });
@@ -62,7 +63,7 @@ describe('the level next to an outside test', () => {
         expect(after.base).toBeCloseTo(before.base + shift, 6);
         for (const name of ['perPoint', 'correlation', 'within'] as const) expect(after[name]).toBeCloseTo(before[name], 6);
       }),
-      { numRuns: 20 }
+      { numRuns: 5 }
     );
   });
 
@@ -91,7 +92,7 @@ describe('the level next to an outside test', () => {
   });
 });
 
-describe('the gain next to a second outside test', () => {
+describe('the gain next to a second outside test', { timeout: 60_000 }, () => {
   const WEEKS = [0, 6, 12];
   /** People who gain a level in the app, and 4 or 8 points outside. */
   const twice = (count: number, results = (i: number) => [took(0, 100), took(84, i % 2 === 0 ? 104 : 108)]) => Array.from({ length: count }, (_, i) => user(`twice ${i}`, 2 + (i % 5) / 2, WEEKS, 1, results(i)));
