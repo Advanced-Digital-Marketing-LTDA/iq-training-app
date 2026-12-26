@@ -43,8 +43,10 @@ describe('the users who finished the program', () => {
     const [first] = await db.select().from(checks).where(and(eq(checks.userId, done.id), eq(checks.week, 0)));
     const all = await finishedChecks(db, log, done.id);
     expect(found.find(({ place }) => place === done.place)).toEqual({ place: done.place, startedAt: first!.startedAt, checks: all.slice(0, 3) });
-    // Two of them have too few checks, or never trained.
-    expect(logs.lines()).toContainEqual(expect.objectContaining({ level: 20, users: 3, leftOut: 2, msg: 'Users who finished the program looked up' }));
+    // Two of them have too few checks, or never trained. Other tests can have users like that in the same database.
+    const { users: count, leftOut } = logs.lines().findLast(({ msg }) => msg === 'Users who finished the program looked up')!;
+    expect(count).toBe(found.length);
+    expect(leftOut).toBeGreaterThanOrEqual(2);
   });
 });
 
