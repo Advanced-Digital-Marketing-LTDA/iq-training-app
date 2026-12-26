@@ -81,7 +81,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           git diff --name-only -z --diff-filter=AMR "origin/$BASE_REF...HEAD" -- src > "$RUNNER_TEMP/changed-files"
-          node scripts/mutate-changed.js < "$RUNNER_TEMP/changed-files"
+          node scripts/mutate-changed.js 1/1 < "$RUNNER_TEMP/changed-files"
       - name: Mutation test one part of all files (at least 80%)
         if: github.event_name == 'push'
         env:

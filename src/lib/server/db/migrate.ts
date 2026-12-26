@@ -56,13 +56,15 @@ function compare(migrationsFolder: string, applied: readonly AppliedMigration[])
 
 /** Waits for its turn, and fails when that does not come in time. It asks every second, because one statement that waits is stopped after 15 seconds and another run may take longer. */
 async function takeLock(db: Database, logger: Logger, patience: number): Promise<void> {
-  const deadline = performance.now() + patience;
+  const start = performance.now();
+  const waitedMs = () => Math.round(performance.now() - start);
   const ask = async () => (await db.execute<{ taken: boolean }>(sql`select pg_try_advisory_lock(${MIGRATION_LOCK}) as taken`)).rows[0]!.taken;
   while (!(await ask())) {
-    if (performance.now() >= deadline) throw new Error(`Another migration run still holds the lock after ${patience / 1_000} seconds`);
-    logger.info('Waiting for another migration run to finish');
+    if (waitedMs() >= patience) throw new Error(`Another migration run still holds the lock after ${patience / 1_000} seconds`);
+    logger.info({ waitedMs: waitedMs() }, 'Waiting for another migration run to finish');
     await setTimeout(1_000);
   }
+  logger.debug({ waitedMs: waitedMs() }, 'Migration lock taken');
 }
 
 /** Applies every pending migration in the folder as the owner role, in order, all in one transaction, and proves the database has applied each one as written. */

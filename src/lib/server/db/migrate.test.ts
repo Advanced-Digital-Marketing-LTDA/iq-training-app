@@ -107,6 +107,7 @@ describe('runMigrations', () => {
     });
     await run.started;
     expect(await waited()).toBe(true);
+    expect(capture.lines().find(line => line.msg === 'Migration lock taken')?.waitedMs).toBeGreaterThanOrEqual(1_000);
     expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 4 });
   });
 
@@ -201,7 +202,9 @@ describe('migrateOnDeploy', () => {
   it('names every bad setting of the web server too, before it changes the database', async () => {
     const source = { ...deployed, COOLIFY_BRANCH: 'main', ORIGIN: 'nowhere', DATABASE_URL: 'nowhere', MIGRATION_DATABASE_URL: undefined };
     await expect(migrateOnDeploy(source, quiet, folder)).rejects.toThrow(/ORIGIN.* DATABASE_URL.*MIGRATION_DATABASE_URL/);
-    await expect(migrateOnDeploy({ ...deployed, COOLIFY_BRANCH: 'main', DATABASE_URL: 'nowhere' }, quiet, folder)).rejects.toThrow('Invalid environment: DATABASE_URL');
+    for (const name of ['ORIGIN', 'DATABASE_URL']) {
+      await expect(migrateOnDeploy({ ...deployed, COOLIFY_BRANCH: 'main', [name]: 'nowhere' }, quiet, folder)).rejects.toThrow(`Invalid environment: ${name}`);
+    }
     expect(await probe()).toBe(false);
   });
 

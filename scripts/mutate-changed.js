@@ -1,17 +1,17 @@
 // Runs Stryker on the source files listed on stdin and fails if they score below the threshold or Stryker skips one.
 // Reads files under src as `git diff --name-only -z` or `git ls-files -z` prints them: without -z, git quotes unusual names.
-// An argument such as 2/4 runs the second of four parts of the list.
+// The argument says which part of the list to run: 2/4 is the second of four, 1/1 is all of it.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { text } from 'node:stream/consumers';
 import { unmutated } from '../stryker.config.js';
 import { checkEveryFileRead, partOf, patternFor, sortChanged } from './mutation-patterns.js';
 
-if (process.argv.length > 3) throw new Error('Pass the files on stdin, and only the part as an argument');
+if (process.argv.length !== 3) throw new Error('Pass the files on stdin, and the part as the only argument, such as 1/1');
 const { files: all, notMutated } = sortChanged(await text(process.stdin), unmutated);
 const part = process.argv[2];
-const files = partOf(all, part ?? '1/1');
-if (part && files.length === 0) throw new Error(`Part ${part} has no files to mutate, so the list or the number of parts is wrong`);
+const files = partOf(all, part);
+if (part !== '1/1' && files.length === 0) throw new Error(`Part ${part} has no files to mutate, so the list or the number of parts is wrong`);
 if (notMutated.length > 0) {
   console.warn(`WARNING: ${notMutated.length} file(s) are not mutation tested; the E2E suite or the container job must cover them:\n${notMutated.join('\n')}`);
 }
