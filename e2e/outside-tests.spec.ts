@@ -6,13 +6,16 @@ import { join } from './account.js';
 import { expect, test } from './fixtures.js';
 import { storeFor } from './store.js';
 
+// A score that does not fit is refused.
+test.use({ allowedStatuses: [400] });
+
 test('a result of an outside test is saved, corrected and removed, and the report counts it', async ({ page }) => {
   await storeFor(await join(page), (db, logger, userId) => checkTaker(db, logger).takeCheck(userId));
   await page.getByRole('link', { name: 'Progress' }).click();
   await page.getByRole('link', { name: 'Add the result' }).click();
   await expect(page).toHaveURL('/outside-tests');
   const save = async (score: string) => {
-    await page.getByLabel('Test', { exact: true }).selectOption('WAIS-IV');
+    await page.getByRole('combobox', { name: 'Test' }).selectOption('WAIS-IV');
     await page.getByLabel('Day you took it').fill(dayOf(new Date()));
     await page.getByLabel('Full scale score').fill(score);
     await page.getByRole('button', { name: 'Save result' }).click();
