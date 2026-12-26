@@ -20,7 +20,7 @@ The web server refuses to start if `DATABASE_URL` is missing or invalid, or the 
 
 Migrations live in `drizzle/`. A migration is never edited, renamed or deleted once it exists; a correction is a new migration.
 
-In production they run by themselves. When Coolify deploys `main`, the new container applies the pending migrations and only then starts the web server. If one fails, all pending ones are rolled back and the container exits with the error in its log. Each statement may take 15 seconds.
+In production they run by themselves. When Coolify deploys `main`, the new container applies the pending migrations and only then starts the web server. If one fails, all pending ones are rolled back and the container exits with the error in its log. Each statement may take 15 seconds. Two containers that start at once take turns, and one that has waited 10 minutes fails.
 
 With a rolling update, the version that is running stays up until the new container is healthy, so a migration must work with that version too. Coolify stops the old version first, and a failed migration then means downtime, when the app has a published host port, a fixed container name or a custom IP address.
 

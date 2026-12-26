@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, inject, it, onTestFinished } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, onTestFinished, vi } from 'vitest';
 import { dropDatabase, urlFor } from '../testing/global-setup.js';
 import { captureLogs } from '../testing/log-capture.js';
 import { withClient } from './client.js';
-import { migrateOnDeploy, runMigrations } from './migrate.js';
+import { MIGRATION_LOCK, migrateOnDeploy, runMigrations } from './migrate.js';
 import { setupDatabase } from './setup.js';
 
 const quiet = captureLogs('setup').logger;
@@ -88,9 +88,40 @@ describe('runMigrations', () => {
     expect(capture.lines().some(line => line.msg === 'Migrations up to date')).toBe(false);
   });
 
-  it('applies nothing new when an older migration was never applied', async () => {
+  // One statement may take 15 seconds and another run may take longer, so the wait must not be one statement.
+  it('asks again and again while another run holds the lock, and then applies its migrations', async () => {
     await applyThree();
-    writeMigrations([CREATE, INSERT, 'create table late (id integer);', 'insert into steps values (2);', 'create table newer (id integer);'], [1_000, 2_000, 2_500, 3_000, 4_000]);
+    writeMigrations([CREATE, INSERT, 'insert into steps values (2);', 'create table waited (id integer);']);
+    onTestFinished(async () => {
+      await asOwner('drop table if exists waited; delete from drizzle.__drizzle_migrations where created_at = 4000');
+    });
+    const waited = async () => (await asOwner("select to_regclass('public.waited') is not null as exists"))[0].exists;
+    const capture = captureLogs('migrate');
+    const waits = () => capture.lines().filter(line => line.msg === 'Waiting for another migration run to finish').length;
+    const run = await withClient(ownerUrl, quiet, async holder => {
+      await holder.query('select pg_advisory_lock($1)', [MIGRATION_LOCK]);
+      const started = runMigrations(ownerUrl, capture.logger, folder);
+      await vi.waitUntil(() => waits() >= 2, { timeout: 5_000 });
+      expect(await waited()).toBe(false);
+      return { started };
+    });
+    await run.started;
+    expect(await waited()).toBe(true);
+    expect(capture.lines().find(line => line.msg === 'Migration lock taken')?.waitedMs).toBeGreaterThanOrEqual(1_000);
+    expect(capture.lines().at(-1)).toMatchObject({ msg: 'Migrations up to date', applied: 4 });
+  });
+
+  it('fails when the other run never lets go of the lock', async () => {
+    await applyThree();
+    await withClient(ownerUrl, quiet, async holder => {
+      await holder.query('select pg_advisory_lock($1)', [MIGRATION_LOCK]);
+      await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder, 1_500)).rejects.toThrow('Another migration run still holds the lock after 1.5 seconds');
+    });
+  });
+
+  it.each([2_500, 3_000])('applies nothing new when an older migration, or one as old as the newest, was never applied: %i', async late => {
+    await applyThree();
+    writeMigrations([CREATE, INSERT, 'create table late (id integer);', 'insert into steps values (2);', 'create table newer (id integer);'], [1_000, 2_000, late, 3_000, 4_000]);
     await expect(runMigrations(ownerUrl, captureLogs('migrate').logger, folder)).rejects.toThrow('The database does not match the migrations folder; not applied as written: 0002_step');
     expect(await asOwner("select to_regclass('public.newer') as newer")).toEqual([{ newer: null }]);
     expect(await asOwner('select count(*)::int as count from drizzle.__drizzle_migrations')).toEqual([{ count: 3 }]);
@@ -169,9 +200,11 @@ describe('migrateOnDeploy', () => {
   });
 
   it('names every bad setting of the web server too, before it changes the database', async () => {
-    const source = { ...deployed, COOLIFY_BRANCH: 'main', ORIGIN: 'nowhere', MIGRATION_DATABASE_URL: undefined };
-    await expect(migrateOnDeploy(source, quiet, folder)).rejects.toThrow(/ORIGIN.*MIGRATION_DATABASE_URL/);
-    await expect(migrateOnDeploy({ ...source, MIGRATION_DATABASE_URL: ownerUrl }, quiet, folder)).rejects.toThrow('Invalid environment: ORIGIN');
+    const source = { ...deployed, COOLIFY_BRANCH: 'main', ORIGIN: 'nowhere', DATABASE_URL: 'nowhere', MIGRATION_DATABASE_URL: undefined };
+    await expect(migrateOnDeploy(source, quiet, folder)).rejects.toThrow(/ORIGIN.* DATABASE_URL.*MIGRATION_DATABASE_URL/);
+    for (const name of ['ORIGIN', 'DATABASE_URL']) {
+      await expect(migrateOnDeploy({ ...deployed, COOLIFY_BRANCH: 'main', [name]: 'nowhere' }, quiet, folder)).rejects.toThrow(`Invalid environment: ${name}`);
+    }
     expect(await probe()).toBe(false);
   });
 
