@@ -19,7 +19,7 @@ See [DATABASE.md](DATABASE.md) for the format each URL must have.
 
 | Variable | Required | What it does |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes | The connection of the web server and `user:invite`, as the app role. |
+| `DATABASE_URL` | Yes | The connection of the web server, `user:invite` and `report`, as the app role. |
 | `MIGRATION_DATABASE_URL` | Yes in Coolify, and for `db:setup` and `db:migrate` | The owner role's connection, which runs the migrations. The container removes it before the web server starts. In Coolify, set it for production only, not for previews. |
 | `COOLIFY_BRANCH` | Yes in the container | The deployed branch. Coolify supplies it. Only on `main` does the container run the migrations. |
 | `DATABASE_SETUP_URL` | Yes for `db:setup` | A superuser connection. Remove it once setup has run. |

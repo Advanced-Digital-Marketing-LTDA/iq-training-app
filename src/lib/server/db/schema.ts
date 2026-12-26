@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, check, date, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { OutsideTest } from '../../outside-tests/tests.js';
 import type { Exercise } from '../experimental/rotation.js';
 
 export const users = pgTable(
@@ -239,5 +240,23 @@ export const dailyLogs = pgTable(
   table => [
     primaryKey({ columns: [table.userId, table.day] }),
     check('daily_logs_ranges', sql`${table.sleepMinutes} between 0 and 1440 and ${table.exerciseMinutes} between 0 and 1440 and ${table.utcOffsetMinutes} between -720 and 840`)
+  ]
+);
+
+/** The results of IQ tests that users took outside the app, as they entered them. */
+export const outsideTests = pgTable(
+  'outside_tests',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    test: text().$type<OutsideTest>().notNull(),
+    takenOn: date('taken_on', { mode: 'string' }).notNull(),
+    /** The full scale score. */
+    score: integer().notNull(),
+    savedAt: timestamp('saved_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  table => [
+    primaryKey({ columns: [table.userId, table.test, table.takenOn] }),
+    check('outside_tests_test', sql`${table.test} in ('wais-5', 'wais-iv', 'sb5', 'other')`),
+    check('outside_tests_score', sql`${table.score} between 40 and case when ${table.test} = 'other' then 200 else 160 end`)
   ]
 );

@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { ConfigError, loadInviteEnv, loadMigrationEnv, loadSetupEnv, loadWebEnv, logLevelOf, parseEnv, sourceCommitOf } from './env.js';
+import { ConfigError, loadInviteEnv, loadMigrationEnv, loadReportEnv, loadSetupEnv, loadWebEnv, logLevelOf, parseEnv, sourceCommitOf } from './env.js';
 
 const LOCAL_DB = 'postgres://app:secret@127.0.0.1:5432/iqtraining?sslmode=disable';
 const db = { DATABASE_URL: LOCAL_DB };
@@ -195,6 +195,13 @@ describe('loadInviteEnv', () => {
   it('needs the site and the database, and nothing about the build', () => {
     expect(loadInviteEnv({ ...db, ORIGIN: 'https://iqtraining.example' })).toEqual({ ...db, ORIGIN: 'https://iqtraining.example', LOG_LEVEL: 'debug' });
     expect(() => loadInviteEnv({ LOG_LEVEL: 'bogus' })).toThrow(/LOG_LEVEL.*ORIGIN.*DATABASE_URL/);
+  });
+});
+
+describe('loadReportEnv', () => {
+  it('needs the database and nothing else', () => {
+    expect(loadReportEnv(db)).toEqual({ ...db, LOG_LEVEL: 'debug' });
+    expect(() => loadReportEnv({ LOG_LEVEL: 'bogus' })).toThrow(/LOG_LEVEL.*DATABASE_URL/);
   });
 });
 

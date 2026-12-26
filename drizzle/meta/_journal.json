@@ -64,6 +64,13 @@
       "when": 1798232767338,
       "tag": "0008_daily_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798295571225,
+      "tag": "0009_outside_tests",
+      "breakpoints": true
     }
   ]
 }

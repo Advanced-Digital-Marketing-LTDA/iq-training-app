@@ -1,26 +1,11 @@
-import { eq } from 'drizzle-orm';
-import { connect } from '../src/lib/server/db/client.js';
-import { users } from '../src/lib/server/db/schema.js';
-import { captureLogs } from '../src/lib/server/testing/log-capture.js';
 import { takeProgram } from '../src/lib/server/testing/program.js';
 import { join } from './account.js';
 import { expect, test } from './fixtures.js';
-
-/** Stores a whole program for the user, through the app's own code. */
-async function storeProgram(email: string) {
-  const { logger } = captureLogs();
-  const { pool, db } = connect(process.env.DATABASE_URL!, logger, { applicationName: 'iqtraining-e2e', max: 2 });
-  try {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    await takeProgram(db, logger, user!.id);
-  } finally {
-    await pool.end();
-  }
-}
+import { storeFor } from './store.js';
 
 test('a program of 12 weeks fits the screen, with sleep and exercise under the same weeks as the score', async ({ page }) => {
   test.setTimeout(90_000);
-  await storeProgram(await join(page));
+  await storeFor(await join(page), takeProgram);
   await page.getByRole('link', { name: 'Progress' }).click();
   await expect(page.getByText('Your score is going up')).toBeVisible();
   const score = page.getByRole('region', { name: 'Chart of your checks' });

@@ -62,7 +62,22 @@ In the container, run `node build/cli/invite.js someone@example.com`. A link wor
 
 The two exercises take turns, two weeks each, counted from the start of the user's first check. `experimental_orders` gives every user a place at their first session, and every second user begins with the other exercise. `exercise` on `training_sessions` records which one was up in each session, whether the user did it or not. The rule is in `src/lib/server/experimental/rotation.ts`.
 
-Neither exercise touches the score, the plan or the difficulty of practice. The app gives no verdict on them, since only the results of many users together can tell whether one helps. To pool them, join `training_sessions` to the checks of each user.
+Neither exercise touches the score, the plan or the difficulty of practice. The app gives users no verdict on them, since only the results of many users together can tell whether one helps. The report below compares them.
+
+## Outside IQ tests
+
+`outside_tests` has one row for each result of an IQ test that a user took outside the app: the test, the day and the full scale score, as they entered it. The page never shows the score again. The same test and day replaces the row. `other` stands for any test that is not in the list, and those are left out of the report, because their scale and quality are not known. When a query on this table fails, its values are left out of the logs.
+
+## Report on all users
+
+```sh
+npm run report
+```
+
+In the container, run `node build/cli/report.js`. It reads the database and changes nothing. It has two parts:
+
+- **Experimental exercises.** It compares n-back with relational reasoning over the checks up to the first long one from week 12 on, for the first 300 users who took that check, and again for the first 1,000. It gives no numbers before that, because looking early finds differences that are only chance. Each user is compared with their own steady gain, and users who began with n-back count as much as those who began with the other one. The time of each check counts, so one taken days after it opened is compared fairly. In a simulation with 300 users who took their checks up to 6 days late, a difference of 6 points was found in 49 of 60 groups and one of 3 points in 19 of 60. With no difference, 2 of 60 groups showed one. Users who never started a session or have fewer than three checks up to then are left out, and the log names each one with the reason.
+- **Outside IQ tests.** From 100 people on, it gives the line from the level in the first check to the outside score, for tests taken within 28 days of that check. From 100 people who took the same test twice, it sets the average gain in the app next to the average gain outside. The second test has to be within 28 days of a check from week 12 on. Taking the same IQ test again raises the score by itself, so part of the gain outside comes from that.
 
 ## Sessions
 

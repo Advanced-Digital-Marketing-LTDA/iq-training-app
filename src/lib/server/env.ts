@@ -52,6 +52,7 @@ const coreSchema = z.object({
 
 const webSchema = coreSchema.extend({ DATABASE_URL: databaseUrl });
 const inviteSchema = webSchema.pick({ LOG_LEVEL: true, ORIGIN: true, DATABASE_URL: true });
+const reportSchema = webSchema.pick({ LOG_LEVEL: true, DATABASE_URL: true });
 const migrationSchema = z.object({ LOG_LEVEL: coreSchema.shape.LOG_LEVEL, MIGRATION_DATABASE_URL: databaseUrl });
 const deploySchema = z.object({ COOLIFY_BRANCH: z.string().min(1, 'must name the deployed branch') });
 const productionDeploySchema = webSchema.extend({ MIGRATION_DATABASE_URL: databaseUrl });
@@ -85,6 +86,11 @@ export function loadWebEnv(source: Record<string, string | undefined> = process.
 /** What making a password link needs: the site it leads to and the database. */
 export function loadInviteEnv(source: Record<string, string | undefined> = process.env): z.infer<typeof inviteSchema> {
   return parseEnv(inviteSchema, source);
+}
+
+/** The report on all users together only reads the database. */
+export function loadReportEnv(source: Record<string, string | undefined> = process.env): z.infer<typeof reportSchema> {
+  return parseEnv(reportSchema, source);
 }
 
 /** The owner-role connection that runs migrations; the web server never reads it. */
