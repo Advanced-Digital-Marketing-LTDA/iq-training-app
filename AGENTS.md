@@ -31,6 +31,8 @@ Required for every change, and run in CI on every pull request:
 
 Not allowed: tests that only check that content, text, files or elements exist; mocking a mock (only outside services are stood in for, by a real local stand-in that is never itself stubbed); mocked, sample or placeholder data anywhere in the app. With no real data yet, the app says so.
 
+Test core mechanics, not scenarios. Test each mechanic in isolation with invariants (rules that always hold) and metamorphic properties (change one input, check the direction of the result) over generated inputs. Never assert on one named scenario, date, seed or exact outcome. Every test must fail when its mechanic is broken.
+
 Write the test first and watch it fail. Every test must fail when the logic it covers is wrong; if a test still passes when the function returns garbage, rewrite it. Never weaken a test or threshold to hide a real failure.
 
 Before a pull request, run the PR Review Toolkit agents `pr-test-analyzer` and `silent-failure-hunter` on the change.
