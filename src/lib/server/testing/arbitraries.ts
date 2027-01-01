@@ -17,3 +17,8 @@ export const forSome = <T>(arbitrary: fc.Arbitrary<T>, check: (value: T) => Prom
     }),
     { numRuns }
   );
+
+/** A password that an account takes: 15 to 40 characters, at least 5 of them different. */
+export const anyPassword = fc
+  .tuple(fc.shuffledSubarray([...'abcdefgh'], { minLength: 5 }), fc.string({ unit: 'grapheme', minLength: 10, maxLength: 30 }))
+  .map(([different, rest]) => different.join('') + rest);
