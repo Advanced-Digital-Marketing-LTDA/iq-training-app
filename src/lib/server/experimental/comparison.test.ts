@@ -45,7 +45,7 @@ function program(name: string, places: readonly number[], { nBack = 0, relationa
 const upTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
 // Hundreds of scores take many times longer while mutations are measured.
-describe('the comparison of the exercises', { timeout: 60_000 }, () => {
+describe('the comparison of the exercises', { timeout: 180_000 }, () => {
   it('gives no answer before 300 users', () => {
     const users = program('few', upTo(2), { nBack: 60 });
     expect(compare([])).toEqual({ finishers: 0, looks: [], nextLook: 300 });
