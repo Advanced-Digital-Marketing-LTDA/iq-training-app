@@ -79,9 +79,9 @@ describe('the plan of a check', () => {
     });
   });
 
-  it('has the levels and types in no fixed order', () => {
+  it('has the levels and types in no fixed order', async () => {
     const anyKeys = fc.uniqueArray(fc.string({ minLength: 4 }), { minLength: 50, maxLength: 50 });
-    fc.assert(
+    await fc.assert(
       fc.property(anyKeys, fc.double({ min: 3, max: 9, noNaN: true }), (keys, ability) => {
         const firsts = keys.map(key => planCheck(createRandom(key), { week: 6, isLong: true }, ability)[0]!);
         expect(new Set(firsts.map(({ type }) => type)).size).toBeGreaterThan(5);
@@ -91,10 +91,10 @@ describe('the plan of a check', () => {
     );
   });
 
-  it('is drawn without asking the same twice, also at the lowest levels, where few balance puzzles differ', () => {
+  it('is drawn without asking the same twice, also at the lowest levels, where few balance puzzles differ', async () => {
     const { logger } = captureLogs('web', { LOG_LEVEL: 'warn' });
     const seeds: number[] = [];
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), anyMain, fc.oneof(fc.constant(1), fc.double({ min: -3, max: 14, noNaN: true })), (key, check, ability) => {
         const random = createRandom(key);
         const plan = planCheck(random, check, ability);

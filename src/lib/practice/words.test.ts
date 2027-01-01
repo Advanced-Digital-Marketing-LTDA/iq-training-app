@@ -27,10 +27,10 @@ describe('the words of a question', () => {
     });
   }, 30_000);
 
-  it('tell the figures of a grid apart when any one feature differs', () => {
+  it('tell the figures of a grid apart when any one feature differs', async () => {
     const features = { shape: fc.nat(4), count: fc.integer({ min: 1, max: 9 }), shade: fc.nat(4), angle: fc.nat(7), marks: fc.nat(63) };
     const changes = fc.constantFrom(...(Object.keys(features) as (keyof typeof features)[])).chain(name => fc.tuple(fc.constant(name), features[name]));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.record(features), changes, (figure, [name, value]) => {
         expect(sayFigure({ ...figure, [name]: value }) === sayFigure(figure)).toBe(value === figure[name]);
       }),
@@ -38,9 +38,9 @@ describe('the words of a question', () => {
     );
   });
 
-  it('refuse a rule that has none', () => {
+  it('refuse a rule that has none', async () => {
     const unknown = fc.stringMatching(/^x-[a-z-]{0,12}$/);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...PRACTICE_TYPES), unknown, fc.option(fc.constantFrom('shape' as const, 'shade' as const), { nil: undefined }), (type, rule, attribute) => {
         expect(() => sayRule(type, { rule, attribute })).toThrow(`No words for the ${type} rule "${rule}"`);
       })
@@ -63,9 +63,9 @@ describe('squares and holes in words', () => {
 });
 
 describe('a syllogism in words', () => {
-  it('says each form the right way round', () => {
+  it('says each form the right way round', async () => {
     const group = fc.stringMatching(/^[a-z]{2,10}s$/);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom('all' as const, 'no' as const, 'some' as const, 'some-not' as const), group, group, (form, subject, object) => {
         const [, quantifier, first, not, second] = /^(All|No|Some) (\w+) are (not )?(\w+)$/.exec(sayStatement({ form, subject, object }))!;
         expect([`${quantifier!.toLowerCase()}${not ? '-not' : ''}`, first, second]).toEqual([form, subject, object]);
@@ -132,9 +132,9 @@ const anyName = fc.stringMatching(/^[A-Z][a-z]{1,8}$/);
 const anyNumber = fc.oneof(fc.constant(1), fc.integer({ min: 2, max: 200 }));
 
 describe('clues about points in words', () => {
-  it('say who has more, and by how much', () => {
+  it('say who has more, and by how much', async () => {
     const plural = (count: number) => (count === 1 ? 'point' : 'points');
-    fc.assert(
+    await fc.assert(
       fc.property(anyName, anyName, anyNumber, fc.integer({ min: 2, max: 9 }), (name, other, count, times) => {
         for (const kind of ['more', 'fewer'] as const) {
           const [, ...said] = /^(\w+) has (\d+) (more|fewer) (points?) than (\w+)\.$/.exec(sayPointsClue({ kind, name, other, by: count }))!;
@@ -150,8 +150,8 @@ describe('clues about points in words', () => {
 });
 
 describe('the place in a comparison in words', () => {
-  it('asks for the one that is meant', () => {
-    fc.assert(
+  it('asks for the one that is meant', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom('most' as const, 'second-most' as const, 'fewest' as const), place => {
         expect(/^Who has the (.*) points\?$/.exec(sayPlace(place))![1]!.replace(' ', '-')).toBe(place);
       })
@@ -160,11 +160,11 @@ describe('the place in a comparison in words', () => {
 });
 
 describe('a fold in words', () => {
-  it('names the part of the sheet that goes over, wherever the fold is', () => {
+  it('names the part of the sheet that goes over, wherever the fold is', async () => {
     // The corner or side of a sheet where each value is highest or lowest, with y growing downwards.
     const spots: Record<string, [number, number]> = { 'right side': [1, 0], 'left side': [-1, 0], bottom: [0, 1], top: [0, -1], 'bottom right corner': [1, 1], 'top left corner': [-1, -1], 'top right corner': [1, -1], 'bottom left corner': [-1, 1] };
     const value: Record<Fold['line'], (x: number, y: number) => number> = { x: x => x, y: (_, y) => y, 'x+y': (x, y) => x + y, 'x-y': (x, y) => x - y };
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom<Fold['line']>('x', 'y', 'x+y', 'x-y'), fc.constantFrom<Fold['over']>('more', 'less'), fc.integer({ min: -12, max: 24 }), (line, over, at) => {
         const [x, y] = spots[/^Fold the (.*) over$/.exec(sayFold({ line, at, over }))![1]!]!;
         expect(Math.sign(value[line](x, y))).toBe(over === 'more' ? 1 : -1);
@@ -213,7 +213,7 @@ describe('a rule about cards in words', () => {
     });
   }, 30_000);
 
-  it('says every rule so that it reads back with the same meaning, and “or both” only when either is enough', () => {
+  it('says every rule so that it reads back with the same meaning, and “or both” only when either is enough', async () => {
     const MEANINGS: Record<Trait['trait'], (face: string) => boolean> = { vowel: TESTS['is a vowel']!, early: TESTS['comes before N']!, even: TESTS['is even']!, high: TESTS['is more than 50']! };
     const FACES = { letter: [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'], number: Array.from({ length: 99 }, (_, i) => String(i + 1)) };
     const condition = (side: Condition['side']): fc.Arbitrary<Condition> =>
@@ -222,7 +222,7 @@ describe('a rule about cards in words', () => {
         .map(([traits, nots, join]) => ({ side, traits: traits.map((trait, i) => ({ trait, not: nots[i]! })), join: traits.length === 1 ? 'and' : join }));
     const anyCondition = fc.constantFrom<Condition['side']>('letter', 'number').chain(condition);
     const rule = fc.record({ form: fc.constantFrom<CardRule['form']>('if-then', 'only-if', 'no-has', 'unless'), first: anyCondition, second: anyCondition });
-    fc.assert(
+    await fc.assert(
       fc.property(rule, ({ form, first, second }) => {
         const said = sayCardRule({ form, first, second });
         const [pattern, ...breaks] = FORMS.find(([each]) => each.test(said))!;

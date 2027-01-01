@@ -58,8 +58,8 @@ describe('mental-rotation', () => {
     });
   }, 60_000);
 
-  it('grows harder by bigger shapes, slanted turns and closer wrong shapes, which add up to the level', () => {
-    forAnyQuestion((level, seed) => {
+  it('grows harder by bigger shapes, slanted turns and closer wrong shapes, which add up to the level', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw('mental-rotation', level, seed);
       const names = rules.map(({ rule }) => rule);
       const turn = turnsInto(prompt.cells, placed(options[answer]!.cells, options[answer]!.turn))[0]!;
@@ -148,10 +148,10 @@ describe('paper-folding', () => {
     });
   }, 60_000);
 
-  it('names each fold and extra hole, which add up to the level', () => {
+  it('names each fold and extra hole, which add up to the level', async () => {
     const costs: Record<string, number> = { straight: 1, corner: 3, 'extra-hole': 1 };
     const used = new Set<string>();
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, rules } = draw('paper-folding', level, seed);
       const kinds = prompt.folds.map(({ line }) => (line === 'x' || line === 'y' ? 'straight' : 'corner'));
       const names = [...kinds, ...prompt.punches.slice(1).map(() => 'extra-hole')];
@@ -258,10 +258,10 @@ describe('cube-net', () => {
     });
   }, 60_000);
 
-  it('is wrong in the ways it names, which add up to the level with the net', () => {
+  it('is wrong in the ways it names, which add up to the level with the net', async () => {
     const used = new Set<string>();
     const costs: Record<string, number> = { opposite: 1, order: 3, direction: 5, staggered: 1, stairs: 2 };
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw('cube-net', level, seed);
       const possible = views(prompt);
       const cube = fold(prompt);
@@ -349,9 +349,9 @@ describe('shape-assembly', () => {
     });
   }, 60_000);
 
-  it('grows harder by more pieces, bigger pieces and turned pieces, which add up to the level', () => {
+  it('grows harder by more pieces, bigger pieces and turned pieces, which add up to the level', async () => {
     const sizes: Record<number, { cost: number; squares: number }> = { 2: { cost: 1, squares: 8 }, 3: { cost: 3, squares: 12 }, 4: { cost: 5, squares: 12 } };
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw('shape-assembly', level, seed);
       const names = rules.map(({ rule }) => rule);
       const { cost, squares } = sizes[prompt.pieces.length]!;

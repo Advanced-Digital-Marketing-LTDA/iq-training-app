@@ -12,8 +12,8 @@ describe('the areas', () => {
     expect(areas.flatMap(({ usual, sealed }) => [usual, sealed]).toSorted()).toEqual(CHECK_TYPES.toSorted());
   });
 
-  it('are found for each of their types, and for nothing else', () => {
-    fc.assert(
+  it('are found for each of their types, and for nothing else', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.constantFrom(...every), fc.string()), asked => {
         const listing = AREA_NAMES.filter(name => [...AREAS[name].practice, AREAS[name].usual, AREAS[name].sealed].some(type => type === asked));
         if (listing.length === 0) expect(() => areaOf(asked as QuestionType)).toThrow(`No area for "${asked}"`);

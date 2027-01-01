@@ -41,9 +41,9 @@ it('work through the questions they were written for', () => {
   ]);
 });
 
-it('say how far a lesson is: how much of the round is done, or else how the last one went', () => {
+it('say how far a lesson is: how much of the round is done, or else how the last one went', async () => {
   const progress = fc.record({ inRound: fc.nat(30), timesDone: fc.nat(30), lastRight: fc.nat(30) });
-  fc.assert(
+  await fc.assert(
     fc.property(progress, fc.integer({ min: 1, max: 30 }), (done, total) => {
       const said = sayLesson(done, total);
       const numbers = (said.match(/\d+/g) ?? []).map(Number);

@@ -25,8 +25,8 @@ const longWeeksIn = (weeks: number[]) =>
   [0, 6, 12, 18, 24, 30, 36].map(from => ({ from, week: weeks.find(week => week >= from && (from === 36 || week <= from + (from === 0 ? 0 : 3))) })).filter(long => long.week !== undefined) as { from: number; week: number }[];
 
 describe('the checks over the weeks', () => {
-  it('are one in every week the user comes, long every six weeks, until a long one from week 12 on shows a clear gain or week 36 has its own', () => {
-    fc.assert(
+  it('are one in every week the user comes, long every six weeks, until a long one from week 12 on shows a clear gain or week 36 has its own', async () => {
+    await fc.assert(
       fc.property(anyWeeks, anyClearFrom, (weeks, clearFrom) => {
         const long = longWeeksIn(weeks);
         const end = long.find(({ week }) => week >= 12 && (week >= (clearFrom ?? Number.POSITIVE_INFINITY) || week >= 36))?.week ?? Number.POSITIVE_INFINITY;
@@ -38,8 +38,8 @@ describe('the checks over the weeks', () => {
     );
   });
 
-  it('are never in the past or in a week that has one, and come next week once this week’s is taken', () => {
-    fc.assert(
+  it('are never in the past or in a week that has one, and come next week once this week’s is taken', async () => {
+    await fc.assert(
       fc.property(anyWeeks, fc.nat(5), (weeks, later) => {
         const taken = take(weeks);
         const now = taken.at(-1)!.week + later;
@@ -49,8 +49,8 @@ describe('the checks over the weeks', () => {
     );
   });
 
-  it('say the most when they are the long ones of every twelfth week, also when made up for later', () => {
-    fc.assert(
+  it('say the most when they are the long ones of every twelfth week, also when made up for later', async () => {
+    await fc.assert(
       fc.property(anyWeeks, weeks => {
         expect(take(weeks).filter(isMain).map(({ week }) => week)).toEqual(longWeeksIn(weeks).filter(({ from }) => from % 12 === 0).map(({ week }) => week));
       })

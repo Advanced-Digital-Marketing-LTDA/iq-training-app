@@ -48,8 +48,8 @@ describe('number-series', () => {
     return [...one, ...two];
   }
 
-  it('has one next number whichever rule is found, and names the simplest', () => {
-    forAnyQuestion((level, seed) => {
+  it('has one next number whichever rule is found, and names the simplest', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw('number-series', level, seed);
       const found = readings(prompt.terms, prompt.missing);
       expect(new Set(found.map(reading => reading.next.map(value => value.toFixed(6)).join())), `level ${level} seed ${seed}`).toEqual(new Set([options[answer]!.map(value => value.toFixed(6)).join()]));
@@ -59,8 +59,8 @@ describe('number-series', () => {
     });
   });
 
-  it('asks for both next numbers when two series take turns, so both rules are needed', () => {
-    anyQuestion('number-series', ({ prompt, options, rules }, name) => {
+  it('asks for both next numbers when two series take turns, so both rules are needed', async () => {
+    await anyQuestion('number-series', ({ prompt, options, rules }, name) => {
       const two = rules[0]!.rule === 'interleave';
       expect([prompt.terms.length, prompt.missing], name).toEqual(two ? [8, 2] : [5, 1]);
       expect(options).toHaveLength(6);
@@ -69,8 +69,8 @@ describe('number-series', () => {
     });
   });
 
-  it('never starts a sum of the two before with a repeat, which looks like adding the same number each time', () => {
-    anyQuestion('number-series', ({ prompt, rules }, name) => {
+  it('never starts a sum of the two before with a repeat, which looks like adding the same number each time', async () => {
+    await anyQuestion('number-series', ({ prompt, rules }, name) => {
       const series = rules.length === 1 ? [prompt.terms] : [0, 1].map(start => prompt.terms.filter((_, i) => i % 2 === start));
       rules.slice(-series.length).forEach(({ rule }, i) => {
         if (rule === 'sum-of-two') expect(series[i]![0], name).not.toBe(series[i]![1]);
@@ -78,9 +78,9 @@ describe('number-series', () => {
     });
   });
 
-  it('uses every rule and keeps to whole numbers from 0 to 999', () => {
+  it('uses every rule and keeps to whole numbers from 0 to 999', async () => {
     const used = new Set<string>();
-    anyQuestion('number-series', ({ prompt, options, answer, rules }, name) => {
+    await anyQuestion('number-series', ({ prompt, options, answer, rules }, name) => {
       for (const { rule } of rules) used.add(rule);
       for (const value of [...prompt.terms, ...options[answer]!]) expect(Number.isInteger(value) && value >= 1 && value <= 999, name).toBe(true);
       for (const value of options.flat()) expect(Number.isInteger(value) && value >= 0, name).toBe(true);
@@ -158,8 +158,8 @@ describe('number-grid', () => {
     });
   }
 
-  it('has exactly one option that fits any rule, and names the simplest', () => {
-    forAnyQuestion((level, seed) => {
+  it('has exactly one option that fits any rule, and names the simplest', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw('number-grid', level, seed);
       expect(prompt.cells).toHaveLength(8);
       expect(options).toHaveLength(6);
@@ -325,23 +325,23 @@ describe('balance-puzzle', () => {
     return found;
   }
 
-  it('has exactly one total that keeps every scale level', () => {
-    anyQuestion('balance-puzzle', ({ prompt, options, answer }, name) => {
+  it('has exactly one total that keeps every scale level', async () => {
+    await anyQuestion('balance-puzzle', ({ prompt, options, answer }, name) => {
       expect(totals(prompt.scales, prompt.weigh, prompt.unit), name).toEqual(new Set([options[answer]]));
       expect(options).toHaveLength(6);
     });
   });
 
-  it('needs every scale: without any one of them the answer is open', () => {
-    forAnyQuestion((level, seed) => {
+  it('needs every scale: without any one of them the answer is open', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt } = draw('balance-puzzle', level, seed);
       prompt.scales.forEach((_, dropped) => expect(totals(prompt.scales.filter((_, i) => i !== dropped), prompt.weigh, prompt.unit, { heaviest: 100, enough: 2 }).size, `level ${level} seed ${seed}`).toBeGreaterThan(1));
     }, 150);
   });
 
-  it('shows each named kind of scale, and the kinds add up to the level', () => {
+  it('shows each named kind of scale, and the kinds add up to the level', async () => {
     const used = new Set<string>();
-    anyQuestion('balance-puzzle', ({ prompt, rules, level }, name) => {
+    await anyQuestion('balance-puzzle', ({ prompt, rules, level }, name) => {
       const kinds = prompt.scales.map(({ left, right }) => {
         if (left.some(symbol => right.includes(symbol))) return 'cancel';
         return left.length === 1 || right.length === 1 ? 'swap' : 'share';
@@ -374,8 +374,8 @@ describe('missing-operator', () => {
   const whole = (numbers: number[], operators: string[]) => numbers.every((_, end) => Number.isInteger(work(numbers.slice(0, end + 1), operators.slice(0, end))));
   const every = (length: number): string[][] => (length === 0 ? [[]] : every(length - 1).flatMap(rest => Object.keys(symbols).map(symbol => [...rest, symbol])));
 
-  it('has exactly one set of operators that gives the result', () => {
-    forAnyQuestion((level, seed) => {
+  it('has exactly one set of operators that gives the result', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw('missing-operator', level, seed);
       const right = every(prompt.numbers.length - 1).filter(operators => Math.abs(work(prompt.numbers, operators) - prompt.result) < 1e-9);
       expect(right, `level ${level} seed ${seed}`).toEqual([options[answer]]);
@@ -386,22 +386,22 @@ describe('missing-operator', () => {
     });
   }, 60_000);
 
-  it('keeps to whole results from 0 and small numbers, so no step needs a fraction', () => {
-    anyQuestion('missing-operator', ({ prompt, options, answer }, name) => {
+  it('keeps to whole results from 0 and small numbers, so no step needs a fraction', async () => {
+    await anyQuestion('missing-operator', ({ prompt, options, answer }, name) => {
       expect(Number.isInteger(prompt.result) && prompt.result >= 0, name).toBe(true);
       prompt.numbers.forEach((number, i) => expect(number >= 2 && number <= (i === 0 ? 999 : 99), name).toBe(true));
       expect(whole(prompt.numbers, options[answer]!), name).toBe(true);
     });
   });
 
-  it('offers at least two wrong options that divide evenly too', () => {
-    anyQuestion('missing-operator', ({ prompt, options }, name) => {
+  it('offers at least two wrong options that divide evenly too', async () => {
+    await anyQuestion('missing-operator', ({ prompt, options }, name) => {
       expect(options.filter(option => whole(prompt.numbers, option)).length, name).toBeGreaterThanOrEqual(3);
     });
   });
 
-  it('keeps to numbers below 100 at the easiest level', () => {
-    fc.assert(
+  it('keeps to numbers below 100 at the easiest level', async () => {
+    await fc.assert(
       fc.property(anySeed, seed => {
         expect(Math.max(...draw('missing-operator', MIN_LEVEL, seed).prompt.numbers)).toBeLessThan(100);
       }),

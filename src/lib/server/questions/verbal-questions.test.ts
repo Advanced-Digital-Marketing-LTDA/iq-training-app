@@ -68,10 +68,10 @@ describe('syllogism', () => {
     });
   }, 60_000);
 
-  it('needs every statement, and leaves none out of the level', () => {
+  it('needs every statement, and leaves none out of the level', async () => {
     const costs: Record<string, number> = { 'two-statements': 1, 'three-statements': 3, 'four-statements': 5, no: 2, some: 2, 'some-not': 3, shuffled: 1 };
     const used = new Set<string>();
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { statements }, options, answer, rules } = draw('syllogism', level, seed);
       const name = `level ${level} seed ${seed}`;
       const right = options[answer]!;
@@ -136,10 +136,10 @@ describe('ordering', () => {
     });
   }, 60_000);
 
-  it('grows harder by more names and more kinds of clue, which add up to the level', () => {
+  it('grows harder by more names and more kinds of clue, which add up to the level', async () => {
     const costs: Record<string, number> = { 'extra-name': 2, before: 1, 'not-at': 1, beside: 2, between: 2 };
     const used = new Set<string>();
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { names, clues }, rules } = draw('ordering', level, seed);
       const seen = [...names.slice(4).map(() => 'extra-name'), ...['before', 'not-at', 'beside', 'between'].filter(kind => clues.some(clue => clue.kind === kind))];
       expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(seen);
@@ -206,10 +206,10 @@ describe('deduction', () => {
     });
   }, 60_000);
 
-  it('grows harder by more steps and harder kinds, which add up to the level', () => {
+  it('grows harder by more steps and harder kinds, which add up to the level', async () => {
     const costs: Record<string, number> = { forward: 1, backward: 2, either: 2, 'not-both': 2 };
     const used = new Set<string>();
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { clues }, rules } = draw('deduction', level, seed);
       const known = clues.filter(({ form }) => form === 'fact').map(({ first }) => first);
       expect(known).toHaveLength(1);
@@ -344,8 +344,8 @@ describe('odd word out', () => {
     expect([...doubtful].slice(0, 20)).toEqual([]);
   }, 30_000);
 
-  it('spreads the four words of a wide group over all the groups it has', () => {
-    forAnyQuestion((level, seed) => {
+  it('spreads the four words of a wide group over all the groups it has', async () => {
+    await forAnyQuestion((level, seed) => {
       const { options, answer, rules } = draw('odd-word-out', level, seed);
       if (!rules.some(({ rule }) => rule === 'wide-group')) return;
       const others = options.filter((_, i) => i !== answer).map(homeOf);
@@ -403,10 +403,10 @@ describe('rule-testing', () => {
     });
   }, 60_000);
 
-  it('grows harder by the form of the rule, "not", double conditions and more cards, which add up to the level', () => {
+  it('grows harder by the form of the rule, "not", double conditions and more cards, which add up to the level', async () => {
     const costs: Record<string, number> = { 'if-then': 1, 'only-if': 2, 'no-has': 2, unless: 3, not: 1, double: 3, 'extra-card': 1 };
     const used = new Set<string>();
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { rule, cards }, rules } = draw('rule-testing', level, seed);
       const name = `level ${level} seed ${seed}`;
       const conditions = [rule.first, rule.second];

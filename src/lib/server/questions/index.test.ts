@@ -180,8 +180,8 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
     }
   }, 120_000);
 
-  it('refuse any level or seed that is not one', () => {
-    fc.assert(
+  it('refuse any level or seed that is not one', async () => {
+    await fc.assert(
       fc.property(level, seed, notWholeFrom(MIN_LEVEL, MAX_LEVEL), notWholeFrom(0, questions.MAX_SEED), (l, s, badLevel, badSeed) => {
         expect(() => ask(type, badLevel, s)).toThrow(/level/i);
         expect(() => ask(type, l, badSeed)).toThrow(/seed/i);
@@ -197,9 +197,9 @@ describe('practice and check types', () => {
   ];
   const asked = fc.oneof(fc.constantFrom<string>(...PRACTICE_TYPES, ...CHECK_TYPES), fc.constantFrom('toString', '__proto__', 'constructor'), fc.string());
 
-  it('keep apart: each gives its own types and refuses every other, including the other one’s', () => {
+  it('keep apart: each gives its own types and refuses every other, including the other one’s', async () => {
     expect(PRACTICE_TYPES.filter(type => (CHECK_TYPES as readonly string[]).includes(type))).toEqual([]);
-    fc.assert(
+    await fc.assert(
       fc.property(asked, level, seed, (type, l, s) => {
         for (const { use, types, ask } of askers) {
           if (types.includes(type)) expect(ask(type, l, s).type).toBe(type);
@@ -214,8 +214,8 @@ describe('practice and check types', () => {
 describe('question logs', () => {
   const practiceType = fc.constantFrom(...PRACTICE_TYPES);
 
-  it('say which question was drawn, and nothing of the question itself', () => {
-    fc.assert(
+  it('say which question was drawn, and nothing of the question itself', async () => {
+    await fc.assert(
       fc.property(practiceType, level, seed, (type, l, s) => {
         const { logger, lines } = captureLogs();
         questions.practiceQuestion(logger, type, l, s);
@@ -225,13 +225,13 @@ describe('question logs', () => {
     );
   });
 
-  it('warn about every refused request, with what was asked and why', () => {
+  it('warn about every refused request, with what was asked and why', async () => {
     const request = fc.oneof(
       fc.tuple(fc.constantFrom<string>(...CHECK_TYPES), level, seed),
       fc.tuple(practiceType, fc.integer({ min: MAX_LEVEL + 1, max: 1000 }), seed),
       fc.tuple(practiceType, level, fc.integer({ min: -1000, max: -1 }))
     );
-    fc.assert(
+    await fc.assert(
       fc.property(request, ([type, l, s]) => {
         const { logger, lines } = captureLogs();
         expect(() => questions.practiceQuestion(logger, type, l, s)).toThrow(RangeError);
@@ -240,8 +240,8 @@ describe('question logs', () => {
     );
   });
 
-  it('record a generator that fails, and pass the error on', () => {
-    fc.assert(
+  it('record a generator that fails, and pass the error on', async () => {
+    await fc.assert(
       fc.property(practiceType, level, seed, fc.string({ minLength: 1 }), (type, l, s, what) => {
         const { logger, lines } = captureLogs();
         const failing = () => makeQuestion(logger, type, l, s, random => redrawUntil<never>(random, what, () => null));

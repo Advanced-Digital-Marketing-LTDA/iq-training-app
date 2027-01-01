@@ -8,8 +8,8 @@ const key = fc.string();
 const count = fc.integer({ min: 1, max: 5 });
 
 describe('numbersNear', () => {
-  it('gives as many different wrong whole numbers as asked, whatever the mistakes', () => {
-    fc.assert(
+  it('gives as many different wrong whole numbers as asked, whatever the mistakes', async () => {
+    await fc.assert(
       fc.property(key, count, fc.nat(500), fc.array(fc.integer({ min: -20, max: 600 }), { maxLength: 4 }), (name, wanted, extra, mistakes) => {
         const answer = wanted + extra;
         const wrong = numbersNear(createRandom(name), answer, [answer, ...mistakes], wanted);
@@ -21,11 +21,11 @@ describe('numbersNear', () => {
     );
   });
 
-  it('refuses an answer that is not whole, or leaves too few numbers below it', () => {
+  it('refuses an answer that is not whole, or leaves too few numbers below it', async () => {
     const tooSmallOrBroken = count.chain(wanted =>
       fc.tuple(fc.constant(wanted), fc.oneof(fc.integer({ min: -1000, max: wanted - 1 }), fc.double().filter(answer => !Number.isInteger(answer))))
     );
-    fc.assert(
+    await fc.assert(
       fc.property(key, tooSmallOrBroken, (name, [wanted, answer]) => {
         expect(() => numbersNear(createRandom(name), answer, [], wanted)).toThrow(RangeError);
       })
@@ -34,10 +34,10 @@ describe('numbersNear', () => {
 });
 
 describe('placeAnswer', () => {
-  it('keeps every option once and points at the right one, or refuses and names the question', () => {
+  it('keeps every option once and points at the right one, or refuses and names the question', async () => {
     const number = fc.integer({ min: -5, max: 5 });
     const option = fc.oneof(number, fc.array(number, { minLength: 1, maxLength: 2 }), fc.constant(Number.NaN));
-    fc.assert(
+    await fc.assert(
       fc.property(key, option, fc.array(option, { maxLength: 5 }), (name, right, wrong) => {
         const all = [right, ...wrong];
         const repeats = new Set(all.map(value => JSON.stringify(value))).size < all.length;

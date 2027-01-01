@@ -70,8 +70,8 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
     return question;
   }
 
-  it('has exactly one option that completes every rule', () => {
-    forAnyQuestion((level, seed) => {
+  it('has exactly one option that completes every rule', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer } = draw(level, seed);
       expect(prompt.figures).toHaveLength(shown);
       const right = options.flatMap((option, i) =>
@@ -81,8 +81,8 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
     });
   });
 
-  it('names the simplest rules that explain it, and they add up to the level', () => {
-    forAnyQuestion((level, seed) => {
+  it('names the simplest rules that explain it, and they add up to the level', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw(level, seed);
       let total = 0;
       for (const attribute of attributes) {
@@ -102,8 +102,8 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
     expect([...used].sort()).toEqual(Object.keys(specs).filter(rule => !['same', 'repeat', 'subtract', 'arithmetic'].includes(rule)).sort());
   });
 
-  it('offers eight options that give nothing away: each value of a feature appears equally often', () => {
-    forAnyQuestion((level, seed) => {
+  it('offers eight options that give nothing away: each value of a feature appears equally often', async () => {
+    await forAnyQuestion((level, seed) => {
       const { options, rules } = draw(level, seed);
       expect(options).toHaveLength(8);
       for (const attribute of attributes) {
@@ -115,8 +115,8 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
     });
   });
 
-  it('only draws figures that can be shown', () => {
-    forAnyQuestion((level, seed) => {
+  it('only draws figures that can be shown', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, rules } = draw(level, seed);
       const marked = rules.some(({ attribute }) => attribute === 'marks');
       for (const figure of [...prompt.figures, ...options]) expectDrawable(figure, marked);
@@ -163,9 +163,9 @@ describe('figure steps', () => {
 });
 
 describe('grid-puzzle combining rules', () => {
-  it('offer the picture another way of combining would give, when it differs from the answer', () => {
+  it('offer the picture another way of combining would give, when it differs from the answer', async () => {
     let seen = 0;
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = practiceQuestion('grid-puzzle', level, seed) as Extract<ReturnType<typeof practiceQuestion>, { type: 'grid-puzzle' }>;
       if (!rules.some(({ rule }) => rule === 'cancel')) return;
       const marks = prompt.figures.map(figure => figure.marks);
@@ -207,8 +207,8 @@ describe('odd-one-out', () => {
     return question;
   }
 
-  it('has one odd figure whichever way it is read, and names the simplest reading', () => {
-    forAnyQuestion((level, seed) => {
+  it('has one odd figure whichever way it is read, and names the simplest reading', async () => {
+    await forAnyQuestion((level, seed) => {
       const { options, answer, rules } = draw(level, seed);
       const found = Object.entries(readings).flatMap(([name, { cost, odd }]) => odd(options).map(i => ({ name, cost, i })));
       expect(new Set(found.map(({ i }) => i)), `level ${level} seed ${seed}`).toEqual(new Set([answer]));
@@ -217,9 +217,9 @@ describe('odd-one-out', () => {
     });
   });
 
-  it('adds one level for each other feature that varies', () => {
+  it('adds one level for each other feature that varies', async () => {
     const ruled: Record<string, number> = { same: 1, parity: 1, paired: 2, matches: 2, total: 2 };
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { options, rules } = draw(level, seed);
       const varied = (['shape', 'count', 'shade', 'marks'] as const).filter(attribute => distinct(options.map(figure => figure[attribute])) > 1).length;
       const { rule } = rules[0]!;
@@ -227,9 +227,9 @@ describe('odd-one-out', () => {
     });
   });
 
-  it('uses every rule, and shows five figures that can be drawn, each turned a different way', () => {
+  it('uses every rule, and shows five figures that can be drawn, each turned a different way', async () => {
     const used = new Set<string>();
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { options, rules } = draw(level, seed);
       used.add(rules[0]!.rule);
       expect(distinct(options.map(({ angle }) => angle))).toBe(5);

@@ -42,7 +42,7 @@ describe('the folded paper', () => {
   }, 30_000);
 
   it('folds a part of the sheet across the fold line, so that it mirrors where it was', async () => {
-    const fold = fc.record({ line: fc.constantFrom<Fold['line']>('x', 'y'), over: fc.constantFrom<Fold['over']>('less', 'more') });
+    const fold = fc.record({ line: fc.constantFrom('x' as const, 'y' as const), over: fc.constantFrom<Fold['over']>('less', 'more') });
     await fc.assert(
       fc.property(fc.integer({ min: 4, max: 12 }), fold, fc.nat(100), (size, { line, over }, pick) => {
         // A fold that leaves at least half of the sheet, so that the flap lies on paper.

@@ -11,9 +11,9 @@ const orders = <T>(items: T[]): T[][] => (items.length === 0 ? [[]] : items.flat
 
 describe('createRandom', () => {
   // Stored questions are redrawn from their seed, so no version of the app may draw otherwise.
-  it('draws the 32-bit words of the SHA-256 of the key and a block number, scaled to the range', () => {
+  it('draws the 32-bit words of the SHA-256 of the key and a block number, scaled to the range', async () => {
     const range = fc.tuple(fc.integer({ min: -1000, max: 1000 }), fc.integer({ min: 0, max: 100_000 }));
-    fc.assert(
+    await fc.assert(
       fc.property(key, fc.array(range, { minLength: 1, maxLength: 30 }), (name, ranges) => {
         const blocks = [0, 1, 2, 3].map(block => createHash('sha256').update(`${name}:${block}`).digest('hex'));
         const words = blocks.join('').match(/.{8}/g)!.map(word => Number.parseInt(word, 16));
@@ -23,8 +23,8 @@ describe('createRandom', () => {
     );
   });
 
-  it('keeps every whole number inside the range and reaches both ends', () => {
-    fc.assert(
+  it('keeps every whole number inside the range and reaches both ends', async () => {
+    await fc.assert(
       fc.property(key, fc.integer({ min: -50, max: 50 }), fc.integer({ min: 0, max: 5 }), (name, min, span) => {
         const random = createRandom(name);
         const seen = new Set(Array.from({ length: 200 }, () => random.int(min, min + span)));
@@ -33,11 +33,11 @@ describe('createRandom', () => {
     );
   });
 
-  it('refuses an empty range or list instead of returning nothing', () => {
+  it('refuses an empty range or list instead of returning nothing', async () => {
     const whole = fc.integer({ min: -100, max: 100 });
     const broken = fc.double().filter(value => !Number.isInteger(value));
     const badRange = fc.oneof(fc.tuple(whole, fc.integer({ min: 1, max: 100 })).map(([max, over]) => [max + over, max]), fc.tuple(broken, whole), fc.tuple(whole, broken));
-    fc.assert(
+    await fc.assert(
       fc.property(key, badRange, (name, [min, max]) => {
         expect(() => createRandom(name).int(min!, max!)).toThrow(RangeError);
         expect(() => createRandom(name).pick([])).toThrow(RangeError);
@@ -45,8 +45,8 @@ describe('createRandom', () => {
     );
   });
 
-  it('picks from the list, and shuffles it into every order without changing the list it was given', () => {
-    fc.assert(
+  it('picks from the list, and shuffles it into every order without changing the list it was given', async () => {
+    await fc.assert(
       fc.property(key, fc.uniqueArray(fc.integer(), { minLength: 1, maxLength: 3 }), (name, items) => {
         const random = createRandom(name);
         const given = [...items];
@@ -61,9 +61,9 @@ describe('createRandom', () => {
 });
 
 describe('redrawUntil', () => {
-  it('returns the first draw that is accepted, and gives up with an error naming the question when none is', () => {
+  it('returns the first draw that is accepted, and gives up with an error naming the question when none is', async () => {
     const accepted = fc.oneof(fc.integer({ min: 1, max: 10_000 }), notWholeFrom(1, 10_000).map(() => Number.POSITIVE_INFINITY));
-    fc.assert(
+    await fc.assert(
       fc.property(key, key, accepted, (name, what, at) => {
         let draws = 0;
         const draw = () => redrawUntil(createRandom(name), what, () => (++draws === at ? draws : null));

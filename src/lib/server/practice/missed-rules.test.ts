@@ -99,12 +99,12 @@ describe('missed rules', () => {
     });
   }, 30_000);
 
-  it('refuse a choice that is not an option', () => {
+  it('refuse a choice that is not an option', async () => {
     const anyBad = fc.tuple(fc.constantFrom(...PRACTICE_TYPES), fc.constantFrom(...levels), anySeed).chain(([type, level, seed]) => {
       const question = practiceQuestion(type, level, seed);
       return fc.tuple(fc.constant(question), notWholeFrom(0, question.options.length - 1));
     });
-    fc.assert(
+    await fc.assert(
       fc.property(anyBad, ([question, bad]) => {
         expect(() => missedRules(question, bad)).toThrow(`Choice ${bad} is not an option of the ${question.type} question`);
       })

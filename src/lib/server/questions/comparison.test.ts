@@ -78,8 +78,8 @@ describe('comparison', () => {
     });
   }, 120_000);
 
-  it('gives everybody a whole number of points from 1 to 60 once one number is known', () => {
-    forAnyQuestion((level, seed) => {
+  it('gives everybody a whole number of points from 1 to 60 once one number is known', async () => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { names, clues } } = draw('comparison', level, seed);
       if (!clues.some(({ kind }) => kind === 'known')) return;
       const ways = [...everyWay(names, clues, MOST)];
@@ -100,12 +100,12 @@ describe('comparison', () => {
     });
   });
 
-  it('grows harder by more names, more kinds of clue and the place in between, which add up to the level', () => {
+  it('grows harder by more names, more kinds of clue and the place in between, which add up to the level', async () => {
     const costs: Record<string, number> = { 'extra-name': 2, more: 1, times: 2, total: 3, 'second-most': 1 };
     const used = new Set<string>();
     const kinds = new Set<string>();
     const places = new Set<string>();
-    forAnyQuestion((level, seed) => {
+    await forAnyQuestion((level, seed) => {
       const { prompt: { names, clues, place }, rules } = draw('comparison', level, seed);
       const count = (...asked: string[]) => clues.filter(({ kind }) => asked.includes(kind)).length;
       const seen = [

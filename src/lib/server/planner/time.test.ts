@@ -38,8 +38,8 @@ const anyPace = fc.record(Object.fromEntries(AREA_NAMES.map(area => [area, fc.re
 const paced = (pace: Record<AreaName, { from: number; slope: number }>) => (area: AreaName, week: number) => pace[area].from + pace[area].slope * week;
 
 describe('moving time to an area', () => {
-  it('always leaves the same total, moves up to 5 minutes, takes alike from the others and leaves every area at least a tenth', () => {
-    property(
+  it('always leaves the same total, moves up to 5 minutes, takes alike from the others and leaves every area at least a tenth', async () => {
+    await property(
       fc.array(anyArea, { maxLength: 12 }),
       moves => {
         let minutes = EVEN;
@@ -68,8 +68,8 @@ describe('moving time to an area', () => {
 describe('the area that gains most', () => {
   const clearRise = fc.tuple(anyArea, fc.integer({ min: 1, max: 3 }), fc.integer({ min: 5, max: 7 }), fc.integer({ min: 4, max: 8 }), fc.integer({ min: 0, max: 2 }));
 
-  it('is the one that clearly rises, and the time moves to it', () => {
-    property(clearRise, ([area, base, rise, last, from]) => {
+  it('is the one that clearly rises, and the time moves to it', async () => {
+    await property(clearRise, ([area, base, rise, last, from]) => {
       const checks = sharp(risingIn(area, from, base, base + rise), weeks(last));
       expect(gainingMost(checks, [])).toBe(area);
       const [first] = planTime(checks, []).reviews;
@@ -77,9 +77,9 @@ describe('the area that gains most', () => {
     });
   });
 
-  it('is none unless it gained in the checks, and more than each of the others there, whatever practice shows', () => {
+  it('is none unless it gained in the checks, and more than each of the others there, whatever practice shows', async () => {
     const after = fc.record(Object.fromEntries(AREA_NAMES.map(area => [area, anyLevel])) as Record<AreaName, fc.Arbitrary<number>>);
-    property(
+    await property(
       fc.tuple(anyLevel, after, anyPace),
       ([before, ends, pace]) => {
         const best = gainingMost(sharp((area, week) => (week === 0 ? before : ends[area]), weeks(4)), sharpPractice(paced(pace), 0, 4));
@@ -91,8 +91,8 @@ describe('the area that gains most', () => {
     );
   });
 
-  it('is none when practice shows it falling, though the others fall more', () => {
-    property(fc.tuple(anyArea, fc.integer({ min: 5, max: 9 })), ([rising, base]) => {
+  it('is none when practice shows it falling, though the others fall more', async () => {
+    await property(fc.tuple(anyArea, fc.integer({ min: 5, max: 9 })), ([rising, base]) => {
       const checks = sharp((area, week) => (week === 0 ? base : area === rising ? base + 1 : 1), weeks(4));
       expect(gainingMost(checks, sharpPractice((area, week) => (area === rising ? 9 - 2 * week : 9 - 4 * week), 0, 4))).toBeNull();
     });
@@ -104,8 +104,8 @@ describe('practice, as evidence of which area gains most', () => {
   const slight = (rising: AreaName) => sharp(risingIn(rising, 0, 2, 5), weeks(4));
   const rise = (rising: AreaName, slope = 2) => (area: AreaName, week: number) => (area === rising ? 2 + slope * week : 2);
 
-  it('makes a lead clear that the checks alone leave open, and takes one back that they alone show', () => {
-    property(fc.tuple(anyArea, fc.integer({ min: 3, max: 7 })), ([area, flat]) => {
+  it('makes a lead clear that the checks alone leave open, and takes one back that they alone show', async () => {
+    await property(fc.tuple(anyArea, fc.integer({ min: 3, max: 7 })), ([area, flat]) => {
       expect(gainingMost(slight(area), [])).toBeNull();
       expect(gainingMost(slight(area), sharpPractice(rise(area), 0, 4))).toBe(area);
       const clear = sharp(risingIn(area, 0, 2, 7), weeks(4));
@@ -114,9 +114,9 @@ describe('practice, as evidence of which area gains most', () => {
     });
   });
 
-  it('says nothing while it covers less than half of the time since the first check', () => {
+  it('says nothing while it covers less than half of the time since the first check', async () => {
     const short = fc.integer({ min: 4, max: 8 }).chain(last => fc.tuple(fc.constant(last), fc.integer({ min: 1, max: Math.floor(last / 2) })));
-    property(
+    await property(
       fc.tuple(short, anyArea, fc.integer({ min: 2, max: 6 }), anyPace),
       ([[last, until], rising, high, pace]) => {
         const checks = sharp(risingIn(rising, 0, 2, 2 + high), weeks(last));
@@ -127,18 +127,18 @@ describe('practice, as evidence of which area gains most', () => {
     );
   });
 
-  it('is measured by when it was answered, not by how much of it there is', () => {
+  it('is measured by when it was answered, not by how much of it there is', async () => {
     const once = (level: (area: AreaName) => number, when: number) => sharpPractice(level, 0, 1).map(answer => ({ ...answer, answeredAt: at(when) }));
     // The middle answers come in the first week, so only the last ones say how long the practice went on.
     const until = (rising: AreaName, when: number) => [...once(() => 2, 0), ...once(() => 2, 0.9), ...once(area => (area === rising ? 10 : 2), when)];
-    property(fc.tuple(anyArea, fc.double({ min: 1.1, max: 1.9, noNaN: true }), fc.double({ min: 2.9, max: 3.9, noNaN: true })), ([area, soon, late]) => {
+    await property(fc.tuple(anyArea, fc.double({ min: 1.1, max: 1.9, noNaN: true }), fc.double({ min: 2.9, max: 3.9, noNaN: true })), ([area, soon, late]) => {
       expect(gainingMost(slight(area), until(area, soon))).toBeNull();
       expect(gainingMost(slight(area), until(area, late))).toBe(area);
     });
   });
 
-  it('is read the same in whatever order it comes', () => {
-    property(
+  it('is read the same in whatever order it comes', async () => {
+    await property(
       fc.tuple(anyArea, anyPace, fc.string()),
       ([rising, pace, key]) => {
         const practice = sharpPractice(paced(pace), 0, 4);
@@ -149,8 +149,8 @@ describe('practice, as evidence of which area gains most', () => {
     );
   });
 
-  it('counts only up to the check that the time is looked at with', () => {
-    property(fc.tuple(anyArea, anyPace, anyPace), ([rising, pace, after]) => {
+  it('counts only up to the check that the time is looked at with', async () => {
+    await property(fc.tuple(anyArea, anyPace, anyPace), ([rising, pace, after]) => {
       const before = sharpPractice(paced(pace), 0, 4);
       const later = sharpPractice((area, week) => paced(after)(area, week - 4), 4, 8);
       expect(planTime(slight(rising), [...before, ...later])).toEqual(planTime(slight(rising), before));
@@ -166,8 +166,8 @@ describe('practice, as evidence of which area gains most', () => {
     /** An area can have any number of types, so this borrows the name of one more. */
     const typesOf = (area: AreaName): PracticeType[] => [AREAS[area].practice[0]!, AREAS[area].practice[1]!, PRACTICE_TYPES.find(type => !(AREAS[area].practice as readonly string[]).includes(type))!];
 
-    it('finds the same area when a type that starts midway is easier or harder', () => {
-      property(fc.tuple(anyTwoTyped, fc.integer({ min: -4, max: 4 })), ([rising, easier]) => {
+    it('finds the same area when a type that starts midway is easier or harder', async () => {
+      await property(fc.tuple(anyTwoTyped, fc.integer({ min: -4, max: 4 })), ([rising, easier]) => {
         const [first, second, third] = typesOf(rising) as [PracticeType, PracticeType, PracticeType];
         const withThird = (levelIn: (area: AreaName, week: number) => number) => [
           ...of(first, levelIn, 0),
@@ -179,16 +179,16 @@ describe('practice, as evidence of which area gains most', () => {
       });
     });
 
-    it('counts each of them, whichever one shows the gain', () => {
-      property(fc.tuple(anyTwoTyped, fc.nat(2)), ([rising, showing]) => {
+    it('counts each of them, whichever one shows the gain', async () => {
+      await property(fc.tuple(anyTwoTyped, fc.nat(2)), ([rising, showing]) => {
         const practice = (gaining: number) => typesOf(rising).flatMap((type, i) => (i === gaining ? of(type, rise(rising), 0, 3) : of(type, still(rising), 0)));
         expect(gainingMost(slight(rising), practice(showing))).toBe(rising);
         expect(gainingMost(slight(rising), practice(-1))).toBeNull();
       });
     });
 
-    it('is surer of a gain that two of them show than of one, and counts the one with more answers for more', () => {
-      property(fc.tuple(anyTwoTyped, fc.integer({ min: 8, max: 12 })), ([rising, times]) => {
+    it('is surer of a gain that two of them show than of one, and counts the one with more answers for more', async () => {
+      await property(fc.tuple(anyTwoTyped, fc.integer({ min: 8, max: 12 })), ([rising, times]) => {
         const [first, second] = typesOf(rising) as [PracticeType, PracticeType];
         const slow = rise(rising, 0.5);
         expect(gainingMost(slight(rising), of(first, slow, 0))).toBeNull();
@@ -198,14 +198,14 @@ describe('practice, as evidence of which area gains most', () => {
       });
     });
 
-    it('takes the gain of a type that started later as the pace of all the weeks', () => {
-      property(anyTwoTyped, rising => {
+    it('takes the gain of a type that started later as the pace of all the weeks', async () => {
+      await property(anyTwoTyped, rising => {
         expect(gainingMost(slight(rising), of(typesOf(rising)[0]!, (area, week) => (area === rising ? 1 + week : 2), 1))).toBe(rising);
       });
     });
 
-    it('is not fooled when only the easier type comes later', () => {
-      property(anyTwoTyped, rising => {
+    it('is not fooled when only the easier type comes later', async () => {
+      await property(anyTwoTyped, rising => {
         const easier = sharpPractice(() => 5, 0, 4).map(answer => {
           const type = AREAS[answer.area].practice.at(answer.area === rising && answer.answeredAt > at(2) ? 1 : 0)!;
           return { ...answer, type, isRight: answer.level <= (type === AREAS[rising].practice[1] ? 7 : 5) };
@@ -221,8 +221,8 @@ describe('the time for each area', () => {
   const anyLevels = fc.array(fc.array(anyLevel, { minLength: 4, maxLength: 4 }), { minLength: 13, maxLength: 13 });
   const levelled = (levels: number[][]) => (area: AreaName, week: number) => levels[week]![AREA_NAMES.indexOf(area)]!;
 
-  it('is looked at with the first check from week 4 on and the first from week 8 on, and with no other', () => {
-    property(fc.tuple(anyTaken, anyLevel), ([taken, level]) => {
+  it('is looked at with the first check from week 4 on and the first from week 8 on, and with no other', async () => {
+    await property(fc.tuple(anyTaken, anyLevel), ([taken, level]) => {
       const due = [...new Set([4, 8].map(from => taken.find(week => week >= from)))].filter(week => week !== undefined);
       const plan = planTime(sharp(() => level, taken), []);
       // No area gains more than another, so no time moves.
@@ -230,8 +230,8 @@ describe('the time for each area', () => {
     });
   });
 
-  it('is what the moves of the reviews make of even shares, and no later check changes an earlier review', () => {
-    property(fc.tuple(anyLevels, anyTaken), ([levels, taken]) => {
+  it('is what the moves of the reviews make of even shares, and no later check changes an earlier review', async () => {
+    await property(fc.tuple(anyLevels, anyTaken), ([levels, taken]) => {
       const checks = sharp(levelled(levels), taken);
       const plan = planTime(checks, []);
       const moved = plan.reviews.reduce((minutes, { to }) => (to ? moveTime(minutes, to) : minutes), EVEN);
@@ -327,8 +327,8 @@ describe('standing still', () => {
   const anyHalf = fc.integer({ min: 2, max: 9 });
   const anyOlder = fc.array(anyHalf, { maxLength: 3 });
 
-  it('is when the last six checks are lower than the six before them, whatever came earlier, and not known before twelve checks', () => {
-    property(fc.tuple(anyOlder, anyHalf, anyHalf, fc.integer({ min: 1, max: 11 })), ([older, before, after, few]) => {
+  it('is when the last six checks are lower than the six before them, whatever came earlier, and not known before twelve checks', async () => {
+    await property(fc.tuple(anyOlder, anyHalf, anyHalf, fc.integer({ min: 1, max: 11 })), ([older, before, after, few]) => {
       const levels = [...older, ...new Array<number>(6).fill(before), ...new Array<number>(6).fill(after)];
       const checks = sharp((_, week) => levels[week]!, weeks(levels.length - 1));
       expect(isFlat(checks)).toBe(after < before);

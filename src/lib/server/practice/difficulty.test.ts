@@ -55,8 +55,8 @@ describe('difficulty', () => {
     expect(levelAt(FIRST_STEP)).toBe(Math.floor((MIN_LEVEL + MAX_LEVEL) / 2));
   });
 
-  it('refuses a step that is not one', () => {
-    fc.assert(
+  it('refuses a step that is not one', async () => {
+    await fc.assert(
       fc.property(notWholeFrom(0, LAST_STEP), fc.boolean(), (bad, isRight) => {
         expect(() => levelAt(bad)).toThrow(`Step ${bad} is not a whole number from 0 to ${LAST_STEP}`);
         expect(() => stepAfter(bad, isRight)).toThrow(`Step ${bad} is not a whole number from 0 to ${LAST_STEP}`);
@@ -64,8 +64,8 @@ describe('difficulty', () => {
     );
   });
 
-  it('settles at 80% correct for simulated users, wherever they start, and gives a stronger one harder questions', () => {
-    fc.assert(
+  it('settles at 80% correct for simulated users, wherever they start, and gives a stronger one harder questions', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 5, max: 8, noNaN: true }), fc.double({ min: 1, max: 2, noNaN: true }), anyStep, anySeed, (ability, better, start, seed) => {
         const weaker = practise(ability, start, seed);
         const stronger = practise(ability + better, start, seed);

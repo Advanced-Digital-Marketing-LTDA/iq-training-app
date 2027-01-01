@@ -5,8 +5,8 @@ import { cannotBeGuessed, draw, range } from './questions.js';
 const LEVEL = fc.integer({ min: 1, max: 10 });
 
 describe('cannotBeGuessed', () => {
-  it('fails for a shortcut that finds the answer, and passes for one that says nothing', () => {
-    fc.assert(
+  it('fails for a shortcut that finds the answer, and passes for one that says nothing', async () => {
+    await fc.assert(
       fc.property(LEVEL, level => {
         const right = new Set(
           range(0, 199).map(seed => {
@@ -22,8 +22,8 @@ describe('cannotBeGuessed', () => {
     );
   });
 
-  it('refuses a score that is not a number, which would never count as a hit', () => {
-    fc.assert(
+  it('refuses a score that is not a number, which would never count as a hit', async () => {
+    await fc.assert(
       fc.property(LEVEL, fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY), (level, score) => {
         expect(() => cannotBeGuessed('number-grid', level, { broken: () => score }, 1)).toThrow(`number-grid level ${level}: broken gave`);
       }),
@@ -31,8 +31,8 @@ describe('cannotBeGuessed', () => {
     );
   });
 
-  it('refuses to pass without a shortcut to try', () => {
-    fc.assert(
+  it('refuses to pass without a shortcut to try', async () => {
+    await fc.assert(
       fc.property(LEVEL, level => {
         expect(() => cannotBeGuessed('number-grid', level, {}, 1)).toThrow(/no shortcuts/i);
       }),

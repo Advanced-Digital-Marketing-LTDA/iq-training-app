@@ -35,9 +35,9 @@ const anyAbility = fc.double({ min: 2, max: 9, noNaN: true });
 const anyAnswers = (isRight: fc.Arbitrary<boolean>) => fc.array(fc.record({ level: fc.integer({ min: 1, max: 10 }), isSealed: fc.constant(false), options: fc.integer({ min: 4, max: 8 }), isRight }), { minLength: 1, maxLength: 30 });
 
 describe('the trend over the checks', () => {
-  it('refuses checks it can’t score, and answers that no ability explains', () => {
+  it('refuses checks it can’t score, and answers that no ability explains', async () => {
     const anyCheck = fc.tuple(fc.integer({ min: 1, max: 30 }), anyAnswers(fc.boolean()));
-    fc.assert(
+    await fc.assert(
       fc.property(anyAnswers(fc.boolean()), anyCheck, fc.integer({ min: 1, max: 10 }), (answers, [week, later], level) => {
         const first = { week: 0, answers };
         expect(() => trendOf([])).toThrow('No checks to score');
@@ -51,9 +51,9 @@ describe('the trend over the checks', () => {
     );
   });
 
-  it('stays within bounds when every answer is the same, and tells of no gain', () => {
+  it('stays within bounds when every answer is the same, and tells of no gain', async () => {
     const uniform = fc.boolean().chain(isRight => fc.tuple(fc.constant(isRight), fc.integer({ min: 2, max: 4 }).map(count => Array.from({ length: 10 * count }, (_, i) => ({ level: 1 + (i % 10), isSealed: false, options: 5, isRight })))));
-    fc.assert(
+    await fc.assert(
       fc.property(uniform, fc.integer({ min: 1, max: 36 }), ([isRight, answers], week) => {
         const { ability, gain } = trendOf([{ week: 0, answers }, { week, answers }]);
         expect(isRight ? ability > 10 && ability < 14 : ability < 1 && ability > -3).toBe(true);
@@ -65,8 +65,8 @@ describe('the trend over the checks', () => {
     );
   });
 
-  it('has a range as far below 0 as above it when two checks have the same answers, and no gain after one check', () => {
-    fc.assert(
+  it('has a range as far below 0 as above it when two checks have the same answers, and no gain after one check', async () => {
+    await fc.assert(
       fc.property(anyKey, anyAbility, fc.integer({ min: 1, max: 36 }), (key, ability, week) => {
         const { answers } = simulate(key, () => ability, [0])[0]!;
         const { points, low, high } = trendOf([{ week: 0, answers }, { week, answers }]).gain!;
@@ -79,8 +79,8 @@ describe('the trend over the checks', () => {
     );
   });
 
-  it('never falls when a wrong answer in the last check turns right', () => {
-    fc.assert(
+  it('never falls when a wrong answer in the last check turns right', async () => {
+    await fc.assert(
       fc.property(anyKey, fc.nat(), (key, at) => {
         const checks = simulate(key, steady(5, 5), [0, 1]);
         const wrong = [...checks[1]!.answers.keys()].filter(i => !checks[1]!.answers[i]!.isRight);
@@ -95,8 +95,8 @@ describe('the trend over the checks', () => {
     );
   }, 180_000);
 
-  it('gives the same result whatever order the answers of a check are in, and in whole points', () => {
-    fc.assert(
+  it('gives the same result whatever order the answers of a check are in, and in whole points', async () => {
+    await fc.assert(
       fc.property(anyKey, fc.string(), (key, order) => {
         const checks = simulate(key, steady(5, 10), [0, 1, 2]);
         const trend = trendOf([{ week: 0, answers: createRandom(order).shuffle(checks[0]!.answers) }, ...checks.slice(1)]);
@@ -142,8 +142,8 @@ describe('the trend over the checks', () => {
     );
   });
 
-  it('scores answers that contradict each other, however many there are', () => {
-    fc.assert(
+  it('scores answers that contradict each other, however many there are', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 10 }), fc.integer({ min: 100, max: 600 }), fc.boolean(), (level, count, isRight) => {
         const many = (week: number, right: boolean) => ({ week, answers: Array.from({ length: count }, () => ({ level, isSealed: true, options: 5, isRight: right })) });
         const { ability, gain } = trendOf([many(0, isRight), many(6, !isRight), many(12, isRight)]);

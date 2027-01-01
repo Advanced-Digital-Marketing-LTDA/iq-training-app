@@ -10,9 +10,9 @@ const letters = (count: number, from: number) => 'abcdefghijklmnopqrstuvwxyz'.re
 const TOO_SHORT = 'Use at least 15 characters';
 
 describe('a password', () => {
-  it('has 15 to 1,000 characters', () => {
+  it('has 15 to 1,000 characters', async () => {
     const length = fc.oneof(fc.nat(2000), fc.constantFrom(14, 15, 1000, 1001));
-    fc.assert(
+    await fc.assert(
       fc.property(length, fc.nat(25), anyEmail, (count, from, email) => {
         const expected = count < 15 ? TOO_SHORT : count > 1000 ? 'Use at most 1,000 characters' : null;
         expect(passwordProblem(letters(count, from), email)).toBe(expected);
@@ -21,10 +21,10 @@ describe('a password', () => {
     );
   });
 
-  it('is counted in characters as people see them, however they are stored', () => {
+  it('is counted in characters as people see them, however they are stored', async () => {
     // Each emoji is two units long in JavaScript, and an accent stored apart from its letter is not a character of its own.
     const character = fc.constantFrom('😀', '🎈', '🚀', '🌵', '🍋', 'e\u0301', 'a\u0301', 'n\u0303', 'b', 'c', 'd', 'f');
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(character, { minLength: 15, maxLength: 15 }), fc.integer({ min: 1, max: 14 }), anyEmail, (characters, short, email) => {
         expect(passwordProblem(characters.slice(0, short).join(''), email)).toBe(TOO_SHORT);
         expect(passwordProblem(`${characters.join('')}vwxyz`, email)).toBeNull();
@@ -32,9 +32,9 @@ describe('a password', () => {
     );
   });
 
-  it('is not one that is easy to guess: the email address, or a few characters over and over', () => {
+  it('is not one that is easy to guess: the email address, or a few characters over and over', async () => {
     const repeated = fc.tuple(fc.uniqueArray(fc.constantFrom(...'abcdefgh'), { minLength: 1, maxLength: 6 }), fc.integer({ min: 15, max: 60 })).map(([few, count]) => ({ different: few.length, password: few.join('').repeat(60).slice(0, count) }));
-    fc.assert(
+    await fc.assert(
       fc.property(anyEmail, fc.boolean(), fc.stringMatching(/^ {0,3}$/), repeated, (email, isCapital, space, { different, password }) => {
         expect(passwordProblem(`${space}${isCapital ? email.toUpperCase() : email}${space}`, email)).toBe('Use something other than your email address');
         expect(passwordProblem(password, email)).toBe(different < 5 ? 'Use at least 5 different characters' : null);
