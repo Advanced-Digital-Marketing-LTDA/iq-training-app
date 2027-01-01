@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
+import * as fc from 'fast-check';
 import { render } from 'svelte/server';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { User } from '#lib/server/accounts/sessions.js';
@@ -11,6 +12,7 @@ import type { Today } from '#lib/server/planner/session.js';
 import { answerQuestion, currentQuestion } from '#lib/server/practice/practice.js';
 import { answerCard, currentCard } from '#lib/server/vocabulary/reviews.js';
 import { checkTaker } from '#lib/server/testing/checks.js';
+import { forSome } from '#lib/server/testing/arbitraries.js';
 import { captureLogs } from '#lib/server/testing/log-capture.js';
 import { formPost, localsFor, outcomeOf, requestEvent } from '#lib/server/testing/request-event.js';
 import { actions, load } from './+page.server.js';
@@ -36,34 +38,42 @@ async function newUser(isReady = true): Promise<User> {
 
 const locals = (user: User | null) => localsFor(logs.logger, 'request', user);
 const visit = (user: User | null) => outcomeOf(() => load(requestEvent(new Request('https://a.example/'), '/', locals(user)) as unknown as Parameters<typeof load>[0]));
-const start = (user: User | null) => outcomeOf(() => actions.default(requestEvent(formPost('https://a.example/', {}), '/', locals(user)) as Parameters<typeof actions.default>[0]));
+const start = (user: User | null, fields: Record<string, string> = {}) => outcomeOf(() => actions.default(requestEvent(formPost('https://a.example/', fields), '/', locals(user)) as Parameters<typeof actions.default>[0]));
 const pageOf = async (user: User) => (await visit(user)).data as { today: Today; check: string | null };
 
 describe('the home page', () => {
-  it('has nothing of anyone for a visitor who is not signed in', async () => {
-    expect(await visit(null)).toEqual({ data: { today: null, check: null } });
-    expect(await start(null)).toEqual({ status: 303, location: '/sign-in' });
+  it('has nothing of anyone for a visitor who is not signed in, whatever they send', async () => {
+    await forSome(fc.dictionary(fc.constantFrom('userId', 'user', 'email'), fc.uuid()), async fields => {
+      expect(await visit(null)).toEqual({ data: { today: null, check: null } });
+      expect(await start(null, fields as Record<string, string>)).toEqual({ status: 303, location: '/sign-in' });
+    });
   });
 
-  it('starts a session of the user, once their first check is finished', async () => {
-    const [user, other] = [await newUser(), await newUser()];
-    expect((await pageOf(user)).today).toMatchObject({ isReady: true, hasSession: false });
-    expect(await start(user)).toEqual({ status: 303, location: '/' });
-    expect((await pageOf(user)).today).toMatchObject({ hasSession: true, isDone: false });
-    expect((await pageOf(other)).today).toMatchObject({ hasSession: false });
+  it('starts a session of the user alone, once their first check is finished', async () => {
+    const other = await newUser();
+    await forSome(fc.boolean(), async namesAnother => {
+      const user = await newUser();
+      expect((await pageOf(user)).today).toMatchObject({ isReady: true, hasSession: false });
+      expect(await start(user, namesAnother ? { userId: other.id } : {})).toEqual({ status: 303, location: '/' });
+      expect((await pageOf(user)).today).toMatchObject({ hasSession: true, isDone: false });
+      expect((await pageOf(other)).today).toMatchObject({ hasSession: false });
+    }, 3);
     expect(await start(await newUser(false))).toEqual({ status: 409, message: 'Take your first check before you train' });
   });
 
   it('tells which check there is to take now', async () => {
-    const user = await newUser(false);
-    const checkOf = async () => (await pageOf(user)).check;
-    expect(await checkOf()).toBe('due');
-    await taker.takeCheck(user.id);
-    expect(await checkOf()).toBeNull();
-    await taker.daysPass(user.id, 7);
-    expect(await checkOf()).toBe('due');
-    await taker.startOnly(user.id);
-    expect(await checkOf()).toBe('open');
+    await forSome(fc.record({ sooner: fc.integer({ min: 0, max: 6 }), later: fc.integer({ min: 7, max: 60 }) }), async ({ sooner, later }) => {
+      const user = await newUser(false);
+      const checkOf = async () => (await pageOf(user)).check;
+      expect(await checkOf()).toBe('due');
+      await taker.takeCheck(user.id);
+      await taker.daysPass(user.id, sooner);
+      expect(await checkOf()).toBeNull();
+      await taker.daysPass(user.id, later - sooner);
+      expect(await checkOf()).toBe('due');
+      await taker.startOnly(user.id);
+      expect(await checkOf()).toBe('open');
+    }, 3);
   });
 });
 
@@ -97,19 +107,27 @@ describe('a session that is done', () => {
 
 describe('the explanation of an answer', () => {
   it('tells how much of the mixed problems of the session is done, and nothing without a session', async () => {
-    const user = await newUser();
-    const answer = async (seconds: number) => {
-      const { id } = await currentQuestion(web.db, logs.logger, user.id);
-      const event = requestEvent(formPost('https://a.example/practice', { question: String(id), choice: '0' }), '/practice', locals(user));
-      expect(await outcomeOf(() => practiceActions.default(event as Parameters<typeof practiceActions.default>[0]))).toMatchObject({ location: `/practice/${id}` });
-      await web.db.update(practiceQuestions).set({ timeTakenMs: seconds * 1000 }).where(eq(practiceQuestions.id, id));
-      const read = requestEvent(new Request(`https://a.example/practice/${id}`), '/practice/[id]', locals(user), undefined, { id: String(id) });
-      return (await outcomeOf(() => loadAnswered(read as unknown as Parameters<typeof loadAnswered>[0]))).data;
-    };
-    expect(await answer(60)).toMatchObject({ progress: null });
-    await start(user);
-    expect(await answer(130)).toMatchObject({ progress: { done: 2, total: 15, unit: 'minutes' } });
-    await web.db.update(trainingSessions).set({ startedAt: sql`now() - interval '1 day'` }).where(eq(trainingSessions.userId, user.id));
-    expect(await answer(60)).toMatchObject({ progress: null });
+    const seconds = fc.integer({ min: 1, max: 600 });
+    await forSome(fc.record({ before: seconds, during: fc.array(seconds, { minLength: 1, maxLength: 3 }), choice: fc.nat(3) }), async ({ before, during, choice }) => {
+      const user = await newUser();
+      const answer = async (took: number) => {
+        const { id } = await currentQuestion(web.db, logs.logger, user.id);
+        const event = requestEvent(formPost('https://a.example/practice', { question: String(id), choice: String(choice) }), '/practice', locals(user));
+        expect(await outcomeOf(() => practiceActions.default(event as Parameters<typeof practiceActions.default>[0]))).toMatchObject({ location: `/practice/${id}` });
+        await web.db.update(practiceQuestions).set({ timeTakenMs: took * 1000 }).where(eq(practiceQuestions.id, id));
+        const read = requestEvent(new Request(`https://a.example/practice/${id}`), '/practice/[id]', locals(user), undefined, { id: String(id) });
+        return (await outcomeOf(() => loadAnswered(read as unknown as Parameters<typeof loadAnswered>[0]))).data;
+      };
+      expect(await answer(before)).toMatchObject({ progress: null });
+      await start(user);
+      let spent = 0;
+      for (const took of during) {
+        // At most five minutes count for one problem.
+        spent += Math.min(took, 300);
+        expect(await answer(took)).toMatchObject({ progress: { done: Math.min(15, Math.floor(spent / 60)), total: 15, unit: 'minutes' } });
+      }
+      await web.db.update(trainingSessions).set({ startedAt: sql`now() - interval '1 day'` }).where(eq(trainingSessions.userId, user.id));
+      expect(await answer(before)).toMatchObject({ progress: null });
+    }, 3);
   });
 });

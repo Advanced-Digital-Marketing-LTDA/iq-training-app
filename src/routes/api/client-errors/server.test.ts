@@ -85,7 +85,7 @@ describe('POST /api/client-errors', () => {
   });
 
   it('refuses every address with 429 once all of them together reach the limit', async () => {
-    const [body] = await fc.sample(anyBody, 1);
+    const [body] = await fc.sample(anyBody, { numRuns: 1 });
     for (let sent = 0; sent < clientErrorRate.total; sent += 1) expect((await post(body!)).status).toBe(204);
     expect((await post(body!)).status).toBe(429);
   });
