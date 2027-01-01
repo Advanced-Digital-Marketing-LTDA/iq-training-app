@@ -3,236 +3,244 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ConfigError, loadInviteEnv, loadMigrationEnv, loadReportEnv, loadSetupEnv, loadWebEnv, logLevelOf, parseEnv, sourceCommitOf } from './env.js';
 
-const LOCAL_DB = 'postgres://app:secret@127.0.0.1:5432/iqtraining?sslmode=disable';
-const db = { DATABASE_URL: LOCAL_DB };
+const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'];
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+const TLS_RULE = 'must use sslmode=verify-full with sslrootcert=<CA file>; sslmode=disable is allowed only for a database on this machine';
+
+const anyWord = fc.stringMatching(/^[a-z]{1,12}$/);
+const anyLevel = fc.constantFrom(...LEVELS);
+const hex = (minLength: number, maxLength: number) => fc.string({ unit: fc.constantFrom(...'0123456789abcdefABCDEF'), minLength, maxLength });
+const anyCommit = fc.oneof(fc.constant('local'), hex(40, 40));
+const anyOrigin = fc
+  .tuple(fc.constantFrom('http', 'https'), fc.domain(), fc.option(fc.integer({ min: 1, max: 65_535 })))
+  .map(([scheme, host, port]) => new URL(`${scheme}://${host}${port === null ? '' : `:${port}`}`).origin);
+const anyRemoteHost = fc.oneof(fc.domain(), fc.ipV4().filter(address => address !== '127.0.0.1'), anyWord.filter(host => host !== 'localhost'));
+const urlTo = (host: fc.Arbitrary<string>, query: fc.Arbitrary<string>) =>
+  fc.tuple(fc.constantFrom('postgres', 'postgresql'), anyWord, anyWord, host, anyWord, query).map(([scheme, role, password, at, database, asked]) => `${scheme}://${role}:${password}@${at}:5432/${database}${asked}`);
+const verifiedQuery = anyWord.map(file => `?sslmode=verify-full&sslrootcert=/etc/ssl/certs/${file}.crt`);
+const anyVerified = urlTo(anyRemoteHost, verifiedQuery);
+const anyLocal = urlTo(fc.constantFrom(...LOCAL_HOSTS), fc.constant('?sslmode=disable'));
+const anyDatabase = fc.oneof(anyVerified, anyLocal);
+const site = fc.record({ DATABASE_URL: anyDatabase, ORIGIN: anyOrigin, SOURCE_COMMIT: anyCommit });
+
+const thrownBy = (run: () => unknown): Error => {
+  try {
+    run();
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error('expected it to throw');
+};
 
 describe('loadWebEnv', () => {
-  it('reads a complete environment', () => {
-    const sha = 'a'.repeat(40);
-    expect(loadWebEnv({ ...db, ORIGIN: 'https://iqtraining.example', LOG_LEVEL: 'info', SOURCE_COMMIT: sha })).toEqual({
-      ORIGIN: 'https://iqtraining.example',
-      LOG_LEVEL: 'info',
-      SOURCE_COMMIT: sha,
-      DATABASE_URL: LOCAL_DB
-    });
-  });
-
-  it('uses debug logging when LOG_LEVEL is unset', () => {
-    expect(loadWebEnv({ ...db, ORIGIN: 'http://localhost:3000', SOURCE_COMMIT: 'local' })).toEqual({ ORIGIN: 'http://localhost:3000', LOG_LEVEL: 'debug', SOURCE_COMMIT: 'local', DATABASE_URL: LOCAL_DB });
-  });
-
-  it('takes the name of the header that carries visitor addresses, and refuses an empty or malformed one', () => {
-    const web = { ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: 'local' };
-    expect(loadWebEnv({ ...web, ADDRESS_HEADER: 'X-Forwarded-For' }).ADDRESS_HEADER).toBe('X-Forwarded-For');
-    for (const name of ['', ' ', 'X Forwarded', 'X-Forwarded-For:', 'X-Forwarded-For\n']) {
-      expect(() => loadWebEnv({ ...web, ADDRESS_HEADER: name })).toThrow('ADDRESS_HEADER: must be a header name such as X-Forwarded-For, or left unset');
-    }
-  });
-
-  it('refuses to start without a build marker', () => {
-    expect(() => loadWebEnv({ ...db, ORIGIN: 'http://localhost:3000' })).toThrow(/^Invalid environment: SOURCE_COMMIT: /);
-  });
-
-  it('names every invalid setting in one error', () => {
-    const error = (() => {
-      try {
-        loadWebEnv({ ...db, ORIGIN: 'not a url', LOG_LEVEL: 'loud', SOURCE_COMMIT: 'abc' });
-      } catch (caught) {
-        return caught;
-      }
-      throw new Error('expected loadWebEnv to throw');
-    })();
-    expect(error).toBeInstanceOf(ConfigError);
-    expect((error as ConfigError).issues.map(issue => issue.split(':')[0])).toEqual(['ORIGIN', 'LOG_LEVEL', 'SOURCE_COMMIT']);
-  });
-
-  it('reports problems in a message that lists each one', () => {
-    const error = new ConfigError(['A: missing', 'B: wrong']);
-    expect(error.name).toBe('ConfigError');
-    expect(error.message).toBe('Invalid environment: A: missing; B: wrong');
-  });
-
-  it('explains what a valid build marker is', () => {
-    expect(() => loadWebEnv({ ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: 'abc' })).toThrow('SOURCE_COMMIT: must be a full GitHub commit SHA or local');
-  });
-
-  it('rejects build markers with anything before or after a valid value', () => {
-    const sha = 'b'.repeat(40);
-    for (const value of [`x${sha}`, `${sha}x`, 'xlocal', 'localx', `${sha}${sha}`]) {
-      expect(() => loadWebEnv({ ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: value })).toThrow(ConfigError);
-    }
-  });
-
-  it('rejects schemes that only contain http or https', () => {
-    for (const origin of ['xhttps://a.example', 'httpsx://a.example', 'xhttp://a.example']) {
-      expect(() => loadWebEnv({ ...db, ORIGIN: origin })).toThrow(/ORIGIN/);
-    }
-  });
-
-  it('accepts only bare origins', async () => {
+  it('reads a complete environment, and logs at debug when no level is set', async () => {
     await fc.assert(
-      fc.property(fc.webUrl({ withQueryParameters: true, withFragments: true }), url => {
-        const isBare = new URL(url).origin === url;
-        if (isBare) expect(loadWebEnv({ ...db, ORIGIN: url, SOURCE_COMMIT: 'local' }).ORIGIN).toBe(url);
-        else expect(() => loadWebEnv({ ...db, ORIGIN: url })).toThrow(/ORIGIN: must be a bare origin/);
+      fc.property(site, fc.option(anyLevel, { nil: undefined }), (env, level) => {
+        expect(loadWebEnv({ ...env, LOG_LEVEL: level })).toEqual({ ...env, LOG_LEVEL: level ?? 'debug' });
       })
     );
-    expect(() => loadWebEnv({ ...db, ORIGIN: 'https://a.example/' })).toThrow(/bare origin/);
-    expect(loadWebEnv({ ...db, ORIGIN: 'https://a.example:8443', SOURCE_COMMIT: 'local' }).ORIGIN).toBe('https://a.example:8443');
   });
 
-  it('rejects a missing origin', () => {
-    expect(() => loadWebEnv({ ...db })).toThrow(/ORIGIN/);
-  });
-
-  it('rejects origins that are not http or https', () => {
-    expect(() => loadWebEnv({ ...db, ORIGIN: 'ftp://iqtraining.example' })).toThrow(/ORIGIN/);
-  });
-
-  it('accepts only a full 40-character hex commit or local', async () => {
+  it('takes the name of the header that carries visitor addresses, and refuses an empty or malformed one', async () => {
+    const name = fc.stringMatching(/^[A-Za-z0-9-]{1,30}$/);
+    const malformed = fc.oneof(fc.string().filter(text => !/^[A-Za-z0-9-]+$/.test(text)), fc.tuple(name, fc.constantFrom(' ', ':', '\n', '_')).map(parts => parts.join('')));
     await fc.assert(
-      fc.property(fc.string({ unit: fc.constantFrom(...'0123456789abcdefABCDEF'), minLength: 40, maxLength: 40 }), sha => {
-        expect(loadWebEnv({ ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: sha }).SOURCE_COMMIT).toBe(sha);
+      fc.property(site, name, malformed, (env, header, bad) => {
+        expect(loadWebEnv({ ...env, ADDRESS_HEADER: header }).ADDRESS_HEADER).toBe(header);
+        expect(() => loadWebEnv({ ...env, ADDRESS_HEADER: bad })).toThrow('ADDRESS_HEADER: must be a header name such as X-Forwarded-For, or left unset');
       })
     );
+  });
+
+  it('names every invalid setting in one error', async () => {
+    const settings = fc.subarray(['ORIGIN', 'LOG_LEVEL', 'SOURCE_COMMIT'], { minLength: 1 });
     await fc.assert(
-      fc.property(fc.string({ unit: fc.constantFrom(...'0123456789abcdef'), minLength: 1, maxLength: 39 }), short => {
-        expect(() => loadWebEnv({ ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: short })).toThrow(ConfigError);
+      fc.property(site, settings, anyWord.filter(word => word !== 'local' && !LEVELS.includes(word)), (env, bad, value) => {
+        const error = thrownBy(() => loadWebEnv({ ...env, ...Object.fromEntries(bad.map(name => [name, value])) })) as ConfigError;
+        expect(error).toBeInstanceOf(ConfigError);
+        expect(error.name).toBe('ConfigError');
+        expect(error.issues.map(issue => issue.split(':')[0])).toEqual(bad);
+        expect(error.message).toBe(`Invalid environment: ${error.issues.join('; ')}`);
+      })
+    );
+  });
+
+  it('starts only with a full 40-character hex commit or local as build marker, and says so', async () => {
+    const affix = fc.stringMatching(/^[a-z0-9 ]{1,5}$/);
+    const other = fc.oneof(
+      hex(1, 39),
+      hex(41, 80),
+      fc.tuple(affix, anyCommit).map(parts => parts.join('')),
+      fc.tuple(anyCommit, affix).map(parts => parts.join('')),
+      fc.constantFrom('', 'LOCAL', 'Local'),
+      fc.string().filter(text => !/^(?:local|[a-fA-F0-9]{40})$/.test(text))
+    );
+    await fc.assert(
+      fc.property(site, anyCommit, other, (env, good, bad) => {
+        expect(loadWebEnv({ ...env, SOURCE_COMMIT: good }).SOURCE_COMMIT).toBe(good);
+        expect(sourceCommitOf({ SOURCE_COMMIT: good })).toBe(good);
+        expect(() => loadWebEnv({ ...env, SOURCE_COMMIT: bad })).toThrow('SOURCE_COMMIT: must be a full GitHub commit SHA or local');
+        expect(() => sourceCommitOf({ SOURCE_COMMIT: bad })).toThrow(ConfigError);
+        expect(() => loadWebEnv({ ...env, SOURCE_COMMIT: undefined })).toThrow(/^Invalid environment: SOURCE_COMMIT: /);
+        expect(() => sourceCommitOf({})).toThrow(ConfigError);
+      })
+    );
+  });
+
+  it('accepts only a bare http or https origin', async () => {
+    const scheme = fc.stringMatching(/^[a-z]{1,8}$/).filter(text => text !== 'http' && text !== 'https');
+    await fc.assert(
+      fc.property(site, fc.webUrl({ withQueryParameters: true, withFragments: true }), anyOrigin, scheme, (env, url, origin, other) => {
+        if (new URL(url).origin === url) expect(loadWebEnv({ ...env, ORIGIN: url }).ORIGIN).toBe(url);
+        else expect(() => loadWebEnv({ ...env, ORIGIN: url })).toThrow(/ORIGIN: must be a bare origin/);
+        expect(() => loadWebEnv({ ...env, ORIGIN: `${origin}/` })).toThrow(/bare origin/);
+        for (const refused of [origin.replace(/^https?/, other), `x${origin}`, undefined]) expect(() => loadWebEnv({ ...env, ORIGIN: refused })).toThrow(/ORIGIN/);
       })
     );
   });
 });
 
 describe('database URLs', () => {
-  const web = (url: string | undefined) => () => loadWebEnv({ ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: 'local', DATABASE_URL: url });
-  const verified = 'postgresql://app:secret@iqtraining-db:5432/iqtraining?sslmode=verify-full&sslrootcert=/etc/ssl/certs/db-ca.crt';
+  const load = (url: string | undefined) => () => loadWebEnv({ DATABASE_URL: url, ORIGIN: 'https://a.example', SOURCE_COMMIT: 'local' });
+  const accepted = (url: string) => expect(load(url)().DATABASE_URL).toBe(url);
 
-  it('accepts a verified TLS connection to any host', () => {
-    expect(web(verified)()).toMatchObject({ DATABASE_URL: verified });
-  });
-
-  it('accepts a plain connection only to this machine', () => {
-    for (const host of ['localhost', '127.0.0.1', '[::1]']) {
-      const url = `postgres://app:secret@${host}:5432/iqtraining?sslmode=disable`;
-      expect(web(url)().DATABASE_URL).toBe(url);
-    }
-    for (const host of ['iqtraining-db', '10.0.0.5', 'localhost.example', '127.0.0.2']) {
-      expect(web(`postgres://app:secret@${host}:5432/iqtraining?sslmode=disable`)).toThrow('DATABASE_URL: must use sslmode=verify-full with sslrootcert=<CA file>; sslmode=disable is allowed only for a database on this machine');
-    }
-  });
-
-  it('refuses an unverified connection to this machine unless TLS is explicitly disabled', () => {
-    for (const query of ['', '?sslmode=require', '?sslmode=prefer']) {
-      expect(web(`postgres://app:secret@127.0.0.1:5432/iqtraining${query}`)).toThrow(/DATABASE_URL: must use sslmode=verify-full/);
-    }
-  });
-
-  it('refuses every TLS mode that skips checking the server, and verify-full without a CA file', () => {
-    for (const query of ['', '?sslmode=require', '?sslmode=prefer', '?sslmode=verify-ca&sslrootcert=/ca.crt', '?sslmode=no-verify', '?sslmode=verify-full', '?sslmode=verify-full&sslrootcert=']) {
-      expect(web(`postgres://app:secret@iqtraining-db:5432/iqtraining${query}`)).toThrow(/DATABASE_URL: must use sslmode=verify-full/);
-    }
-  });
-
-  it('refuses any query setting other than sslmode and sslrootcert, naming it, since the driver would let it override what was checked', () => {
-    for (const key of ['host', 'hostaddr', 'port', 'user', 'password', 'dbname', 'options', 'uselibpqcompat', 'ssl', 'sslcert', 'sslkey', 'sslnegotiation']) {
-      expect(web(`${verified}&${key}=x`)).toThrow(`DATABASE_URL: must not set ${key}; only sslmode and sslrootcert are allowed`);
-    }
-    expect(web('postgres://app:secret@127.0.0.1/x?sslmode=disable&host=remote.example')).toThrow('DATABASE_URL: must not set host; only sslmode and sslrootcert are allowed');
-  });
-
-  it('never repeats part of a password that an unescaped ? pushed into the query', () => {
-    for (const rest of ['hunter2@db.example/iq', 'hunter=2@db.example/iq', 'hunter&x@db.example/iq']) {
-      let message = '';
-      try {
-        web(`postgres://app:50?${rest}`)();
-      } catch (error) {
-        message = (error as Error).message;
-      }
-      expect(message).toContain('DATABASE_URL: must percent-encode ? in the role and password as %3F');
-      expect(message).not.toContain('hunter');
-    }
-  });
-
-  it('refuses a URL without a database name', () => {
-    expect(web('postgres://app:secret@127.0.0.1:5432?sslmode=disable')).toThrow('DATABASE_URL: must name the database');
-    expect(web('postgres://app:secret@127.0.0.1:5432/?sslmode=disable')).toThrow('DATABASE_URL: must name the database');
-    expect(web('postgres://app:secret@127.0.0.1:5432/x?sslmode=disable')().DATABASE_URL).toBe('postgres://app:secret@127.0.0.1:5432/x?sslmode=disable');
-  });
-
-  it('refuses a role, password or database with a bare % or an escape that is not UTF-8, which the driver could not decode', () => {
-    for (const url of ['postgres://a%zz:secret@127.0.0.1/cs?sslmode=disable', 'postgres://app:50%off@127.0.0.1/cs?sslmode=disable', 'postgres://app:secret@127.0.0.1/c%s?sslmode=disable', 'postgres://a%FF:secret@127.0.0.1/cs?sslmode=disable', 'postgres://app:x%C3@127.0.0.1/cs?sslmode=disable', 'postgres://app:secret@127.0.0.1/c%FFs?sslmode=disable']) {
-      expect(web(url)).toThrow('DATABASE_URL: must percent-encode the role, password and database as UTF-8, writing % as %25');
-    }
-    expect(web('postgres://app:caf%C3%A9@127.0.0.1/cs?sslmode=disable')().DATABASE_URL).toBe('postgres://app:caf%C3%A9@127.0.0.1/cs?sslmode=disable');
-    expect(web('postgres://app:a%2fB%2F%40@127.0.0.1/cs?sslmode=disable')().DATABASE_URL).toBe('postgres://app:a%2fB%2F%40@127.0.0.1/cs?sslmode=disable');
-    expect(web('postgres://app:50%25off@127.0.0.1/cs?sslmode=disable')().DATABASE_URL).toBe('postgres://app:50%25off@127.0.0.1/cs?sslmode=disable');
-  });
-
-  it('refuses a repeated sslmode or sslrootcert, since the driver would use the last one', () => {
-    expect(web(`${verified}&sslmode=disable`)).toThrow('DATABASE_URL: must set sslmode only once');
-    expect(web(`${verified}&sslrootcert=`)).toThrow('DATABASE_URL: must set sslrootcert only once');
-  });
-
-  it('refuses a URL without a role or password, or that is not Postgres', () => {
-    expect(web('postgres://iqtraining-db:5432/iqtraining?sslmode=verify-full&sslrootcert=/ca.crt')).toThrow('DATABASE_URL: must name the database role and its password');
-    expect(web('postgres://app@127.0.0.1:5432/iqtraining?sslmode=disable')).toThrow('DATABASE_URL: must name the database role and its password');
-    expect(web('postgres://:secret@127.0.0.1:5432/iqtraining?sslmode=disable')).toThrow('DATABASE_URL: must name the database role and its password');
-    expect(web('mysql://app:secret@127.0.0.1/iqtraining?sslmode=disable')).toThrow(/DATABASE_URL/);
-    expect(web(undefined)).toThrow(/DATABASE_URL/);
-  });
-
-  it('validates the migration and setup connections the same way', () => {
-    expect(loadMigrationEnv({ MIGRATION_DATABASE_URL: verified })).toEqual({ MIGRATION_DATABASE_URL: verified, LOG_LEVEL: 'debug' });
-    expect(() => loadMigrationEnv({ MIGRATION_DATABASE_URL: 'postgres://o:p@db/x?sslmode=require' })).toThrow(/^Invalid environment: MIGRATION_DATABASE_URL: /);
-    expect(loadSetupEnv({ DATABASE_SETUP_URL: verified, MIGRATION_DATABASE_URL: verified, DATABASE_URL: LOCAL_DB })).toEqual({ DATABASE_SETUP_URL: verified, MIGRATION_DATABASE_URL: verified, DATABASE_URL: LOCAL_DB, LOG_LEVEL: 'debug' });
-    expect(() => loadMigrationEnv({ MIGRATION_DATABASE_URL: verified, LOG_LEVEL: 'bogus' })).toThrow(/^Invalid environment: LOG_LEVEL: /);
-    expect(() => loadSetupEnv({ DATABASE_SETUP_URL: verified, MIGRATION_DATABASE_URL: verified, DATABASE_URL: LOCAL_DB, LOG_LEVEL: 'bogus' })).toThrow(/^Invalid environment: LOG_LEVEL: /);
-    expect(() => loadSetupEnv({})).toThrow(/DATABASE_SETUP_URL.*MIGRATION_DATABASE_URL.*DATABASE_URL/);
-  });
-});
-
-describe('loadInviteEnv', () => {
-  it('needs the site and the database, and nothing about the build', () => {
-    expect(loadInviteEnv({ ...db, ORIGIN: 'https://iqtraining.example' })).toEqual({ ...db, ORIGIN: 'https://iqtraining.example', LOG_LEVEL: 'debug' });
-    expect(() => loadInviteEnv({ LOG_LEVEL: 'bogus' })).toThrow(/LOG_LEVEL.*ORIGIN.*DATABASE_URL/);
-  });
-});
-
-describe('loadReportEnv', () => {
-  it('needs the database and nothing else', () => {
-    expect(loadReportEnv(db)).toEqual({ ...db, LOG_LEVEL: 'debug' });
-    expect(() => loadReportEnv({ LOG_LEVEL: 'bogus' })).toThrow(/LOG_LEVEL.*DATABASE_URL/);
-  });
-});
-
-describe('parseEnv', () => {
-  it('names nested settings by their dotted path and root problems as (root)', () => {
-    expect(() => parseEnv(z.object({ a: z.object({ b: z.string() }) }), { a: undefined })).toThrow(/^Invalid environment: a: /);
-    expect(() => parseEnv(z.object({ a: z.object({ b: z.string() }) }), { a: {} as unknown as string })).toThrow(/a\.b: /);
-    expect(() => parseEnv(z.object({}).refine(() => false, 'never valid'), {})).toThrow('(root): never valid');
-  });
-});
-
-describe('logLevelOf', () => {
-  it('returns each pino level, debug when unset, and undefined for anything else', async () => {
-    for (const level of ['fatal', 'error', 'warn', 'info', 'debug', 'trace']) expect(logLevelOf({ LOG_LEVEL: level })).toBe(level);
-    expect(logLevelOf({})).toBe('debug');
+  it('accepts a verified TLS connection to any host, and a plain one only to this machine', async () => {
     await fc.assert(
-      fc.property(fc.string().filter(value => !['fatal', 'error', 'warn', 'info', 'debug', 'trace'].includes(value)), value => {
-        expect(logLevelOf({ LOG_LEVEL: value })).toBeUndefined();
+      fc.property(anyVerified, anyLocal, urlTo(anyRemoteHost, fc.constant('?sslmode=disable')), (verified, local, plain) => {
+        accepted(verified);
+        accepted(local);
+        expect(load(plain)).toThrow(`DATABASE_URL: ${TLS_RULE}`);
+      })
+    );
+  });
+
+  it('refuses every TLS mode that skips checking the server, and verify-full without a CA file, on any host', async () => {
+    const query = fc.oneof(
+      fc.constantFrom('', '?sslmode=require', '?sslmode=prefer', '?sslmode=no-verify', '?sslmode=verify-full', '?sslmode=verify-full&sslrootcert='),
+      fc.constantFrom('require', 'prefer', 'verify-ca', 'no-verify', 'allow').map(mode => `?sslmode=${mode}&sslrootcert=/ca.crt`),
+      anyWord.filter(mode => mode !== 'disable').map(mode => `?sslmode=${mode}`)
+    );
+    await fc.assert(
+      fc.property(urlTo(fc.oneof(anyRemoteHost, fc.constantFrom(...LOCAL_HOSTS)), query), url => {
+        expect(load(url)).toThrow(/DATABASE_URL: must use sslmode=verify-full/);
+      })
+    );
+  });
+
+  it('refuses any query setting other than sslmode and sslrootcert, since the driver would let it override what was checked', async () => {
+    const known = fc.constantFrom('host', 'hostaddr', 'port', 'user', 'password', 'dbname', 'options', 'uselibpqcompat', 'ssl', 'sslcert', 'sslkey', 'sslnegotiation');
+    await fc.assert(
+      fc.property(anyDatabase, known, anyWord, anyWord, (url, key, unknown, value) => {
+        expect(load(`${url}&${key}=${value}`)).toThrow(`DATABASE_URL: must not set ${key}; only sslmode and sslrootcert are allowed`);
+        expect(load(`${url}&x-${unknown}=${value}`)).toThrow('DATABASE_URL: must percent-encode ? in the role and password as %3F');
+      })
+    );
+  });
+
+  it('never repeats part of a password that an unescaped ? pushed into the query', async () => {
+    const rest = fc.array(fc.constantFrom('hunter', '=', '&', '-'), { maxLength: 6 }).map(parts => `hunter${parts.join('')}`);
+    await fc.assert(
+      fc.property(fc.nat(65_535), rest, (start, after) => {
+        const { message } = thrownBy(load(`postgres://app:${start}?${after}@db.example/iq`));
+        expect(message).toContain('DATABASE_URL: must percent-encode ? in the role and password as %3F');
+        expect(message).not.toContain('hunter');
+      })
+    );
+  });
+
+  it('refuses a URL without a role, password or database, or that is not Postgres', async () => {
+    await fc.assert(
+      fc.property(anyWord, anyWord, anyWord, fc.constantFrom('mysql', 'http', 'postgresqlx', 'xpostgres'), (role, password, database, scheme) => {
+        const tail = `@127.0.0.1:5432/${database}?sslmode=disable`;
+        accepted(`postgres://${role}:${password}${tail}`);
+        for (const who of [role, `:${password}`]) expect(load(`postgres://${who}${tail}`)).toThrow('DATABASE_URL: must name the database role and its password');
+        expect(load(`postgres://127.0.0.1:5432/${database}?sslmode=disable`)).toThrow('DATABASE_URL: must name the database role and its password');
+        for (const path of ['', '/']) expect(load(`postgres://${role}:${password}@127.0.0.1:5432${path}?sslmode=disable`)).toThrow('DATABASE_URL: must name the database');
+        expect(load(`${scheme}://${role}:${password}${tail}`)).toThrow(/DATABASE_URL/);
+        expect(load(undefined)).toThrow(/DATABASE_URL/);
+      })
+    );
+  });
+
+  it('refuses a bare % or an escape that is not UTF-8, which the driver could not decode, and takes every other', async () => {
+    const broken = fc.constantFrom('%zz', '%off', '%', '%FF', '%C3', '%E2%82');
+    const part = fc.string({ unit: 'grapheme', minLength: 1, maxLength: 12 }).filter(text => text !== '.' && text !== '..');
+    const urlOf = ([role, password, database]: string[]) => `postgres://${role}:${password}@127.0.0.1/${database}?sslmode=disable`;
+    await fc.assert(
+      fc.property(fc.tuple(part, part, part), fc.nat(2), broken, anyWord, (parts, at, escape, word) => {
+        const escaped = parts.map(encodeURIComponent);
+        accepted(urlOf(escaped));
+        expect(load(urlOf(escaped.with(at, `${word}${escape}`)))).toThrow('DATABASE_URL: must percent-encode the role, password and database as UTF-8, writing % as %25');
+      })
+    );
+  });
+
+  it('refuses a repeated sslmode or sslrootcert, since the driver would use the last one', async () => {
+    await fc.assert(
+      fc.property(anyVerified, fc.constantFrom('sslmode', 'sslrootcert'), fc.oneof(anyWord, fc.constantFrom('', 'disable')), (url, key, value) => {
+        expect(load(`${url}&${key}=${value}`)).toThrow(`DATABASE_URL: must set ${key} only once`);
+      })
+    );
+  });
+
+  it('validates the migration and setup connections the same way', async () => {
+    await fc.assert(
+      fc.property(anyVerified, anyLocal, urlTo(anyRemoteHost, fc.constant('?sslmode=require')), fc.option(anyLevel, { nil: undefined }), (verified, local, unverified, level) => {
+        const settings = { LOG_LEVEL: level };
+        const set = { DATABASE_SETUP_URL: verified, MIGRATION_DATABASE_URL: verified, DATABASE_URL: local };
+        const logged = { LOG_LEVEL: level ?? 'debug' };
+        expect(loadMigrationEnv({ ...settings, MIGRATION_DATABASE_URL: verified })).toEqual({ ...logged, MIGRATION_DATABASE_URL: verified });
+        expect(loadSetupEnv({ ...settings, ...set })).toEqual({ ...logged, ...set });
+        expect(() => loadMigrationEnv({ MIGRATION_DATABASE_URL: unverified })).toThrow(/^Invalid environment: MIGRATION_DATABASE_URL: /);
+        expect(() => loadMigrationEnv({ MIGRATION_DATABASE_URL: verified, LOG_LEVEL: 'bogus' })).toThrow(/^Invalid environment: LOG_LEVEL: /);
+        for (const name of Object.keys(set)) expect(() => loadSetupEnv({ ...set, [name]: unverified })).toThrow(new RegExp(`^Invalid environment: ${name}: `));
+        expect(() => loadSetupEnv({})).toThrow(/DATABASE_SETUP_URL.*MIGRATION_DATABASE_URL.*DATABASE_URL/);
       })
     );
   });
 });
 
-describe('sourceCommitOf', () => {
-  it('accepts exactly what startup validation accepts', () => {
-    const upper = 'ABCDEF0123'.repeat(4);
-    expect(sourceCommitOf({ SOURCE_COMMIT: upper })).toBe(upper);
-    expect(sourceCommitOf({ SOURCE_COMMIT: 'local' })).toBe('local');
-    for (const value of [undefined, '', 'LOCAL', 'Local', 'g'.repeat(40)]) {
-      expect(() => sourceCommitOf({ SOURCE_COMMIT: value })).toThrow(ConfigError);
-      expect(() => loadWebEnv({ ...db, ORIGIN: 'https://a.example', SOURCE_COMMIT: value })).toThrow(ConfigError);
-    }
+describe('the settings of the commands', () => {
+  it('of an invite are the site and the database, and nothing about the build', async () => {
+    await fc.assert(
+      fc.property(anyDatabase, anyOrigin, (DATABASE_URL, ORIGIN) => {
+        expect(loadInviteEnv({ DATABASE_URL, ORIGIN })).toEqual({ DATABASE_URL, ORIGIN, LOG_LEVEL: 'debug' });
+        expect(() => loadInviteEnv({ LOG_LEVEL: 'bogus' })).toThrow(/LOG_LEVEL.*ORIGIN.*DATABASE_URL/);
+      })
+    );
+  });
+
+  it('of the report are the database and nothing else', async () => {
+    await fc.assert(
+      fc.property(anyDatabase, anyOrigin, (DATABASE_URL, ORIGIN) => {
+        expect(loadReportEnv({ DATABASE_URL, ORIGIN })).toEqual({ DATABASE_URL, LOG_LEVEL: 'debug' });
+        expect(() => loadReportEnv({ LOG_LEVEL: 'bogus' })).toThrow(/LOG_LEVEL.*DATABASE_URL/);
+      })
+    );
+  });
+});
+
+describe('parseEnv', () => {
+  it('names nested settings by their dotted path and root problems as (root)', async () => {
+    await fc.assert(
+      fc.property(anyWord, anyWord, anyWord, (outer, inner, problem) => {
+        const schema = z.object({ [outer]: z.object({ [inner]: z.string() }) });
+        expect(() => parseEnv(schema, {})).toThrow(new RegExp(`^Invalid environment: ${outer}: `));
+        expect(() => parseEnv(schema, { [outer]: {} as unknown as string })).toThrow(`${outer}.${inner}: `);
+        expect(() => parseEnv(z.object({}).refine(() => false, problem), {})).toThrow(`(root): ${problem}`);
+      })
+    );
+  });
+});
+
+describe('logLevelOf', () => {
+  it('returns each pino level, debug when unset, and undefined for anything else', async () => {
+    await fc.assert(
+      fc.property(anyLevel, fc.string().filter(value => !LEVELS.includes(value)), (level, other) => {
+        expect(logLevelOf({ LOG_LEVEL: level })).toBe(level);
+        expect(logLevelOf({})).toBe('debug');
+        expect(logLevelOf({ LOG_LEVEL: other })).toBeUndefined();
+      })
+    );
   });
 });

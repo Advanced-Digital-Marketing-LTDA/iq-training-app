@@ -1,44 +1,61 @@
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
-import type { Comparison } from './experimental/comparison.js';
-import type { Match } from './outside-tests/match.js';
+import type { Comparison, Look } from './experimental/comparison.js';
+import type { Match, Shown } from './outside-tests/match.js';
 import { sayReport } from './report.js';
 
-const lead = { points: 4.26, low: 1.04, high: 7.48 };
-const none: Match = { level: { people: 3, finding: null }, gain: { people: 0, finding: null } };
-
-it('tells how many people are missing while there are too few', () => {
-  expect(sayReport({ finishers: 12, looks: [], nextLook: 300 }, none).split('\n')).toEqual([
-    'Experimental exercises',
-    '12 users who trained have come to the end of 12 weeks. The next comparison comes at 300.',
-    '',
-    'Outside IQ tests',
-    'Level at the first check: 3 of the 100 people needed.',
-    'Average gain after 12 weeks or more: 0 of the 100 people needed.'
-  ]);
+const value = fc.double({ min: -200, max: 200, noNaN: true });
+const points = fc.record({ points: value, low: value, high: value });
+const count = fc.nat(100_000);
+const look: fc.Arbitrary<Look> = fc.record({ users: count, lead: points, better: fc.constantFrom('n-back' as const, 'relational' as const, null) });
+const comparison: fc.Arbitrary<Comparison> = fc.record({ finishers: count, looks: fc.array(look, { maxLength: 2 }), nextLook: fc.option(count) });
+const shown = <Finding>(finding: fc.Arbitrary<Finding>): fc.Arbitrary<Shown<Finding>> => fc.record({ people: count, finding: fc.option(finding) });
+const match: fc.Arbitrary<Match> = fc.record({
+  level: shown(fc.record({ base: value, perPoint: value, correlation: fc.double({ min: -1, max: 1, noNaN: true }), within: value })),
+  gain: shown(fc.record({ appPoints: value, outside: points }))
 });
 
-it('gives each result with its range', () => {
-  const comparison: Comparison = {
-    finishers: 1000,
-    looks: [
-      { users: 300, lead: { points: -0.04, low: -3, high: 2.92 }, better: null },
-      { users: 1000, lead, better: 'n-back' }
-    ],
-    nextLook: null
-  };
-  const match: Match = {
-    level: { people: 140, finding: { base: 80.04, perPoint: 0.756, correlation: 0.702, within: 14.96 } },
-    gain: { people: 101, finding: { appPoints: 9.96, outside: { points: 3.14, low: 1.06, high: 5.22 } } }
-  };
-  expect(sayReport(comparison, match).split('\n')).toEqual([
-    'Experimental exercises',
-    '1000 users who trained have come to the end of 12 weeks.',
-    'First 300 users: No clear difference. N-back minus relational reasoning, six weeks of each: 0.0 points, range -3.0 to 2.9.',
-    'First 1000 users: N-back adds more to the score. N-back minus relational reasoning, six weeks of each: 4.3 points, range 1.0 to 7.5.',
-    '',
-    'Outside IQ tests',
-    'Level at the first check: outside score = 80.0 + 0.76 x level in points. Correlation 0.70. 95 of 100 people are within 15.0 IQ points of it. (140 people)',
-    'Average gain after 12 weeks or more: 10.0 points in the app went with 3.1 IQ points outside, range 1.1 to 5.2. Taking an IQ test twice raises its score too. (101 people)'
-  ]);
-  expect(sayReport({ ...comparison, looks: [{ users: 300, lead, better: 'relational' }] }, match)).toContain('First 300 users: Relational reasoning adds more to the score.');
+/** The numbers with a decimal point in a line, in order. */
+const decimals = (line: string) => (line.match(/-?\d+\.\d+/g) ?? []).map(Number);
+const whole = (line: string) => (line.match(/(?<![.\d])\d+(?!\.?\d)/g) ?? []).map(Number);
+function expectNear(said: number[], exact: number[], places: number[]) {
+  expect(said).toHaveLength(exact.length);
+  said.forEach((each, i) => expect(Math.abs(each - exact[i]!)).toBeLessThanOrEqual(0.5 / 10 ** places[i]! + 1e-9));
+}
+
+it('gives every number that the users show together, each result with its range, and how many people are missing', async () => {
+  await fc.assert(
+    fc.property(comparison, match, (compared, matched) => {
+      const text = sayReport(compared, matched);
+      const lines = text.split('\n');
+      expect(text).not.toMatch(/-0\.0+(?!\d)/);
+      expect(lines).toHaveLength(compared.looks.length + 6);
+      expect(whole(lines[1]!)[0]).toBe(compared.finishers);
+      expect(lines[1]!.includes('next comparison')).toBe(compared.nextLook !== null);
+      if (compared.nextLook !== null) expect(whole(lines[1]!).at(-1)).toBe(compared.nextLook);
+
+      compared.looks.forEach(({ users, lead, better }, i) => {
+        const line = lines[2 + i]!;
+        expect(line.startsWith(`First ${users} users: `)).toBe(true);
+        expect(/No clear difference/.test(line)).toBe(better === null);
+        expect(/N-back adds more/.test(line)).toBe(better === 'n-back');
+        expect(/Relational reasoning adds more/.test(line)).toBe(better === 'relational');
+        expectNear(decimals(line), [lead.points, lead.low, lead.high], [1, 1, 1]);
+      });
+
+      const [level, gain] = lines.slice(-2) as [string, string];
+      for (const [line, { people, finding }] of [[level, matched.level], [gain, matched.gain]] as const) {
+        expect(whole(line)).toContain(people);
+        expect(/of the \d+ people needed/.test(line)).toBe(finding === null);
+      }
+      if (matched.level.finding) {
+        const { base, perPoint, correlation, within } = matched.level.finding;
+        expectNear(decimals(level), [base, perPoint, correlation, within], [1, 2, 2, 1]);
+      }
+      if (matched.gain.finding) {
+        const { appPoints, outside } = matched.gain.finding;
+        expectNear(decimals(gain), [appPoints, outside.points, outside.low, outside.high], [1, 1, 1, 1]);
+      }
+    })
+  );
 });

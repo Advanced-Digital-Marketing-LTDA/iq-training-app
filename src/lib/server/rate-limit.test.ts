@@ -8,84 +8,94 @@ function limiterAt(limits: { perClient: number; total: number; windowMs: number 
   return { clock, allow: rateLimiter(limits, () => clock.now) };
 }
 
+const perClient = fc.integer({ min: 1, max: 10 });
+const windowMs = fc.integer({ min: 2, max: 100_000 });
+const anyNetwork = fc.array(fc.integer({ min: 1, max: 0xffff }), { minLength: 4, maxLength: 4 });
+const anyHost = fc.array(fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 0xffff })), { minLength: 4, maxLength: 4 });
+const ipv6 = (groups: number[]) => groups.map(group => group.toString(16)).join(':');
+/** The same address, written in other ways. */
+const written = (address: string) => [address, address.toUpperCase(), new URL(`http://[${address}]`).hostname.slice(1, -1), address.split(':').map(group => group.padStart(4, '0')).join(':')];
+const times = (allow: (address: string) => boolean, address: string, count: number) => Array.from({ length: count }, () => allow(address));
+
 describe('rateLimiter', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('starts a new window by the real clock when it is given none', () => {
-    vi.useFakeTimers({ toFake: ['performance'] });
-    const allow = rateLimiter({ perClient: 1, total: 100, windowMs: 60_000 });
-    expect([allow('a'), allow('a')]).toEqual([true, false]);
-    vi.advanceTimersByTime(59_999);
-    expect(allow('a')).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(allow('a')).toBe(true);
+  it('starts a new window by the real clock when it is given none', async () => {
+    await fc.assert(
+      fc.property(windowMs, fc.ipV4(), (window, address) => {
+        vi.useFakeTimers({ toFake: ['performance'] });
+        const allow = rateLimiter({ perClient: 1, total: 100, windowMs: window });
+        expect(times(allow, address, 2)).toEqual([true, false]);
+        vi.advanceTimersByTime(window - 1);
+        expect(allow(address)).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(allow(address)).toBe(true);
+        vi.useRealTimers();
+      })
+    );
   });
 
-  it('allows each client its limit, then refuses it until the window ends', () => {
-    const { clock, allow } = limiterAt({ perClient: 2, total: 100, windowMs: 1_000 });
-    expect([allow('a'), allow('a'), allow('a'), allow('b')]).toEqual([true, true, false, true]);
-    clock.now += 999;
-    expect(allow('a')).toBe(false);
-    clock.now += 1;
-    expect([allow('a'), allow('a'), allow('a')]).toEqual([true, true, false]);
+  it('allows each client its limit, and again once the window that began with the first request after the last one ends', async () => {
+    await fc.assert(
+      fc.property(perClient, windowMs, fc.nat(1_000_000), fc.uniqueArray(fc.ipV4(), { minLength: 2, maxLength: 2 }), (limit, window, idle, [one, other]) => {
+        const { clock, allow } = limiterAt({ perClient: limit, total: 1000, windowMs: window });
+        const allowedAll = [...new Array<boolean>(limit).fill(true), false];
+        for (const wait of [idle, window + idle]) {
+          clock.now += wait;
+          expect(times(allow, one!, limit + 1)).toEqual(allowedAll);
+          expect(allow(other!)).toBe(true);
+          clock.now += window - 1;
+          expect(allow(one!)).toBe(false);
+          clock.now -= window - 1;
+        }
+        clock.now += window;
+        expect(allow(one!)).toBe(true);
+      })
+    );
   });
 
-  it('counts the addresses that one IPv6 network gives out as one client, and IPv4 addresses each on their own', () => {
+  it('counts the addresses that one IPv6 network gives out as one client, and IPv4 addresses each on their own', async () => {
     const sameClient = (one: string, other: string) => {
       const { allow } = limiterAt({ perClient: 1, total: 100, windowMs: 1_000 });
       return allow(one) && !allow(other);
     };
-    expect(sameClient('2001:db8:1:2::1', '2001:0DB8:1:2:aaaa:bbbb:cccc:dddd')).toBe(true);
-    expect(sameClient('2001:db8:1:2::1', '2001:db8:1:3::1')).toBe(false);
-    expect(sameClient('2001:db8::1', '2001:db8:0:0:5::')).toBe(true);
-    expect(sameClient('2001:db8::1:0:0:0:1', '2001:db8:0:1::1')).toBe(true);
-    expect(sameClient('2001:db8::1', '2001:db8:0:1::1')).toBe(false);
-    expect(sameClient('::ffff:192.0.2.1', '::ffff:192.0.2.2')).toBe(false);
-    expect(sameClient('::FFFF:192.0.2.1', '192.0.2.1')).toBe(true);
-    expect(sameClient('192.0.2.1', '192.0.2.2')).toBe(false);
-    expect(sameClient('::ffff:c000:201', '192.0.2.1')).toBe(true);
-    expect(sameClient('::ffff:198.51.100.1', '::ffff:c633:6401')).toBe(true);
-    expect(sameClient('::ffff:c000:201', '::ffff:c000:202')).toBe(false);
-    expect(sameClient('0:0:0:0:0:ffff:192.0.2.1', '192.0.2.1')).toBe(true);
-    expect(sameClient('::ffff:1:0:0:0:0', '::ffff:2:0:0:0:0')).toBe(false);
+    const inOneForm = (address: string) => written(address)[2]!;
+    await fc.assert(
+      fc.property(anyNetwork, anyNetwork, anyHost, anyHost, fc.nat(3), fc.uniqueArray(fc.ipV4(), { minLength: 2, maxLength: 2 }), (network, otherNetwork, host, otherHost, form, [ip, otherIp]) => {
+        expect(sameClient(ipv6([...network, ...host]), written(ipv6([...network, ...otherHost]))[form]!)).toBe(true);
+        expect(sameClient(ipv6([...network, ...host]), written(ipv6([...otherNetwork, ...host]))[form]!)).toBe(inOneForm(ipv6([...network, 0, 0, 0, 0])) === inOneForm(ipv6([...otherNetwork, 0, 0, 0, 0])));
+        for (const mapped of [`::ffff:${ip}`, `::FFFF:${ip}`, new URL(`http://[::ffff:${ip}]`).hostname.slice(1, -1), `0:0:0:0:0:ffff:${ip}`]) {
+          expect(sameClient(ip!, mapped)).toBe(true);
+          expect(sameClient(mapped, `::ffff:${otherIp}`)).toBe(false);
+        }
+        expect(sameClient(ip!, otherIp!)).toBe(false);
+      })
+    );
   });
 
-  it('starts the next window when the first request after the last one arrives', () => {
-    const { clock, allow } = limiterAt({ perClient: 1, total: 100, windowMs: 1_000 });
-    expect(allow('a')).toBe(true);
-    clock.now += 2_500;
-    expect(allow('a')).toBe(true);
-    clock.now += 999;
-    expect(allow('a')).toBe(false);
-  });
-
-  it('starts the first window at the first request, however long after the limiter was made', () => {
-    const { clock, allow } = limiterAt({ perClient: 1, total: 100, windowMs: 1_000 });
-    clock.now += 900;
-    expect(allow('a')).toBe(true);
-    clock.now += 999;
-    expect(allow('a')).toBe(false);
-    clock.now += 1;
-    expect(allow('a')).toBe(true);
-  });
-
-  it('refuses every client once the total is used, and lets a refused client use none of it', () => {
-    const { clock, allow } = limiterAt({ perClient: 1, total: 2, windowMs: 1_000 });
-    expect([allow('a'), allow('a'), allow('b'), allow('c')]).toEqual([true, false, true, false]);
-    clock.now += 1_000;
-    expect(allow('c')).toBe(true);
+  it('refuses every client once the total is used, and lets a refused client use none of it', async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 2, max: 20 }), windowMs, fc.integer({ min: 1, max: 30 }), (total, window, extra) => {
+        const { clock, allow } = limiterAt({ perClient: 1, total, windowMs: window });
+        expect(times(allow, 'first', 1 + extra)).toEqual([true, ...new Array<boolean>(extra).fill(false)]);
+        const others = Array.from({ length: total }, (_, i) => allow(`client ${i}`));
+        expect(others).toEqual([...new Array<boolean>(total - 1).fill(true), false]);
+        clock.now += window;
+        expect(allow(`client ${total - 1}`)).toBe(true);
+      })
+    );
   });
 
   it('never allows more than either limit in one window, for any order of clients', async () => {
     await fc.assert(
-      fc.property(fc.integer({ min: 1, max: 5 }), fc.integer({ min: 1, max: 20 }), fc.array(fc.constantFrom('a', 'b', 'c', 'd', 'e')), (perClient, total, clients) => {
-        const { allow } = limiterAt({ perClient, total, windowMs: 1_000 });
+      fc.property(fc.integer({ min: 1, max: 5 }), fc.integer({ min: 1, max: 20 }), fc.array(fc.constantFrom('a', 'b', 'c', 'd', 'e')), (limit, total, clients) => {
+        const { allow } = limiterAt({ perClient: limit, total, windowMs: 1_000 });
         const allowed = clients.filter(client => allow(client));
-        const wanted = ['a', 'b', 'c', 'd', 'e'].map(name => Math.min(perClient, clients.filter(client => client === name).length));
+        const wanted = ['a', 'b', 'c', 'd', 'e'].map(name => Math.min(limit, clients.filter(client => client === name).length));
         expect(allowed).toHaveLength(Math.min(total, wanted.reduce((sum, count) => sum + count, 0)));
-        for (const name of ['a', 'b', 'c', 'd', 'e']) expect(allowed.filter(client => client === name).length).toBeLessThanOrEqual(perClient);
+        for (const name of ['a', 'b', 'c', 'd', 'e']) expect(allowed.filter(client => client === name).length).toBeLessThanOrEqual(limit);
       })
     );
   });

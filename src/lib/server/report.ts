@@ -4,7 +4,9 @@ import { type GainMatch, type LevelMatch, type Match, PEOPLE_NEEDED, type Shown 
 
 const NAMES: Record<Exercise, string> = { 'n-back': 'N-back', relational: 'Relational reasoning' };
 
-const oneDecimal = (value: number) => (Math.round(value * 10) / 10 + 0).toFixed(1);
+/** The number with this many decimals, and never as -0. */
+const inDecimals = (value: number, places: number) => (Math.round(value * 10 ** places) / 10 ** places + 0).toFixed(places);
+const oneDecimal = (value: number) => inDecimals(value, 1);
 
 function sayLook({ users, lead, better }: Look): string {
   const verdict = better ? `${NAMES[better]} adds more to the score.` : 'No clear difference.';
@@ -17,7 +19,7 @@ function sayFinding<Finding>(what: string, { people, finding }: Shown<Finding>, 
 }
 
 const sayLevel = ({ base, perPoint, correlation, within }: LevelMatch) =>
-  `outside score = ${oneDecimal(base)} + ${perPoint.toFixed(2)} x level in points. Correlation ${correlation.toFixed(2)}. 95 of 100 people are within ${oneDecimal(within)} IQ points of it.`;
+  `outside score = ${oneDecimal(base)} + ${inDecimals(perPoint, 2)} x level in points. Correlation ${inDecimals(correlation, 2)}. 95 of 100 people are within ${oneDecimal(within)} IQ points of it.`;
 
 const sayGain = ({ appPoints, outside }: GainMatch) => `${oneDecimal(appPoints)} points in the app went with ${oneDecimal(outside.points)} IQ points outside, range ${oneDecimal(outside.low)} to ${oneDecimal(outside.high)}. Taking an IQ test twice raises its score too.`;
 
