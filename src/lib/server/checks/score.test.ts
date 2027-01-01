@@ -30,49 +30,63 @@ const USERS = 40;
 const users = Array.from({ length: USERS }, (_, i) => String(i));
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
+const anyKey = fc.string();
+const anyAbility = fc.double({ min: 2, max: 9, noNaN: true });
+const anyAnswers = (isRight: fc.Arbitrary<boolean>) => fc.array(fc.record({ level: fc.integer({ min: 1, max: 10 }), isSealed: fc.constant(false), options: fc.integer({ min: 4, max: 8 }), isRight }), { minLength: 1, maxLength: 30 });
+
 describe('the trend over the checks', () => {
-  it('refuses checks it can’t score', () => {
-    const [first, second] = simulate('bad', () => 5, [0, 1]);
-    expect(() => trendOf([])).toThrow('No checks to score');
-    expect(() => trendOf([second!])).toThrow('The checks must start in week 0 and go up');
-    expect(() => trendOf([first!, second!, second!])).toThrow('The checks must start in week 0 and go up');
-    expect(() => trendOf([first!, { week: 1, answers: [] }])).toThrow('The check of week 1 has no answers');
+  it('refuses checks it can’t score, and answers that no ability explains', () => {
+    const anyCheck = fc.tuple(fc.integer({ min: 1, max: 30 }), anyAnswers(fc.boolean()));
+    fc.assert(
+      fc.property(anyAnswers(fc.boolean()), anyCheck, fc.integer({ min: 1, max: 10 }), (answers, [week, later], level) => {
+        const first = { week: 0, answers };
+        expect(() => trendOf([])).toThrow('No checks to score');
+        expect(() => trendOf([{ week, answers: later }])).toThrow('The checks must start in week 0 and go up');
+        expect(() => trendOf([first, { week, answers: later }, { week, answers: later }])).toThrow('The checks must start in week 0 and go up');
+        expect(() => trendOf([first, { week, answers: [] }])).toThrow(`The check of week ${week} has no answers`);
+        // With one option, even someone who knows nothing picks the right one.
+        expect(() => trendOf([{ week: 0, answers: [{ level, isSealed: false, options: 1, isRight: false }] }])).toThrow('No ability explains the answers');
+      }),
+      { numRuns: 10 }
+    );
   });
 
-  it.each([true, false])('stays within bounds when every answer is the same (right: %s)', isRight => {
-    const answers = Array.from({ length: 20 }, (_, i) => ({ level: 1 + (i % 10), isSealed: false, options: 5, isRight }));
-    const { ability, gain } = trendOf([{ week: 0, answers }, { week: 1, answers }]);
-    expect(isRight ? ability > 10 : ability < 1).toBe(true);
-    expect(gain!.points).toBe(0);
-    expect(gain!.low).toBeLessThan(-10);
-    expect(gain!.high).toBeGreaterThan(10);
+  it('stays within bounds when every answer is the same, and tells of no gain', () => {
+    const uniform = fc.boolean().chain(isRight => fc.tuple(fc.constant(isRight), fc.integer({ min: 2, max: 4 }).map(count => Array.from({ length: 10 * count }, (_, i) => ({ level: 1 + (i % 10), isSealed: false, options: 5, isRight })))));
+    fc.assert(
+      fc.property(uniform, fc.integer({ min: 1, max: 36 }), ([isRight, answers], week) => {
+        const { ability, gain } = trendOf([{ week: 0, answers }, { week, answers }]);
+        expect(isRight ? ability > 10 && ability < 14 : ability < 1 && ability > -3).toBe(true);
+        expect(gain!.points).toBe(0);
+        expect(gain!.low).toBeLessThan(-10);
+        expect(gain!.high).toBeGreaterThan(10);
+      }),
+      { numRuns: 10 }
+    );
   });
 
-  it('has a range as far below 0 as above it when two checks have the same answers', () => {
-    const { answers } = simulate('same twice', () => 5.5, [0])[0]!;
-    const { points, low, high } = trendOf([{ week: 0, answers }, { week: 1, answers }]).gain!;
-    expect(points).toBe(0);
-    expect(low).toBe(-high);
+  it('has a range as far below 0 as above it when two checks have the same answers, and no gain after one check', () => {
+    fc.assert(
+      fc.property(anyKey, anyAbility, fc.integer({ min: 1, max: 36 }), (key, ability, week) => {
+        const { answers } = simulate(key, () => ability, [0])[0]!;
+        const { points, low, high } = trendOf([{ week: 0, answers }, { week, answers }]).gain!;
+        expect(points).toBe(0);
+        expect(low).toBe(-high);
+        const one = trendOf([{ week: 0, answers }]);
+        expect([one.gain, one.checks.map(check => check.points)]).toEqual([null, [0]]);
+      }),
+      { numRuns: 10 }
+    );
   });
 
-  it('refuses answers that no ability explains', () => {
-    const answers = [{ level: 5, isSealed: false, options: 1, isRight: false }];
-    expect(() => trendOf([{ week: 0, answers }])).toThrow('No ability explains the answers');
-  });
-
-  it('has no gain to tell of after one check', () => {
-    const trend = trendOf(simulate('new', () => 6, [0]));
-    expect(trend.gain).toBeNull();
-    expect(trend.checks).toHaveLength(1);
-    expect(trend.checks[0]!.points).toBe(0);
-  });
-
-  it('never falls when a wrong answer in the last check turns right', async () => {
-    const checks = simulate('monotone', steady(5, 5), [0, 1]);
-    const wrong = [...checks[1]!.answers.keys()].filter(i => !checks[1]!.answers[i]!.isRight);
-    const base = trendOf(checks);
-    await fc.assert(
-      fc.property(fc.constantFrom(...wrong), i => {
+  it('never falls when a wrong answer in the last check turns right', () => {
+    fc.assert(
+      fc.property(anyKey, fc.nat(), (key, at) => {
+        const checks = simulate(key, steady(5, 5), [0, 1]);
+        const wrong = [...checks[1]!.answers.keys()].filter(i => !checks[1]!.answers[i]!.isRight);
+        fc.pre(wrong.length > 0);
+        const i = wrong[at % wrong.length]!;
+        const base = trendOf(checks);
         const better = trendOf([checks[0]!, { week: 1, answers: checks[1]!.answers.with(i, { ...checks[1]!.answers[i]!, isRight: true }) }]);
         expect(better.ability).toBeGreaterThan(base.ability);
         expect(better.gain!.points).toBeGreaterThanOrEqual(base.gain!.points);
@@ -81,11 +95,11 @@ describe('the trend over the checks', () => {
     );
   }, 180_000);
 
-  it('gives the same result whatever order the answers of a check are in, and in whole points', async () => {
-    const checks = simulate('order', steady(5, 10), [0, 1, 2]);
-    await fc.assert(
-      fc.property(fc.shuffledSubarray([...checks[0]!.answers.keys()], { minLength: checks[0]!.answers.length }), order => {
-        const trend = trendOf([{ week: 0, answers: order.map(i => checks[0]!.answers[i]!) }, ...checks.slice(1)]);
+  it('gives the same result whatever order the answers of a check are in, and in whole points', () => {
+    fc.assert(
+      fc.property(anyKey, fc.string(), (key, order) => {
+        const checks = simulate(key, steady(5, 10), [0, 1, 2]);
+        const trend = trendOf([{ week: 0, answers: createRandom(order).shuffle(checks[0]!.answers) }, ...checks.slice(1)]);
         expect(trend.gain).toEqual(trendOf(checks).gain);
         for (const value of Object.values(trend.gain!)) expect(Number.isInteger(value)).toBe(true);
       }),
@@ -129,12 +143,17 @@ describe('the trend over the checks', () => {
   });
 
   it('scores answers that contradict each other, however many there are', () => {
-    const many = (week: number, isRight: boolean) => ({ week, answers: Array.from({ length: 600 }, () => ({ level: 5, isSealed: true, options: 5, isRight })) });
-    const { ability, gain } = trendOf([many(0, false), many(6, true), many(12, false)]);
-    // The answers are the same at both ends, so there is no gain.
-    expect(gain!.points).toBe(0);
-    expect(ability).toBeGreaterThan(-3);
-    expect(ability).toBeLessThan(14);
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 10 }), fc.integer({ min: 100, max: 600 }), fc.boolean(), (level, count, isRight) => {
+        const many = (week: number, right: boolean) => ({ week, answers: Array.from({ length: count }, () => ({ level, isSealed: true, options: 5, isRight: right })) });
+        const { ability, gain } = trendOf([many(0, isRight), many(6, !isRight), many(12, isRight)]);
+        // The answers are the same at both ends, so there is no gain.
+        expect(gain!.points).toBe(0);
+        expect(ability).toBeGreaterThan(-3);
+        expect(ability).toBeLessThan(14);
+      }),
+      { numRuns: 5 }
+    );
   });
 
   it('recovers where a simulated user stands', () => {

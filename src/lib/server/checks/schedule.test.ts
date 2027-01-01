@@ -11,77 +11,49 @@ function take(weeks: number[], clearFrom = Number.POSITIVE_INFINITY): TakenCheck
   }
   return taken;
 }
-const longWeeks = (taken: TakenCheck[]) => taken.filter(({ isLong }) => isLong).map(({ week }) => week);
-const everyWeek = Array.from({ length: 60 }, (_, week) => week);
-const anyWeeks = fc.uniqueArray(fc.integer({ min: 1, max: 50 }), { maxLength: 50 }).map(weeks => [0, ...weeks.sort((a, b) => a - b)]);
-const LONG = [0, 6, 12, 18, 24, 30, 36];
+const anyWeeks = fc
+  .oneof(
+    fc.uniqueArray(fc.integer({ min: 1, max: 50 }), { maxLength: 50 }),
+    // Someone who misses few weeks, which random picks of weeks seldom give.
+    fc.uniqueArray(fc.integer({ min: 1, max: 50 }), { maxLength: 6 }).map(missed => Array.from({ length: 50 }, (_, i) => i + 1).filter(week => !missed.includes(week)))
+  )
+  .map(weeks => [0, ...weeks.sort((a, b) => a - b)]);
+const anyClearFrom = fc.option(fc.nat(50), { nil: undefined });
 
-describe('the next check', () => {
-  it('comes once a week for 36 weeks while no gain is clear, and is long every six weeks', () => {
-    const taken = take(everyWeek);
-    expect(taken.map(({ week }) => week)).toEqual(everyWeek.slice(0, 37));
-    expect(longWeeks(taken)).toEqual(LONG);
-    expect(nextCheck(36, taken, false)).toBeNull();
-    expect(nextCheck(59, taken, false)).toBeNull();
-  });
+/** The long checks of someone who comes in these weeks: one every six weeks, made up for within three weeks. The one of week 36 can be made up for any time. */
+const longWeeksIn = (weeks: number[]) =>
+  [0, 6, 12, 18, 24, 30, 36].map(from => ({ from, week: weeks.find(week => week >= from && (from === 36 || week <= from + (from === 0 ? 0 : 3))) })).filter(long => long.week !== undefined) as { from: number; week: number }[];
 
-  it.each([
-    [0, 12],
-    [12, 12],
-    [13, 18],
-    [20, 24],
-    [30, 30]
-  ])('does not come any more once the gain is clear in a long check from week 12 on: clear from week %s, the last is in week %s', (clearFrom, last) => {
-    expect(take(everyWeek, clearFrom).at(-1)).toEqual({ week: last, isLong: true });
-  });
-
-  it('is the one of next week when this week’s is taken', () => {
-    expect(nextCheck(3, take([0, 1, 2, 3]), false)).toEqual({ week: 4, isLong: false });
-    expect(nextCheck(5, take([0, 5]), false)).toEqual({ week: 6, isLong: true });
-  });
-
-  it('is long as soon as a missed long check can be made up for', () => {
-    const taken = take([0, 5, 8, 9, 14, 15]);
-    expect(longWeeks(taken)).toEqual([0, 8, 14]);
-    expect(taken.map(({ week }) => week)).toEqual([0, 5, 8, 9, 14, 15]);
-    // The one made up for ends the program just as well.
-    expect(take([0, 5, 8, 9, 14, 15], 14).at(-1)).toEqual({ week: 14, isLong: true });
-  });
-
-  it('is not long when a missed long check would come close to the next one, unless none comes after', () => {
-    expect(longWeeks(take([0, 9, 12]))).toEqual([0, 9, 12]);
-    expect(longWeeks(take([0, 10, 11, 12]))).toEqual([0, 12]);
-    expect(longWeeks(take([0, 16, 17, 18]))).toEqual([0, 18]);
-    expect(longWeeks(take([0, 45]))).toEqual([0, 45]);
-  });
-
-  it('is long in week 0 and at most once for every six weeks', async () => {
-    await fc.assert(
-      fc.property(anyWeeks, weeks => {
-        const within = LONG.map(from => weeks.find(week => week >= from && (from === 36 || week <= from + (from === 0 ? 0 : 3))));
-        expect(longWeeks(take(weeks))).toEqual(within.filter(week => week !== undefined));
-      })
+describe('the checks over the weeks', () => {
+  it('are one in every week the user comes, long every six weeks, until a long one from week 12 on shows a clear gain or week 36 has its own', () => {
+    fc.assert(
+      fc.property(anyWeeks, anyClearFrom, (weeks, clearFrom) => {
+        const long = longWeeksIn(weeks);
+        const end = long.find(({ week }) => week >= 12 && (week >= (clearFrom ?? Number.POSITIVE_INFINITY) || week >= 36))?.week ?? Number.POSITIVE_INFINITY;
+        const taken = take(weeks, clearFrom);
+        expect(taken.map(({ week }) => week)).toEqual(weeks.filter(week => week <= end));
+        expect(taken.filter(({ isLong }) => isLong).map(({ week }) => week)).toEqual(long.map(({ week }) => week).filter(week => week <= end));
+      }),
+      { numRuns: 500 }
     );
   });
 
-  it('is never in the past or in a week that has one', async () => {
-    await fc.assert(
+  it('are never in the past or in a week that has one, and come next week once this week’s is taken', () => {
+    fc.assert(
       fc.property(anyWeeks, fc.nat(5), (weeks, later) => {
         const taken = take(weeks);
-        const now = weeks.at(-1)! + later;
+        const now = taken.at(-1)!.week + later;
         const next = nextCheck(now, taken, false);
-        if (!next) return;
-        expect(next.week).toBeGreaterThanOrEqual(now);
-        expect(taken.map(({ week }) => week)).not.toContain(next.week);
+        if (next) expect(next.week).toBe(later === 0 ? now + 1 : now);
       })
     );
   });
-});
 
-describe('the checks that say the most', () => {
-  it('are the long ones of every twelfth week, also when made up for later', () => {
-    const main = (weeks: number[]) => take(weeks).filter(isMain).map(({ week }) => week);
-    expect(main(everyWeek)).toEqual([0, 12, 24, 36]);
-    expect(main([0, 7, 15, 20, 27, 32, 50])).toEqual([0, 15, 27, 50]);
+  it('say the most when they are the long ones of every twelfth week, also when made up for later', () => {
+    fc.assert(
+      fc.property(anyWeeks, weeks => {
+        expect(take(weeks).filter(isMain).map(({ week }) => week)).toEqual(longWeeksIn(weeks).filter(({ from }) => from % 12 === 0).map(({ week }) => week));
+      })
+    );
   });
 });

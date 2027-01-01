@@ -8,3 +8,12 @@ export const notWholeFrom = (min: number, max: number) =>
     fc.double({ noNaN: true }).filter(value => !Number.isInteger(value)),
     fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY)
   );
+
+/** Checks an async rule over generated values. Fewer runs than usual, for rules that work on the database. */
+export const forSome = <T>(arbitrary: fc.Arbitrary<T>, check: (value: T) => Promise<unknown>, numRuns = 5) =>
+  fc.assert(
+    fc.asyncProperty(arbitrary, async value => {
+      await check(value);
+    }),
+    { numRuns }
+  );

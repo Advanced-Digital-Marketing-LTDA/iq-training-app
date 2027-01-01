@@ -64,10 +64,15 @@ describe('the next question type', () => {
     );
   });
 
-  it('can start with any area, and reaches every practice type', () => {
-    const starts = [0, 1, 2, 3].map(first => areaOf(practise(1, options => first % options)[0]!));
-    expect(new Set(starts)).toEqual(new Set(AREA_NAMES));
-    expect(new Set(practise(16, () => 0))).toEqual(new Set(PRACTICE_TYPES));
-    expect(new Set([0, 1, 2].map(pick => practise(1, options => (options === 4 ? 1 : pick))[0]))).toEqual(new Set(['number-series', 'number-grid', 'comparison']));
+  it('can start with any area, and with any type of it', () => {
+    const starts = AREA_NAMES.flatMap((_, area) =>
+      PRACTICE_TYPES.map((_, type) => {
+        // The first pick is among the areas, and the next among the types of the one that was picked.
+        const picks = [area, type];
+        return practise(1, options => picks.shift()! % options)[0]!;
+      })
+    );
+    expect(new Set(starts)).toEqual(new Set(PRACTICE_TYPES));
+    expect(new Set(starts.map(areaOf))).toEqual(new Set(AREA_NAMES));
   });
 });
