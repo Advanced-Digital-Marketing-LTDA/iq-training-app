@@ -3,7 +3,7 @@ name: Nightly mutation tests
 # A random half of all the code, new each night. Weak spots go to one issue.
 on:
   schedule:
-    - cron: '13 6 * * *'
+    - cron: '13 22 * * *'
   workflow_dispatch:
 
 permissions:
@@ -39,4 +39,4 @@ jobs:
         uses: Advanced-Digital-Marketing-LTDA/workflows/mutation-tests@b7c51ce179d3837abbc9ed3c3a5ab05f1aacd549
         with:
           mode: nightly
-          config: stryker.config.js
+          config: stryker.nightly.config.js
