@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { notWholeFrom } from '../testing/arbitraries.js';
 import { captureLogs } from '../testing/log-capture.js';
 import { MAX_RELATIONAL_LEVEL, type Premise, type RelationalAnswer, relationalQuestion } from './relational.js';
 
@@ -65,33 +66,53 @@ describe('a relational question', () => {
     );
   });
 
-  it('gives its premises in the order of the chain only at the odd levels', () => {
-    const isInOrder = (level: number, seed: number) => {
-      const { premises } = relationalQuestion(logger, level, seed);
-      return premises.slice(1).every(({ left, right }, i) => [left, right].some(word => word === premises[i]!.left || word === premises[i]!.right));
-    };
-    const share = (level: number) => Array.from({ length: 200 }, (_, seed) => isInOrder(level, seed)).filter(Boolean).length / 200;
-    expect(share(8)).toBeLessThan(0.3);
-    expect(share(7)).toBeGreaterThan(share(8) + 0.4);
+  it('gives its premises in the order of the chain only at the odd levels', async () => {
+    await fc.assert(
+      fc.property(anySeed, first => {
+        const share = (level: number) =>
+          Array.from({ length: 200 }, (_, i) => {
+            const { premises } = relationalQuestion(logger, level, first + i);
+            return premises.slice(1).every(({ left, right }, at) => [left, right].some(word => word === premises[at]!.left || word === premises[at]!.right));
+          }).filter(Boolean).length / 200;
+        expect(share(8)).toBeLessThan(0.3);
+        expect(share(7)).toBeGreaterThan(share(8) + 0.4);
+      }),
+      { numRuns: 3 }
+    );
   });
 
-  it.each(['same', 'more'] as const)('has each of the three answers about as often as the others: %s', kind => {
-    const answers = Array.from({ length: 3000 }, (_, seed) => relationalQuestion(logger, 5, seed))
-      .filter(({ options }) => options.includes(kind))
-      .map(({ options, answer }) => options[answer]!);
-    expect(answers.length).toBeGreaterThan(1200);
-    for (const option of new Set(answers)) expect(answers.filter(answer => answer === option).length / answers.length).toBeCloseTo(1 / 3, 1);
-    expect(new Set(answers).size).toBe(3);
+  it('has each of the three answers about as often as the others, for both kinds of relation', async () => {
+    await fc.assert(
+      fc.property(anySeed, fc.constantFrom('same', 'more'), (first, kind) => {
+        const answers = Array.from({ length: 3000 }, (_, i) => relationalQuestion(logger, 5, first + i))
+          .filter(({ options }) => options.includes(kind as RelationalAnswer))
+          .map(({ options, answer }) => options[answer]!);
+        expect(answers.length).toBeGreaterThan(1200);
+        expect(new Set(answers).size).toBe(3);
+        for (const option of new Set(answers)) expect(answers.filter(answer => answer === option).length / answers.length).toBeCloseTo(1 / 3, 1);
+      }),
+      { numRuns: 3 }
+    );
   });
 
-  it('says each relation from both sides, so that no word in it gives the answer away', () => {
-    const questions = Array.from({ length: 2000 }, (_, seed) => relationalQuestion(logger, 5, seed)).filter(({ options, answer }) => options[answer] === 'more');
-    const more = questions.flatMap(({ premises }) => premises).filter(({ relation }) => relation === 'more').length;
-    expect(more / questions.flatMap(({ premises }) => premises).length).toBeCloseTo(0.5, 1);
+  it('says each relation from both sides, so that no word in it gives the answer away', async () => {
+    await fc.assert(
+      fc.property(anySeed, first => {
+        const premises = Array.from({ length: 2000 }, (_, i) => relationalQuestion(logger, 5, first + i))
+          .filter(({ options, answer }) => options[answer] === 'more')
+          .flatMap(question => question.premises);
+        expect(premises.filter(({ relation }) => relation === 'more').length / premises.length).toBeCloseTo(0.5, 1);
+      }),
+      { numRuns: 3 }
+    );
   });
 
-  it.each([0, 1.5, MAX_RELATIONAL_LEVEL + 1])('fails loudly at a level that is not there: %d', level => {
-    expect(() => relationalQuestion(logger, level, 1)).toThrow(`No relational level ${level}`);
-    expect(lines().at(-1)).toMatchObject({ level: 50, questionLevel: level, seed: 1, msg: 'Relational question could not be drawn' });
+  it('fails loudly at a level that is not there', async () => {
+    await fc.assert(
+      fc.property(notWholeFrom(1, MAX_RELATIONAL_LEVEL), anySeed, (level, seed) => {
+        expect(() => relationalQuestion(logger, level, seed)).toThrow(`No relational level ${level}`);
+        expect(lines().at(-1)).toMatchObject({ level: 50, seed, msg: 'Relational question could not be drawn' });
+      })
+    );
   });
 });

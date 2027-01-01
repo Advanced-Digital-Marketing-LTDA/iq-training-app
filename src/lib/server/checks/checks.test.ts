@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { checkQuestions, checks, practiceQuestions, users } from '../db/schema.js';
 import { CHECK_TYPES, type CheckType, MAX_SEED } from '../questions/index.js';
 import { forSome, notWholeFrom } from '../testing/arbitraries.js';
-import { appConnection, untilWaiting } from '../testing/database.js';
+import { appConnection, refusesEach, untilWaiting } from '../testing/database.js';
 import { checkTaker, solved } from '../testing/checks.js';
 import { answerCheck, checkOverview, currentCheckQuestion, startCheck } from './checks.js';
 import { isSealed } from './plan.js';
@@ -433,7 +433,7 @@ describe('the database', () => {
   /** Each generated change to an answered question breaks this rule of the database. */
   async function refuses(changes: fc.Arbitrary<object>, constraint: string) {
     const whole: Row = await row();
-    await forSome(changes, change => expect(db.insert(checkQuestions).values({ ...whole, ...change })).rejects.toMatchObject({ cause: { constraint } }), 20);
+    await refusesEach(change => db.insert(checkQuestions).values({ ...whole, ...change }), changes, constraint);
   }
 
   it('keeps a user to one open check, and to one a week', async () => {

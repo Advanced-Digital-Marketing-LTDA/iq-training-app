@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
+import type * as fc from 'fast-check';
 import { expect, inject } from 'vitest';
 import { connect, type Connection, type Transaction } from '../db/client.js';
+import { forSome } from './arbitraries.js';
 import { captureLogs } from './log-capture.js';
 
 /** A pool on this run's test database as the app role, the same role the web server uses. */
@@ -19,6 +21,10 @@ export async function untilWaiting(holder: Transaction, query: string): Promise<
     await pool.end();
   }
 }
+
+/** Each generated change to a row that could be stored breaks this rule of the database. */
+export const refusesEach = <T>(insert: (change: T) => PromiseLike<unknown>, changes: fc.Arbitrary<T>, constraint: string) =>
+  forSome(changes, change => expect(insert(change)).rejects.toMatchObject({ cause: { constraint } }), 20);
 
 /** A pool on the same database as the owner role, which runs migrations. */
 export function ownerConnection(): Connection {

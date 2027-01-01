@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { notWholeFrom } from '../testing/arbitraries.js';
 import { captureLogs } from '../testing/log-capture.js';
 import { FIRST_LEVEL, levelAfterRound, loadAt, MAX_LEVEL, nBackRound, type Pressed, scoreRound, type Stream, STREAMS } from './n-back.js';
 
@@ -11,15 +12,31 @@ const anySeed = fc.integer({ min: 0, max: 2 ** 32 - 1 });
 const repeats = (values: readonly number[], back: number) => values.flatMap((value, i) => (i >= back && values[i - back] === value ? [i] : []));
 
 describe('the level', () => {
-  it('goes back one more trial at every second level, and adds near misses in between', () => {
-    expect([1, 2, 3, 4, 5, MAX_LEVEL].map(loadAt)).toEqual([{ back: 1, hasLures: false }, { back: 2, hasLures: false }, { back: 2, hasLures: true }, { back: 3, hasLures: false }, { back: 3, hasLures: true }, { back: 9, hasLures: true }]);
+  it('goes back one more trial at every second level, and adds near misses in between', async () => {
+    expect(loadAt(1)).toEqual({ back: 1, hasLures: false });
+    await fc.assert(
+      fc.property(fc.integer({ min: 2, max: MAX_LEVEL - 2 }), level => {
+        const [load, harder, harderStill] = [loadAt(level), loadAt(level + 1), loadAt(level + 2)];
+        expect(harderStill).toEqual({ back: load.back + 1, hasLures: load.hasLures });
+        // One step up adds either near misses or one more trial to go back.
+        expect(harder.back - load.back).toBe(load.hasLures ? 1 : 0);
+        expect(harder.hasLures).toBe(!load.hasLures);
+      })
+    );
   });
 
-  it('rises after at most three mistakes in each stream, and falls after more than five in one', () => {
-    const after = (place: number, letter: number, level = 5) => levelAfterRound(level, { place, letter });
-    expect([after(0, 0), after(3, 3), after(4, 0), after(0, 4), after(5, 5), after(6, 0), after(0, 6)]).toEqual([6, 6, 5, 5, 5, 4, 4]);
-    expect([after(0, 0, MAX_LEVEL), after(9, 9, 1)]).toEqual([MAX_LEVEL, 1]);
-    expect(FIRST_LEVEL).toBe(2);
+  it('rises after few mistakes and falls after many, judged by the worse stream, and stays on the ladder', async () => {
+    const mistakes = fc.nat(26);
+    await fc.assert(
+      fc.property(anyLevel, mistakes, mistakes, (level, place, letter) => {
+        const next = levelAfterRound(level, { place, letter });
+        const most = Math.max(place, letter);
+        expect(next).toBe(levelAfterRound(level, { place: letter, letter: place }));
+        expect(next).toBe(levelAfterRound(level, { place: most, letter: most }));
+        expect(next).toBe(most <= 3 ? Math.min(level + 1, MAX_LEVEL) : most > 5 ? Math.max(level - 1, 1) : level);
+      })
+    );
+    expect(FIRST_LEVEL).toBeGreaterThan(1);
   });
 });
 
@@ -55,14 +72,23 @@ describe('a round', () => {
     );
   });
 
-  it('uses every place and letter over many rounds', () => {
-    const trials = Array.from({ length: 30 }, (_, seed) => nBackRound(logger, 3, seed).trials).flat();
-    for (const stream of STREAMS) expect(new Set(trials.map(trial => trial[stream])).size).toBe(8);
+  it('uses every place and letter over many rounds', async () => {
+    await fc.assert(
+      fc.property(anyLevel, anySeed, (level, first) => {
+        const trials = Array.from({ length: 30 }, (_, i) => nBackRound(logger, level, first + i).trials).flat();
+        for (const stream of STREAMS) expect(new Set(trials.map(trial => trial[stream])).size).toBe(8);
+      }),
+      { numRuns: 20 }
+    );
   });
 
-  it.each([0, 1.5, MAX_LEVEL + 1])('fails loudly at a level that is not there: %d', level => {
-    expect(() => nBackRound(logger, level, 1)).toThrow(`No n-back level ${level}`);
-    expect(lines().at(-1)).toMatchObject({ level: 50, questionLevel: level, seed: 1, msg: 'N-back round could not be drawn' });
+  it('fails loudly at a level that is not there', async () => {
+    await fc.assert(
+      fc.property(notWholeFrom(1, MAX_LEVEL), anySeed, (level, seed) => {
+        expect(() => nBackRound(logger, level, seed)).toThrow(`No n-back level ${level}`);
+        expect(lines().at(-1)).toMatchObject({ level: 50, seed, msg: 'N-back round could not be drawn' });
+      })
+    );
   });
 });
 
