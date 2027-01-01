@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type { Database } from '../db/client.js';
 import { practiceQuestions } from '../db/schema.js';
@@ -22,7 +23,7 @@ const habitsOn = (day: number) => ({ sleepMinutes: day < 6 * 7 ? 465 : 405, exer
  */
 export async function takeProgram(db: Database, log: Logger, userId: string): Promise<void> {
   const { takeCheck, daysPass } = checkTaker(db, log);
-  const random = createRandom('a simulated program');
+  const random = createRandom(randomUUID());
   const start = daysAfter(dayOf(new Date()), -WEEKS * 7);
   for (let week = 0; week <= WEEKS; week++) {
     const share = week / WEEKS;
