@@ -1,9 +1,11 @@
 import { eq } from 'drizzle-orm';
+import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import { dailyLogs, users } from '../db/schema.js';
-import { appConnection } from '../testing/database.js';
+import { forSome } from '../testing/arbitraries.js';
+import { appConnection, refusesEach } from '../testing/database.js';
 import { logsOf, readLog, saveLog } from './log.js';
-import { daysAfter } from './weeks.js';
+import { type DailyLog, dayOf, daysAfter } from './weeks.js';
 
 const { pool, db, logs } = appConnection();
 const log = logs.logger;
@@ -14,96 +16,128 @@ async function newUser(): Promise<string> {
   return user!.id;
 }
 
-const NOW = new Date('2026-03-02T23:30:00Z');
-const read = (fields: Record<string, string>, now = NOW) => {
+const anyNow = fc.date({ min: new Date('2000-01-01'), max: new Date('2100-01-01'), noInvalidDate: true });
+const anyOffset = fc.integer({ min: -720, max: 840 });
+const anyQuarters = fc.integer({ min: 0, max: 96 });
+const anyMinutes = fc.integer({ min: 0, max: 1440 });
+/** What the form of a user sends on a day of the last week, and when. */
+const anySent = fc.record({ now: anyNow, offset: anyOffset, back: fc.integer({ min: 0, max: 7 }), quarters: anyQuarters, exercise: anyMinutes });
+
+type Sent = typeof anySent extends fc.Arbitrary<infer T> ? T : never;
+const fieldsOf = ({ now, offset, back, quarters, exercise }: Sent): Record<string, string> => ({ day: daysAfter(dayOf(now, offset), -back), sleep: String(quarters / 4), exercise: String(exercise), offset: String(offset) });
+
+function read(fields: Record<string, string>, now: Date) {
   const form = new FormData();
-  for (const [name, value] of Object.entries({ day: '2026-03-02', sleep: '7.5', exercise: '30', offset: '0', ...fields })) form.set(name, value);
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
   return readLog(form, log, now);
-};
+}
+
+/** Every form with this field in place of a good one is refused with the message, and the refusal is logged. */
+const refusesField = (name: string, values: (sent: Sent) => fc.Arbitrary<string>, message: string) =>
+  fc.assert(
+    fc.property(
+      anySent.chain(sent => fc.tuple(fc.constant(sent), values(sent))),
+      ([sent, value]) => {
+        expect(read({ ...fieldsOf(sent), [name]: value }, sent.now)).toEqual({ message });
+        expect(logs.lines().at(-1)).toMatchObject({ level: 40, msg: 'Daily log refused' });
+      }
+    )
+  );
+
+const beyond = (min: number, max: number) => fc.oneof(fc.integer({ min: min - 100_000, max: min - 1 }), fc.integer({ min: max + 1, max: max + 100_000 }));
+const notANumber = fc.oneof(fc.constantFrom('', ' ', '7,5', '1e1', 'Infinity'), fc.string().filter(text => !/^\d+(\.\d+)?$/.test(text)));
 
 describe('a log from the form', () => {
-  it('is in minutes', () => {
-    expect(read({})).toEqual({ log: { day: '2026-03-02', sleepMinutes: 450, exerciseMinutes: 30, utcOffsetMinutes: 0 } });
-    expect(read({ sleep: '0', exercise: '0' })).toEqual({ log: { day: '2026-03-02', sleepMinutes: 0, exerciseMinutes: 0, utcOffsetMinutes: 0 } });
-    expect(read({ sleep: '24', exercise: '1440' })).toEqual({ log: { day: '2026-03-02', sleepMinutes: 1440, exerciseMinutes: 1440, utcOffsetMinutes: 0 } });
-    expect(read({ sleep: '7.25' })).toMatchObject({ log: { sleepMinutes: 435 } });
+  it('is in minutes, for any day of the last week where the user is', async () => {
+    await fc.assert(
+      fc.property(anySent, sent => {
+        expect(read(fieldsOf(sent), sent.now)).toEqual({ log: { day: fieldsOf(sent).day, sleepMinutes: sent.quarters * 15, exerciseMinutes: sent.exercise, utcOffsetMinutes: sent.offset } });
+      })
+    );
   });
 
-  it.each([
-    ['0', '2026-02-23', '2026-03-02'],
-    ['29', '2026-02-23', '2026-03-02'],
-    ['30', '2026-02-24', '2026-03-03'],
-    ['840', '2026-02-24', '2026-03-03'],
-    ['-720', '2026-02-23', '2026-03-02']
-  ])('is for the last week where the user is, at %s minutes from UTC', (offset, first, last) => {
-    for (const day of [first, last]) expect(read({ offset, day })).toMatchObject({ log: { day, utcOffsetMinutes: Number(offset) } });
-    for (const day of [daysAfter(first, -1), daysAfter(last, 1)]) expect(read({ offset, day })).toEqual({ message: 'Pick a day of the last week.' });
+  it('is for no other day', async () => {
+    await refusesField(
+      'day',
+      ({ now, offset }) => {
+        const today = dayOf(now, offset);
+        return fc.oneof(
+          beyond(0, 7).map(back => daysAfter(today, -(back % 10_000))).filter(day => day !== today && (day > today || day < daysAfter(today, -7))),
+          // The day written another way, a day that no month has, or no day at all.
+          fc.constantFrom(`${today}T00:00:00Z`, today.replaceAll('-', '-0'), `${today.slice(0, 8)}32`),
+          fc.string().filter(text => !/^\d{4}-\d\d-\d\d$/.test(text))
+        );
+      },
+      'Pick a day of the last week.'
+    );
   });
 
-  it('is for the day before where it is still yesterday', () => {
-    const morning = new Date('2026-03-02T05:00:00Z');
-    expect(read({ offset: '-360', day: '2026-03-02' }, morning)).toEqual({ message: 'Pick a day of the last week.' });
-    expect(read({ offset: '-360', day: '2026-03-01' }, morning)).toMatchObject({ log: { day: '2026-03-01' } });
+  it('is refused with a time zone that does not exist', async () => {
+    await refusesField('offset', () => fc.oneof(beyond(-720, 840).map(String), fc.string({ minLength: 1 }).filter(text => !/^-?\d+$/.test(text))), 'Your browser gave a time zone that does not exist.');
   });
 
-  it.each(['x', '1.5', '841', '-721'])('is refused with the time zone %j', offset => {
-    expect(read({ offset })).toEqual({ message: 'Your browser gave a time zone that does not exist.' });
+  it('says so when the time zone was not sent', async () => {
+    await refusesField('offset', () => fc.constant(''), 'Your browser did not send its time zone. Reload the page and save again.');
+    expect(readLog(new FormData(), log, new Date())).toEqual({ message: 'Your browser did not send its time zone. Reload the page and save again.' });
   });
 
-  it.each([ '', 'today', '2026-02-30', '2026-3-2', '2026-03-02T00:00:00Z'])('is not for the day %j', day => {
-    expect(read({ day })).toEqual({ message: 'Pick a day of the last week.' });
-    expect(logs.lines().at(-1)).toMatchObject({ level: 40, msg: 'Daily log refused' });
+  it('has sleep only from 0 to 24 hours, in quarters', async () => {
+    const values = fc.oneof(beyond(0, 96).map(quarters => String(quarters / 4)), fc.tuple(fc.nat(23), fc.integer({ min: 1, max: 99 }).filter(part => part % 25 !== 0)).map(([hours, part]) => `${hours}.${String(part).padStart(2, '0')}`), notANumber);
+    await refusesField('sleep', () => values, 'Enter your sleep in hours, from 0 to 24, in steps of a quarter.');
   });
 
-  it.each(['', ' ', '-1', '24.25', '7.1', '7,5', 'x', '1e1', 'Infinity'])('has no sleep of %j hours', sleep => {
-    expect(read({ sleep })).toEqual({ message: 'Enter your sleep in hours, from 0 to 24, in steps of a quarter.' });
-  });
-
-  it.each(['', '-1', '1441', '7.5', 'x'])('has no exercise of %j minutes', exercise => {
-    expect(read({ exercise })).toEqual({ message: 'Enter your exercise in whole minutes, from 0 to 1440.' });
-  });
-
-  it('says so when the time zone was not sent', () => {
-    const message = 'Your browser did not send its time zone. Reload the page and save again.';
-    expect(read({ offset: '' })).toEqual({ message });
-    expect(readLog(new FormData(), log, NOW)).toEqual({ message });
-    expect(logs.lines().at(-1)).toMatchObject({ level: 40, msg: 'Daily log refused' });
+  it('has exercise only in whole minutes, from 0 to 1440', async () => {
+    const values = fc.oneof(beyond(0, 1440).map(String), fc.tuple(fc.nat(1439), fc.integer({ min: 1, max: 9 })).map(([minutes, part]) => `${minutes}.${part}`), notANumber);
+    await refusesField('exercise', () => values, 'Enter your exercise in whole minutes, from 0 to 1440.');
   });
 });
 
 describe('the daily logs', () => {
+  const dayAt = (after: number) => daysAfter('2000-01-01', after);
+  const anyEntry = fc.record({ day: fc.nat(5).map(dayAt), sleepMinutes: anyMinutes, exerciseMinutes: anyMinutes, utcOffsetMinutes: anyOffset });
+
   it('are one for each day, which the last one sent replaces except for its time zone, latest day first', async () => {
-    const [userId, other] = [await newUser(), await newUser()];
-    const entry = (day: string, sleepMinutes: number) => ({ day, sleepMinutes, exerciseMinutes: 5, utcOffsetMinutes: -60 });
-    await saveLog(db, log, userId, entry('2026-03-01', 400));
-    await saveLog(db, log, userId, entry('2026-03-02', 410));
-    await saveLog(db, log, other, entry('2026-03-01', 100));
-    await saveLog(db, log, userId, { ...entry('2026-03-01', 420), exerciseMinutes: 60, utcOffsetMinutes: 0 });
-    expect(await logsOf(db, log, userId)).toEqual([entry('2026-03-02', 410), { ...entry('2026-03-01', 420), exerciseMinutes: 60 }]);
-    expect(await logsOf(db, log, other)).toEqual([entry('2026-03-01', 100)]);
+    await forSome(fc.array(fc.record({ entry: anyEntry, isOther: fc.boolean() }), { maxLength: 10 }), async sent => {
+      const users = [await newUser(), await newUser()];
+      const kept = [new Map<string, DailyLog>(), new Map<string, DailyLog>()];
+      for (const { entry, isOther } of sent) {
+        const who = Number(isOther);
+        await saveLog(db, log, users[who]!, entry);
+        kept[who]!.set(entry.day, { ...entry, utcOffsetMinutes: kept[who]!.get(entry.day)?.utcOffsetMinutes ?? entry.utcOffsetMinutes });
+      }
+      for (const [who, userId] of users.entries()) expect(await logsOf(db, log, userId)).toEqual([...kept[who]!.values()].toSorted((a, b) => b.day.localeCompare(a.day)));
+    }, 10);
   });
 
   it('belong to the user they are saved for, whatever else the log carries', async () => {
-    const [userId, other] = [await newUser(), await newUser()];
-    const carrying = { day: '2026-03-01', sleepMinutes: 400, exerciseMinutes: 5, utcOffsetMinutes: 0, userId: other };
-    for (const sleepMinutes of [400, 410]) await saveLog(db, log, userId, { ...carrying, sleepMinutes });
-    expect(await logsOf(db, log, userId)).toMatchObject([{ day: '2026-03-01', sleepMinutes: 410 }]);
-    expect(await logsOf(db, log, other)).toEqual([]);
+    await forSome(anyEntry, async entry => {
+      const [userId, other] = [await newUser(), await newUser()];
+      const carrying = { ...entry, userId: other };
+      for (const sent of [carrying, carrying]) await saveLog(db, log, userId, sent);
+      expect(await logsOf(db, log, userId)).toEqual([entry]);
+      expect(await logsOf(db, log, other)).toEqual([]);
+    });
   });
 
   it('leave what was logged out of the log lines when they can’t be stored', async () => {
     const userId = await newUser();
-    const err: unknown = await saveLog(db, log, userId, { day: '2026-03-01', sleepMinutes: 7531, exerciseMinutes: 8642, utcOffsetMinutes: 0 }).catch((thrown: unknown) => thrown);
-    log.error({ err }, 'Failed');
-    const line = logs.lines().at(-1)!;
-    expect(line).toMatchObject({ err: { query: expect.stringContaining('insert into "daily_logs"'), cause: { constraint: 'daily_logs_ranges' } } });
-    expect(JSON.stringify(line)).not.toMatch(/7531|8642/);
-    expect((line.err as { stack: string }).stack).toContain('at ');
+    // Long enough that neither comes up by chance in an id or a time.
+    const secret = fc.integer({ min: 100_000_000, max: 2_000_000_000 });
+    await forSome(fc.tuple(secret, secret), async ([sleepMinutes, exerciseMinutes]) => {
+      const err: unknown = await saveLog(db, log, userId, { day: '2000-01-01', sleepMinutes, exerciseMinutes, utcOffsetMinutes: 0 }).catch((thrown: unknown) => thrown);
+      log.error({ err }, 'Failed');
+      const line = logs.lines().at(-1)!;
+      expect(line).toMatchObject({ err: { query: expect.stringContaining('insert into "daily_logs"'), cause: { constraint: 'daily_logs_ranges' } } });
+      expect(JSON.stringify(line)).not.toContain(String(sleepMinutes));
+      expect(JSON.stringify(line)).not.toContain(String(exerciseMinutes));
+      expect((line.err as { stack: string }).stack).toContain('at ');
+    });
   });
 
-  it.each([{ sleepMinutes: -1 }, { sleepMinutes: 1441 }, { exerciseMinutes: -1 }, { exerciseMinutes: 1441 }, { utcOffsetMinutes: -721 }, { utcOffsetMinutes: 841 }])('are never stored broken: %o', async broken => {
+  it('are never stored out of range', async () => {
     const userId = await newUser();
-    await expect(saveLog(db, log, userId, { day: '2026-03-01', sleepMinutes: 1, exerciseMinutes: 1, utcOffsetMinutes: 0, ...broken })).rejects.toMatchObject({ cause: { constraint: 'daily_logs_ranges' } });
+    const broken = fc.oneof(fc.record({ sleepMinutes: beyond(0, 1440) }), fc.record({ exerciseMinutes: beyond(0, 1440) }), fc.record({ utcOffsetMinutes: beyond(-720, 840) }));
+    await refusesEach(change => saveLog(db, log, userId, { day: '2000-01-01', sleepMinutes: 1, exerciseMinutes: 1, utcOffsetMinutes: 0, ...change }), broken, 'daily_logs_ranges');
     expect(await db.$count(dailyLogs, eq(dailyLogs.userId, userId))).toBe(0);
   });
 });
