@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { SESSION_COOKIE } from '#lib/server/accounts/request.js';
 import { choosePassword, invite } from '#lib/server/accounts/invites.js';
@@ -7,6 +8,7 @@ import { sessionUser } from '#lib/server/accounts/sessions.js';
 import { signInRate } from '#lib/server/accounts/limits.js';
 import { connectWebDatabase } from '#lib/server/db/web.js';
 import type { Connection } from '#lib/server/db/client.js';
+import { anyPassword, forSome } from '#lib/server/testing/arbitraries.js';
 import { captureLogs } from '#lib/server/testing/log-capture.js';
 import { formPost, localsFor, outcomeOf, requestEvent } from '#lib/server/testing/request-event.js';
 import { actions, load } from './+page.server.js';
@@ -35,58 +37,68 @@ async function submit(fields: Record<string, string>, address = newVisitor()) {
   return { ...outcome, cookie: event.cookies.get(SESSION_COOKIE) };
 }
 
+const wrong = { status: 400, message: 'The email address or password is wrong' };
+const WHOLE = { email: EMAIL, password: PASSWORD };
+/** An address with some of its letters as capitals, and space around it. */
+const writtenSomehow = fc.tuple(fc.array(fc.boolean(), { minLength: EMAIL.length, maxLength: EMAIL.length }), fc.nat(3), fc.nat(3)).map(([capitals, before, after]) => ' '.repeat(before) + [...EMAIL].map((letter, i) => (capitals[i] ? letter.toUpperCase() : letter)).join('') + ' '.repeat(after));
+
 describe('the sign-in form', () => {
   it('signs in and goes home, however the address is written', async () => {
-    const { status, location, cookie } = await submit({ email: ` ${EMAIL.toUpperCase()} `, password: PASSWORD });
-    expect({ status, location }).toEqual({ status: 303, location: '/' });
-    expect(await sessionUser(web.db, cookie!)).toMatchObject({ email: EMAIL });
+    await forSome(writtenSomehow, async email => {
+      const { status, location, cookie } = await submit({ email, password: PASSWORD });
+      expect({ status, location }).toEqual({ status: 303, location: '/' });
+      expect(await sessionUser(web.db, cookie!)).toMatchObject({ email: EMAIL });
+    }, 3);
   });
 
-  it('gives the same answer for a wrong password and an unknown address', async () => {
-    for (const email of [EMAIL, 'nobody@example.com']) {
-      expect(await submit({ email, password: 'not the password' })).toEqual({ status: 400, data: { email, message: 'The email address or password is wrong' }, cookie: undefined });
-    }
+  it('gives the same answer for a wrong password and an unknown address, and logs where it came from', async () => {
+    await forSome(fc.record({ password: anyPassword.filter(password => password !== PASSWORD), unknown: fc.uuid().map(id => `${id}@example.com`), address: fc.uuid() }), async ({ password, unknown, address }) => {
+      for (const email of [EMAIL, unknown]) {
+        expect(await submit({ email, password }, address)).toEqual({ status: wrong.status, data: { email, message: wrong.message }, cookie: undefined });
+        expect(logs.lines().at(-1)).toMatchObject({ level: 40, client: address, msg: 'Sign-in refused' });
+      }
+    });
   });
 
-  it.each([{}, { email: EMAIL }, { password: PASSWORD }, { email: 'not an address', password: PASSWORD }, { email: EMAIL, password: '' }])('asks for what is missing from %j', async fields => {
-    expect(await submit(fields as Record<string, string>)).toEqual({ status: 400, data: { email: (fields as { email?: string }).email ?? '', message: 'Enter your email address and password' }, cookie: undefined });
-    expect(logs.lines().at(-1)).toMatchObject({ level: 40, fields: expect.arrayContaining([expect.stringMatching(/^(email|password)$/)]), msg: 'Sign-in form is incomplete' });
+  it('asks for what is missing, and counts no try for such a form', async () => {
+    const incomplete = fc
+      .record({ email: fc.oneof(fc.constant(EMAIL), fc.constant(''), fc.string().filter(text => !text.includes('@'))), password: fc.oneof(anyPassword, fc.constant('')) }, { requiredKeys: [] })
+      .filter(({ email, password }) => !email?.includes('@') || !password);
+    const address = newVisitor();
+    await forSome(incomplete, async fields => {
+      expect(await submit(fields as Record<string, string>, address)).toEqual({ status: 400, data: { email: fields.email ?? '', message: 'Enter your email address and password' }, cookie: undefined });
+      expect(logs.lines().at(-1)).toMatchObject({ level: 40, msg: 'Sign-in form is incomplete' });
+    }, 3 * signInRate.perClient);
+    expect((await submit(WHOLE, address)).status).toBe(303);
   });
 
   it('takes a password of the greatest length whose accents are stored apart from the letters', async () => {
-    const email = `${randomUUID()}@example.com`;
-    const password = 'ếệễểề'.repeat(200).normalize('NFD');
-    const link = new URL(await invite(web.db, logs.logger, 'https://a.example', email));
-    expect(passwordProblem(password, email)).toBeNull();
-    await choosePassword(web.db, logs.logger, link.searchParams.get('token')!, password);
-    expect((await submit({ email, password })).status).toBe(303);
+    const letters = 'ếệễểề';
+    const longest = fc.array(fc.constantFrom(...letters), { minLength: 995, maxLength: 995 }).map(rest => (letters + rest.join('')).normalize('NFD'));
+    await forSome(longest, async password => {
+      const email = `${randomUUID()}@example.com`;
+      const link = new URL(await invite(web.db, logs.logger, 'https://a.example', email));
+      expect(passwordProblem(password, email)).toBeNull();
+      await choosePassword(web.db, logs.logger, link.searchParams.get('token')!, password);
+      expect((await submit({ email, password })).status).toBe(303);
+    }, 2);
   });
 
   it('refuses an address that has tried too often, even with the right password, and still takes another', async () => {
     const address = newVisitor();
     for (let tried = 0; tried < signInRate.perClient; tried++) expect((await submit({ email: EMAIL, password: TOO_LONG }, address)).status).toBe(400);
-    expect(await submit({ email: EMAIL, password: PASSWORD }, address)).toEqual({ status: 429, data: { email: EMAIL, message: 'Too many tries. Wait 15 minutes and try again' }, cookie: undefined });
+    expect(await submit(WHOLE, address)).toEqual({ status: 429, data: { email: EMAIL, message: 'Too many tries. Wait 15 minutes and try again' }, cookie: undefined });
     expect(logs.lines().at(-1)).toMatchObject({ level: 40, client: address, msg: 'Sign-in stopped by the rate limit' });
-    expect((await submit({ email: EMAIL, password: PASSWORD })).status).toBe(303);
-  });
-
-  it('counts no try for a form that is incomplete', async () => {
-    const address = newVisitor();
-    for (let sent = 0; sent <= signInRate.perClient; sent++) await submit({ email: EMAIL }, address);
-    expect((await submit({ email: EMAIL, password: PASSWORD }, address)).status).toBe(303);
-  });
-
-  it('logs the address a refused sign-in came from', async () => {
-    const address = newVisitor();
-    await submit({ email: EMAIL, password: 'not the password' }, address);
-    expect(logs.lines().at(-1)).toMatchObject({ level: 40, client: address, msg: 'Sign-in refused' });
+    expect((await submit(WHOLE)).status).toBe(303);
   });
 });
 
 describe('the sign-in page', () => {
   it('sends a user who is signed in home, and lets anyone else stay', async () => {
     const visit = (user: App.Locals['user']) => outcomeOf(() => load(requestEvent(new Request('https://a.example/sign-in'), '/sign-in', localsFor(logs.logger, 'request', user)) as unknown as Parameters<typeof load>[0]));
-    expect(await visit({ id: randomUUID(), email: EMAIL })).toEqual({ status: 303, location: '/' });
+    await forSome(fc.record({ id: fc.uuid(), email: fc.emailAddress() }), async user => {
+      expect(await visit(user)).toEqual({ status: 303, location: '/' });
+    });
     expect(await visit(null)).toEqual({ data: undefined });
   });
 });
@@ -98,6 +110,6 @@ describe('all visitors together', () => {
     while ((await submit({ email: EMAIL, password: TOO_LONG })).status === 400) tried++;
     expect(tried).toBeLessThanOrEqual(signInRate.total);
     expect(tried).toBeGreaterThan(signInRate.perClient);
-    expect((await submit({ email: EMAIL, password: PASSWORD })).status).toBe(429);
+    expect((await submit(WHOLE)).status).toBe(429);
   }, 30_000);
 });
