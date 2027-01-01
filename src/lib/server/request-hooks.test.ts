@@ -90,7 +90,7 @@ describe('createHandleError', () => {
     await fc.assert(
       fc.asyncProperty(anyError, fc.constantFrom('app' as const, 'framework' as const), async ({ requestId, path, status, message }, kind) => {
         const { capture, handleError, event } = setup(requestId, 'fresh-id', path);
-        const result = await handleError({ kind, error: { status, message, requestId: 'r' }, event });
+        const result = await handleError({ kind, error: { status, message, requestId: 'r' }, event } as Parameters<typeof handleError>[0]);
         expect(result).toStrictEqual({ requestId });
         expect(capture.lines()).toMatchObject([{ level: levelOf(status), kind, status, requestId }]);
       })

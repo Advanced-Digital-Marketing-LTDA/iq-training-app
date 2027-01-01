@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import type { Comparison, Look } from './experimental/comparison.js';
-import type { Match, Shown } from './outside-tests/match.js';
+import type { Match } from './outside-tests/match.js';
 import { sayReport } from './report.js';
 
 const value = fc.double({ min: -200, max: 200, noNaN: true });
@@ -9,7 +9,7 @@ const points = fc.record({ points: value, low: value, high: value });
 const count = fc.nat(100_000);
 const look: fc.Arbitrary<Look> = fc.record({ users: count, lead: points, better: fc.constantFrom('n-back' as const, 'relational' as const, null) });
 const comparison: fc.Arbitrary<Comparison> = fc.record({ finishers: count, looks: fc.array(look, { maxLength: 2 }), nextLook: fc.option(count) });
-const shown = <Finding>(finding: fc.Arbitrary<Finding>): fc.Arbitrary<Shown<Finding>> => fc.record({ people: count, finding: fc.option(finding) });
+const shown = <Finding>(finding: fc.Arbitrary<Finding>) => fc.record({ people: count, finding: fc.option(finding) });
 const match: fc.Arbitrary<Match> = fc.record({
   level: shown(fc.record({ base: value, perPoint: value, correlation: fc.double({ min: -1, max: 1, noNaN: true }), within: value })),
   gain: shown(fc.record({ appPoints: value, outside: points }))
