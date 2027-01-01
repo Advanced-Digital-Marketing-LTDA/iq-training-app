@@ -2,58 +2,55 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { levelForStatus, reportFor, statusOf, type CaughtKind } from './errors.js';
 
+const anyStatus = fc.oneof(fc.integer({ min: 100, max: 599 }), fc.constantFrom(399, 400, 404, 499, 500));
+const carrying = fc.constantFrom<CaughtKind>('app', 'framework', 'validation');
+
 describe('levelForStatus', () => {
   it('logs server failures as errors, 404s and successes at debug, and other client errors as warnings', async () => {
-    expect(levelForStatus(500)).toBe('error');
-    expect(levelForStatus(499)).toBe('warn');
-    expect(levelForStatus(404)).toBe('debug');
-    expect(levelForStatus(400)).toBe('warn');
-    expect(levelForStatus(399)).toBe('debug');
-    await fc.assert(fc.property(fc.integer({ min: 500, max: 599 }), status => {
-      expect(levelForStatus(status)).toBe('error');
-    }));
-    await fc.assert(fc.property(fc.integer({ min: 400, max: 499 }).filter(s => s !== 404), status => {
-      expect(levelForStatus(status)).toBe('warn');
-    }));
-    await fc.assert(fc.property(fc.integer({ min: 100, max: 399 }), status => {
-      expect(levelForStatus(status)).toBe('debug');
-    }));
+    await fc.assert(
+      fc.property(anyStatus, status => {
+        const expected = status >= 500 ? 'error' : status >= 400 && status !== 404 ? 'warn' : 'debug';
+        expect(levelForStatus(status)).toBe(expected);
+      }),
+      { numRuns: 500 }
+    );
   });
 });
 
 describe('statusOf', () => {
-  it('reads the status SvelteKit attaches to app, framework and validation errors', () => {
-    expect(statusOf('app', { status: 503, message: 'x' })).toBe(503);
-    expect(statusOf('framework', { status: 404, message: 'Not Found' })).toBe(404);
-    expect(statusOf('validation', { status: 400, message: 'Bad Request' })).toBe(400);
+  it('reads the number SvelteKit attaches to app, framework and validation errors, and has none without one', async () => {
+    const without = fc.oneof(fc.anything().filter(value => typeof (value as { status?: unknown } | null | undefined)?.status !== 'number'), fc.record({ status: fc.string() }), fc.record({ message: fc.string() }));
+    await fc.assert(
+      fc.property(carrying, anyStatus, fc.string(), without, (kind, status, message, other) => {
+        expect(statusOf(kind, { status, message })).toBe(status);
+        expect(statusOf(kind, other)).toBeUndefined();
+      })
+    );
   });
-  it('has no status for unknown errors, whatever they carry', () => {
-    expect(statusOf('unknown', { status: 404 })).toBeUndefined();
-  });
-  it('has no status when the error carries no numeric status', () => {
-    expect(statusOf('framework', { message: 'x' })).toBeUndefined();
-    expect(statusOf('framework', null)).toBeUndefined();
-    expect(statusOf('framework', 'boom')).toBeUndefined();
-    expect(statusOf('framework', { status: '404' })).toBeUndefined();
+
+  it('has no status for unknown errors, whatever they carry', async () => {
+    await fc.assert(
+      fc.property(anyStatus, status => {
+        expect(statusOf('unknown', { status })).toBeUndefined();
+      })
+    );
   });
 });
 
 describe('reportFor', () => {
   it('always logs unknown errors as errors and hides their message', async () => {
     await fc.assert(
-      fc.property(fc.option(fc.integer({ min: 100, max: 599 }), { nil: undefined }), status => {
+      fc.property(fc.option(anyStatus, { nil: undefined }), status => {
         expect(reportFor('unknown', status)).toEqual({ level: 'error', publicMessage: 'Something went wrong' });
       })
     );
   });
-  it('passes app, framework and validation messages through, at the level their status deserves', async () => {
+
+  it('passes the other messages through, at the level their status deserves, and warns without a status', async () => {
     await fc.assert(
-      fc.property(fc.constantFrom<CaughtKind>('app', 'framework', 'validation'), fc.integer({ min: 100, max: 599 }), (kind, status) => {
-        expect(reportFor(kind, status)).toEqual({ level: levelForStatus(status) });
+      fc.property(carrying, fc.option(anyStatus, { nil: undefined }), (kind, status) => {
+        expect(reportFor(kind, status)).toEqual({ level: status === undefined ? 'warn' : levelForStatus(status) });
       })
     );
-  });
-  it('logs a caught error with no known status as a warning', () => {
-    expect(reportFor('app', undefined)).toEqual({ level: 'warn' });
   });
 });

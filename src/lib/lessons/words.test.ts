@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { LESSON_NAMES, LESSONS } from '#lib/server/lessons/lessons.js';
 import { practiceQuestion } from '#lib/server/testing/questions.js';
@@ -40,9 +41,14 @@ it('work through the questions they were written for', () => {
   ]);
 });
 
-it('say how far a lesson is', () => {
-  expect(sayLesson({ inRound: 0, timesDone: 0, lastRight: 0 }, 8)).toBe('Not started');
-  expect(sayLesson({ inRound: 3, timesDone: 0, lastRight: 0 }, 8)).toBe('3 of 8 questions done');
-  expect(sayLesson({ inRound: 0, timesDone: 2, lastRight: 6 }, 8)).toBe('Finished, 6 of 8 right');
-  expect(sayLesson({ inRound: 1, timesDone: 2, lastRight: 6 }, 8)).toBe('1 of 8 questions done');
+it('say how far a lesson is: how much of the round is done, or else how the last one went', () => {
+  const progress = fc.record({ inRound: fc.nat(30), timesDone: fc.nat(30), lastRight: fc.nat(30) });
+  fc.assert(
+    fc.property(progress, fc.integer({ min: 1, max: 30 }), (done, total) => {
+      const said = sayLesson(done, total);
+      const numbers = (said.match(/\d+/g) ?? []).map(Number);
+      expect(numbers).toEqual(done.inRound > 0 ? [done.inRound, total] : done.timesDone > 0 ? [done.lastRight, total] : []);
+      expect([/questions done$/.test(said), said.startsWith('Finished')]).toEqual([done.inRound > 0, done.inRound === 0 && done.timesDone > 0]);
+    })
+  );
 });

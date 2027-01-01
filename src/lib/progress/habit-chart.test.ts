@@ -38,15 +38,23 @@ describe('the chart of a habit', () => {
     );
   });
 
-  it.each([
-    [0, 3],
-    [3, 3],
-    [3.1, 6],
-    [7.75, 9],
-    [30, 30],
-    [31, 45],
-    [1440, 1440]
-  ])('reaches no higher than it has to for %d: %d', (highest, top) => {
-    expect(draw([{ week: 0, value: highest }, { week: 1, value: 0 }], 12).axis.at(-1)!.value).toBe(top);
+  it('reaches no higher than it has to, in three steps of whole numbers', async () => {
+    const highest = fc.oneof(fc.double({ min: 0, max: 1440, noNaN: true }), fc.nat(1440));
+    const topOf = (value: number) => {
+      const values = draw([{ week: 0, value }, { week: 1, value: 0 }], 12).axis.map(line => line.value);
+      expect(values).toEqual([0, 1, 2, 3].map(i => i * values[1]!));
+      expect(Number.isInteger(values[1])).toBe(true);
+      return values[3]!;
+    };
+    await fc.assert(
+      fc.property(highest, highest, (one, other) => {
+        const top = topOf(one);
+        expect(top).toBeGreaterThanOrEqual(one);
+        expect(top).toBeLessThanOrEqual(Math.max(3, one * 2));
+        // A value right at the top needs no longer axis, and a higher one never gets a shorter one.
+        expect(topOf(top)).toBe(top);
+        expect(topOf(Math.max(one, other))).toBeGreaterThanOrEqual(top);
+      })
+    );
   });
 });

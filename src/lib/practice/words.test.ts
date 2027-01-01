@@ -1,7 +1,8 @@
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { missedRules } from '#lib/server/practice/missed-rules.js';
 import { CHECK_TYPES, PRACTICE_TYPES, type Question } from '#lib/server/questions/index.js';
-import type { Condition, Fold } from '#lib/server/questions/question.js';
+import type { CardRule, Condition, Fold, Trait } from '#lib/server/questions/question.js';
 import { draw, forAnyQuestion, practiceQuestion } from '#lib/server/testing/questions.js';
 import { sayCardRule } from './check-words.js';
 import { sayAttendanceClue, sayClue, sayFigure, sayFold, sayOption, sayPlace, sayPointsClue, sayRule, sayStatement } from './words.js';
@@ -27,15 +28,25 @@ describe('the words of a question', () => {
   }, 30_000);
 
   it('tell the figures of a grid apart when any one feature differs', () => {
-    const figure = { shape: 1, count: 2, shade: 3, angle: 5, marks: 0b100001 };
-    expect(sayFigure(figure)).toBe('2 × L, dark, turned 225 degrees, marks at top and top left');
-    expect(sayFigure({ ...figure, marks: 0 })).toBe('2 × L, dark, turned 225 degrees');
+    const features = { shape: fc.nat(4), count: fc.integer({ min: 1, max: 9 }), shade: fc.nat(4), angle: fc.nat(7), marks: fc.nat(63) };
+    const changes = fc.constantFrom(...(Object.keys(features) as (keyof typeof features)[])).chain(name => fc.tuple(fc.constant(name), features[name]));
+    fc.assert(
+      fc.property(fc.record(features), changes, (figure, [name, value]) => {
+        expect(sayFigure({ ...figure, [name]: value }) === sayFigure(figure)).toBe(value === figure[name]);
+      }),
+      { numRuns: 500 }
+    );
   });
 
   it('refuse a rule that has none', () => {
-    expect(() => sayRule('ordering', { rule: 'extra-name' })).toThrow('No words for the ordering rule "extra-name"');
+    const unknown = fc.stringMatching(/^x-[a-z-]{0,12}$/);
+    fc.assert(
+      fc.property(fc.constantFrom(...PRACTICE_TYPES), unknown, fc.option(fc.constantFrom('shape' as const, 'shade' as const), { nil: undefined }), (type, rule, attribute) => {
+        expect(() => sayRule(type, { rule, attribute })).toThrow(`No words for the ${type} rule "${rule}"`);
+      })
+    );
+    // A rule of a grid is about one feature, and has no words without it.
     expect(() => sayRule('grid-puzzle', { rule: 'shared' })).toThrow('No words for the grid-puzzle rule "shared"');
-    expect(() => sayRule('grid-puzzle', { rule: 'other', attribute: 'shape' })).toThrow('No words for the grid-puzzle rule "other"');
   });
 });
 
@@ -53,8 +64,13 @@ describe('squares and holes in words', () => {
 
 describe('a syllogism in words', () => {
   it('says each form the right way round', () => {
-    const say = (form: 'all' | 'no' | 'some' | 'some-not') => sayStatement({ form, subject: 'poets', object: 'pilots' });
-    expect([say('all'), say('no'), say('some'), say('some-not')]).toEqual(['All poets are pilots', 'No poets are pilots', 'Some poets are pilots', 'Some poets are not pilots']);
+    const group = fc.stringMatching(/^[a-z]{2,10}s$/);
+    fc.assert(
+      fc.property(fc.constantFrom('all' as const, 'no' as const, 'some' as const, 'some-not' as const), group, group, (form, subject, object) => {
+        const [, quantifier, first, not, second] = /^(All|No|Some) (\w+) are (not )?(\w+)$/.exec(sayStatement({ form, subject, object }))!;
+        expect([`${quantifier!.toLowerCase()}${not ? '-not' : ''}`, first, second]).toEqual([form, subject, object]);
+      })
+    );
   });
 });
 
@@ -112,38 +128,50 @@ describe('clues about who is coming in words', () => {
   }, 60_000);
 });
 
+const anyName = fc.stringMatching(/^[A-Z][a-z]{1,8}$/);
+const anyNumber = fc.oneof(fc.constant(1), fc.integer({ min: 2, max: 200 }));
+
 describe('clues about points in words', () => {
   it('say who has more, and by how much', () => {
-    const pair = { name: 'Ana', other: 'Ben' };
-    expect([
-      sayPointsClue({ kind: 'more', ...pair, by: 3 }), sayPointsClue({ kind: 'fewer', ...pair, by: 1 }), sayPointsClue({ kind: 'more', ...pair, by: 1 }), sayPointsClue({ kind: 'times', ...pair, times: 2 }), sayPointsClue({ kind: 'times', ...pair, times: 3 }),
-      sayPointsClue({ kind: 'total', names: ['Ana', 'Ben'], total: 30 }), sayPointsClue({ kind: 'known', name: 'Ana', points: 12 }), sayPointsClue({ kind: 'known', name: 'Ana', points: 1 })
-    ]).toEqual([
-      'Ana has 3 more points than Ben.', 'Ana has 1 fewer point than Ben.', 'Ana has 1 more point than Ben.', 'Ana has twice as many points as Ben.', 'Ana has 3 times as many points as Ben.',
-      'Ana and Ben have 30 points together.', 'Ana has 12 points.', 'Ana has 1 point.'
-    ]);
+    const plural = (count: number) => (count === 1 ? 'point' : 'points');
+    fc.assert(
+      fc.property(anyName, anyName, anyNumber, fc.integer({ min: 2, max: 9 }), (name, other, count, times) => {
+        for (const kind of ['more', 'fewer'] as const) {
+          const [, ...said] = /^(\w+) has (\d+) (more|fewer) (points?) than (\w+)\.$/.exec(sayPointsClue({ kind, name, other, by: count }))!;
+          expect(said).toEqual([name, String(count), kind, plural(count), other]);
+        }
+        const [, who, how, whom] = /^(\w+) has (twice|\d+ times) as many points as (\w+)\.$/.exec(sayPointsClue({ kind: 'times', name, other, times }))!;
+        expect([who, how, whom]).toEqual([name, times === 2 ? 'twice' : `${times} times`, other]);
+        expect(/^(\w+) and (\w+) have (\d+) points together\.$/.exec(sayPointsClue({ kind: 'total', names: [name, other], total: count + times }))!.slice(1)).toEqual([name, other, String(count + times)]);
+        expect(/^(\w+) has (\d+) (points?)\.$/.exec(sayPointsClue({ kind: 'known', name, points: count }))!.slice(1)).toEqual([name, String(count), plural(count)]);
+      })
+    );
   });
 });
 
 describe('the place in a comparison in words', () => {
   it('asks for the one that is meant', () => {
-    expect((['most', 'second-most', 'fewest'] as const).map(sayPlace)).toEqual(['Who has the most points?', 'Who has the second most points?', 'Who has the fewest points?']);
+    fc.assert(
+      fc.property(fc.constantFrom('most' as const, 'second-most' as const, 'fewest' as const), place => {
+        expect(/^Who has the (.*) points\?$/.exec(sayPlace(place))![1]!.replace(' ', '-')).toBe(place);
+      })
+    );
   });
 });
 
 describe('a fold in words', () => {
-  it('names the part of the sheet that goes over', () => {
+  it('names the part of the sheet that goes over, wherever the fold is', () => {
     // The corner or side of a sheet where each value is highest or lowest, with y growing downwards.
     const spots: Record<string, [number, number]> = { 'right side': [1, 0], 'left side': [-1, 0], bottom: [0, 1], top: [0, -1], 'bottom right corner': [1, 1], 'top left corner': [-1, -1], 'top right corner': [1, -1], 'bottom left corner': [-1, 1] };
     const value: Record<Fold['line'], (x: number, y: number) => number> = { x: x => x, y: (_, y) => y, 'x+y': (x, y) => x + y, 'x-y': (x, y) => x - y };
-    for (const line of ['x', 'y', 'x+y', 'x-y'] as const) {
-      for (const over of ['more', 'less'] as const) {
-        const [x, y] = spots[/^Fold the (.*) over$/.exec(sayFold({ line, at: 0, over }))![1]!]!;
+    fc.assert(
+      fc.property(fc.constantFrom<Fold['line']>('x', 'y', 'x+y', 'x-y'), fc.constantFrom<Fold['over']>('more', 'less'), fc.integer({ min: -12, max: 24 }), (line, over, at) => {
+        const [x, y] = spots[/^Fold the (.*) over$/.exec(sayFold({ line, at, over }))![1]!]!;
         expect(Math.sign(value[line](x, y))).toBe(over === 'more' ? 1 : -1);
         // A corner fold is named by a corner, and a straight one by a side.
         expect(Math.abs(x) + Math.abs(y)).toBe(line.length === 1 ? 1 : 2);
-      }
-    }
+      })
+    );
   });
 });
 
@@ -185,9 +213,32 @@ describe('a rule about cards in words', () => {
     });
   }, 30_000);
 
-  it('says “or both” only when either of two is enough', () => {
-    const one: Condition = { side: 'number', traits: [{ trait: 'high', not: true }], join: 'or' };
-    expect(sayCardRule({ form: 'if-then', first: one, second: { side: 'letter', traits: [{ trait: 'vowel', not: false }], join: 'and' } })).toBe('If the number is not more than 50, then the letter is a vowel.');
+  it('says every rule so that it reads back with the same meaning, and “or both” only when either is enough', () => {
+    const MEANINGS: Record<Trait['trait'], (face: string) => boolean> = { vowel: TESTS['is a vowel']!, early: TESTS['comes before N']!, even: TESTS['is even']!, high: TESTS['is more than 50']! };
+    const FACES = { letter: [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'], number: Array.from({ length: 99 }, (_, i) => String(i + 1)) };
+    const condition = (side: Condition['side']): fc.Arbitrary<Condition> =>
+      fc
+        .tuple(fc.shuffledSubarray<Trait['trait']>(side === 'letter' ? ['vowel', 'early'] : ['even', 'high'], { minLength: 1 }), fc.array(fc.boolean(), { minLength: 2, maxLength: 2 }), fc.constantFrom<Condition['join']>('and', 'or'))
+        .map(([traits, nots, join]) => ({ side, traits: traits.map((trait, i) => ({ trait, not: nots[i]! })), join: traits.length === 1 ? 'and' : join }));
+    const anyCondition = fc.constantFrom<Condition['side']>('letter', 'number').chain(condition);
+    const rule = fc.record({ form: fc.constantFrom<CardRule['form']>('if-then', 'only-if', 'no-has', 'unless'), first: anyCondition, second: anyCondition });
+    fc.assert(
+      fc.property(rule, ({ form, first, second }) => {
+        const said = sayCardRule({ form, first, second });
+        const [pattern, ...breaks] = FORMS.find(([each]) => each.test(said))!;
+        // Which cards break the rule is what its form means.
+        expect(breaks).toEqual({ 'if-then': [true, false], 'only-if': [true, false], 'no-has': [true, true], unless: [false, false] }[form]);
+        pattern.exec(said)!.slice(1).map(read).forEach(({ side, test }, i) => {
+          const meant = [first, second][i]!;
+          expect(side).toBe(meant.side);
+          for (const face of FACES[meant.side]) {
+            const met = meant.traits.map(({ trait, not }) => MEANINGS[trait](face) !== not);
+            expect(test(face)).toBe(meant.join === 'or' ? met.some(Boolean) : met.every(Boolean));
+          }
+        });
+      }),
+      { numRuns: 500 }
+    );
   });
 });
 
