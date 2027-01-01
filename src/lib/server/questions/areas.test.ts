@@ -1,6 +1,9 @@
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type AreaName, AREAS, areaOf } from './areas.js';
+import { AREA_NAMES, AREAS, areaOf } from './areas.js';
 import { CHECK_TYPES, PRACTICE_TYPES, type QuestionType } from './index.js';
+
+const every: readonly QuestionType[] = [...PRACTICE_TYPES, ...CHECK_TYPES];
 
 describe('the areas', () => {
   it('share out every practice type and every check type, each to one area', () => {
@@ -9,20 +12,14 @@ describe('the areas', () => {
     expect(areas.flatMap(({ usual, sealed }) => [usual, sealed]).toSorted()).toEqual(CHECK_TYPES.toSorted());
   });
 
-  it.each([
-    ['grid-puzzle', 'patterns'],
-    ['odd-one-out', 'patterns'],
-    ['number-grid', 'numbers'],
-    ['missing-operator', 'numbers'],
-    ['paper-folding', 'spatial'],
-    ['cube-net', 'spatial'],
-    ['syllogism', 'logic'],
-    ['rule-testing', 'logic']
-  ] satisfies [QuestionType, AreaName][])('find %s in %s', (type, area) => {
-    expect(areaOf(type)).toBe(area);
-  });
-
-  it('refuse a type that is in none of them', () => {
-    expect(() => areaOf('riddle' as QuestionType)).toThrow('No area for "riddle"');
+  it('are found for each of their types, and for nothing else', () => {
+    fc.assert(
+      fc.property(fc.oneof(fc.constantFrom(...every), fc.string()), asked => {
+        const listing = AREA_NAMES.filter(name => [...AREAS[name].practice, AREAS[name].usual, AREAS[name].sealed].some(type => type === asked));
+        if (listing.length === 0) expect(() => areaOf(asked as QuestionType)).toThrow(`No area for "${asked}"`);
+        else expect([areaOf(asked as QuestionType)]).toEqual(listing);
+      }),
+      { numRuns: 300 }
+    );
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Attribute, Figure } from './figure.js';
-import { checkQuestion, practiceQuestion, SEEDS } from '../testing/questions.js';
+import { checkQuestion, forAnyQuestion, practiceQuestion, SEEDS } from '../testing/questions.js';
 import { MAX_LEVEL, MIN_LEVEL } from './index.js';
 
 // These tests solve each question their own way, from completed grids and lines, and share no rule code with the app.
@@ -70,21 +70,19 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
     return question;
   }
 
-  it.each(levels)('has exactly one option that completes every rule at level %i', level => {
-    // Seed 249 once drew counts where both a steady step and adding up fitted, 281 marks where the third picture was also
-    // the second one, and 337 marks that could also be taken away from each other.
-    for (const seed of [...Array(SEEDS).keys(), 249, 281, 337]) {
+  it('has exactly one option that completes every rule', () => {
+    forAnyQuestion((level, seed) => {
       const { prompt, options, answer } = draw(level, seed);
       expect(prompt.figures).toHaveLength(shown);
       const right = options.flatMap((option, i) =>
         attributes.every(attribute => cheapest(specs, [...prompt.figures, option].map(figure => figure[attribute]), attribute)) ? [i] : []
       );
       expect(right, `level ${level} seed ${seed}`).toEqual([answer]);
-    }
+    });
   });
 
-  it.each(levels)('names the simplest rules that explain it, and they add up to level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('names the simplest rules that explain it, and they add up to the level', () => {
+    forAnyQuestion((level, seed) => {
       const { prompt, options, answer, rules } = draw(level, seed);
       let total = 0;
       for (const attribute of attributes) {
@@ -96,7 +94,7 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
       }
       expect(total).toBe(level);
       expect(rules.length).toBeLessThanOrEqual(3);
-    }
+    });
   });
 
   it('uses every rule', () => {
@@ -105,28 +103,24 @@ describe.each(solvable)('$type', ({ type, specs, ask, shown }) => {
   });
 
   it('offers eight options that give nothing away: each value of a feature appears equally often', () => {
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { options, rules } = draw(level, seed);
-        expect(options).toHaveLength(8);
-        for (const attribute of attributes) {
-          const counts = new Map<number, number>();
-          for (const option of options) counts.set(option[attribute], (counts.get(option[attribute]) ?? 0) + 1);
-          expect(distinct([...counts.values()]), `level ${level} seed ${seed} ${attribute}`).toBe(1);
-          if (rules.some(rule => rule.attribute === attribute)) expect(counts.size).toBeGreaterThan(1);
-        }
+    forAnyQuestion((level, seed) => {
+      const { options, rules } = draw(level, seed);
+      expect(options).toHaveLength(8);
+      for (const attribute of attributes) {
+        const counts = new Map<number, number>();
+        for (const option of options) counts.set(option[attribute], (counts.get(option[attribute]) ?? 0) + 1);
+        expect(distinct([...counts.values()]), `level ${level} seed ${seed} ${attribute}`).toBe(1);
+        if (rules.some(rule => rule.attribute === attribute)) expect(counts.size).toBeGreaterThan(1);
       }
-    }
+    });
   });
 
   it('only draws figures that can be shown', () => {
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt, options, rules } = draw(level, seed);
-        const marked = rules.some(({ attribute }) => attribute === 'marks');
-        for (const figure of [...prompt.figures, ...options]) expectDrawable(figure, marked);
-      }
-    }
+    forAnyQuestion((level, seed) => {
+      const { prompt, options, rules } = draw(level, seed);
+      const marked = rules.some(({ attribute }) => attribute === 'marks');
+      for (const figure of [...prompt.figures, ...options]) expectDrawable(figure, marked);
+    });
   });
 });
 
@@ -171,15 +165,15 @@ describe('figure steps', () => {
 describe('grid-puzzle combining rules', () => {
   it('offer the picture another way of combining would give, when it differs from the answer', () => {
     let seen = 0;
-    for (let seed = 0; seed < 1500; seed++) {
-      const { prompt, options, answer, rules } = practiceQuestion('grid-puzzle', 5, seed) as Extract<ReturnType<typeof practiceQuestion>, { type: 'grid-puzzle' }>;
-      if (!rules.some(({ rule }) => rule === 'cancel')) continue;
+    forAnyQuestion((level, seed) => {
+      const { prompt, options, answer, rules } = practiceQuestion('grid-puzzle', level, seed) as Extract<ReturnType<typeof practiceQuestion>, { type: 'grid-puzzle' }>;
+      if (!rules.some(({ rule }) => rule === 'cancel')) return;
       const marks = prompt.figures.map(figure => figure.marks);
       const lines = [[marks[6]!, marks[7]!], [marks[2]!, marks[5]!]];
       const mistakes = lines.flatMap(([a, b]) => [a! | b!, a! & b!, a! ^ b!]).filter(value => value !== options[answer]!.marks);
       expect(options.some(option => mistakes.includes(option.marks))).toBe(true);
       seen++;
-    }
+    });
     expect(seen).toBeGreaterThan(10);
   });
 });
@@ -213,40 +207,36 @@ describe('odd-one-out', () => {
     return question;
   }
 
-  it.each(levels)('has one odd figure whichever way it is read, and names the simplest reading, at level %i', level => {
-    for (let seed = 0; seed < SEEDS; seed++) {
+  it('has one odd figure whichever way it is read, and names the simplest reading', () => {
+    forAnyQuestion((level, seed) => {
       const { options, answer, rules } = draw(level, seed);
       const found = Object.entries(readings).flatMap(([name, { cost, odd }]) => odd(options).map(i => ({ name, cost, i })));
       expect(new Set(found.map(({ i }) => i)), `level ${level} seed ${seed}`).toEqual(new Set([answer]));
       expect(rules.map(({ rule }) => readings[rule]!.cost)).toEqual([Math.min(...found.map(({ cost }) => cost))]);
       expect(found.map(({ name }) => name)).toContain(rules[0]!.rule);
-    }
+    });
   });
 
   it('adds one level for each other feature that varies', () => {
     const ruled: Record<string, number> = { same: 1, parity: 1, paired: 2, matches: 2, total: 2 };
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { options, rules } = draw(level, seed);
-        const varied = (['shape', 'count', 'shade', 'marks'] as const).filter(attribute => distinct(options.map(figure => figure[attribute])) > 1).length;
-        const { rule } = rules[0]!;
-        expect(readings[rule]!.cost + varied - ruled[rule]!, `level ${level} seed ${seed} ${rule}`).toBe(level);
-      }
-    }
+    forAnyQuestion((level, seed) => {
+      const { options, rules } = draw(level, seed);
+      const varied = (['shape', 'count', 'shade', 'marks'] as const).filter(attribute => distinct(options.map(figure => figure[attribute])) > 1).length;
+      const { rule } = rules[0]!;
+      expect(readings[rule]!.cost + varied - ruled[rule]!, `level ${level} seed ${seed} ${rule}`).toBe(level);
+    });
   });
 
   it('uses every rule, and shows five figures that can be drawn, each turned a different way', () => {
     const used = new Set<string>();
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { options, rules } = draw(level, seed);
-        used.add(rules[0]!.rule);
-        expect(distinct(options.map(({ angle }) => angle))).toBe(5);
-        // Nor is one figure upright while the others stand on a slant, or the other way round.
-        expect(exception(options.map(({ angle }) => angle % 2)), `level ${level} seed ${seed}`).toEqual([]);
-        for (const figure of options) expectDrawable(figure, true);
-      }
-    }
+    forAnyQuestion((level, seed) => {
+      const { options, rules } = draw(level, seed);
+      used.add(rules[0]!.rule);
+      expect(distinct(options.map(({ angle }) => angle))).toBe(5);
+      // Nor is one figure upright while the others stand on a slant, or the other way round.
+      expect(exception(options.map(({ angle }) => angle % 2)), `level ${level} seed ${seed}`).toEqual([]);
+      for (const figure of options) expectDrawable(figure, true);
+    });
     expect([...used].sort()).toEqual(Object.keys(readings).sort());
   });
 });

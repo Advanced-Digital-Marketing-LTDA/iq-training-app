@@ -71,26 +71,24 @@ describe('syllogism', () => {
   it('needs every statement, and leaves none out of the level', () => {
     const costs: Record<string, number> = { 'two-statements': 1, 'three-statements': 3, 'four-statements': 5, no: 2, some: 2, 'some-not': 3, shuffled: 1 };
     const used = new Set<string>();
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt: { statements }, options, answer, rules } = draw('syllogism', level, seed);
-        const name = `level ${level} seed ${seed}`;
-        const right = options[answer]!;
-        for (const left of statements.keys()) {
-          const rest = statements.toSpliced(left, 1);
-          const known = groupsOf(rest);
-          const follows = known.includes(right.subject) && known.includes(right.object) && worlds(rest, true).always(right);
-          expect(follows, `${name}: without statement ${left + 1}`).toBe(false);
-        }
-        // Unshuffled statements lead from the first group of the right option to the second, one link at a time.
-        let at: string | undefined = right.subject;
-        for (const { subject, object } of statements) at = ({ [subject]: object, [object]: subject } as Record<string, string>)[at ?? ''];
-        const names = [`${['two', 'three', 'four'][statements.length - 2]}-statements`, ...statements.map(({ form }) => form).filter(form => form !== 'all').sort(), ...(at === right.object ? [] : ['shuffled'])];
-        expect(rules.map(({ rule }) => rule), name).toEqual(names);
-        expect(total(names, costs), name).toBe(level);
-        for (const rule of names) used.add(rule);
+    forAnyQuestion((level, seed) => {
+      const { prompt: { statements }, options, answer, rules } = draw('syllogism', level, seed);
+      const name = `level ${level} seed ${seed}`;
+      const right = options[answer]!;
+      for (const left of statements.keys()) {
+        const rest = statements.toSpliced(left, 1);
+        const known = groupsOf(rest);
+        const follows = known.includes(right.subject) && known.includes(right.object) && worlds(rest, true).always(right);
+        expect(follows, `${name}: without statement ${left + 1}`).toBe(false);
       }
-    }
+      // Unshuffled statements lead from the first group of the right option to the second, one link at a time.
+      let at: string | undefined = right.subject;
+      for (const { subject, object } of statements) at = ({ [subject]: object, [object]: subject } as Record<string, string>)[at ?? ''];
+      const names = [`${['two', 'three', 'four'][statements.length - 2]}-statements`, ...statements.map(({ form }) => form).filter(form => form !== 'all').sort(), ...(at === right.object ? [] : ['shuffled'])];
+      expect(rules.map(({ rule }) => rule), name).toEqual(names);
+      expect(total(names, costs), name).toBe(level);
+      for (const rule of names) used.add(rule);
+    });
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
   }, 60_000);
 
@@ -141,15 +139,13 @@ describe('ordering', () => {
   it('grows harder by more names and more kinds of clue, which add up to the level', () => {
     const costs: Record<string, number> = { 'extra-name': 2, before: 1, 'not-at': 1, beside: 2, between: 2 };
     const used = new Set<string>();
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt: { names, clues }, rules } = draw('ordering', level, seed);
-        const seen = [...names.slice(4).map(() => 'extra-name'), ...['before', 'not-at', 'beside', 'between'].filter(kind => clues.some(clue => clue.kind === kind))];
-        expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(seen);
-        expect(total(seen, costs)).toBe(level);
-        for (const rule of seen) used.add(rule);
-      }
-    }
+    forAnyQuestion((level, seed) => {
+      const { prompt: { names, clues }, rules } = draw('ordering', level, seed);
+      const seen = [...names.slice(4).map(() => 'extra-name'), ...['before', 'not-at', 'beside', 'between'].filter(kind => clues.some(clue => clue.kind === kind))];
+      expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(seen);
+      expect(total(seen, costs)).toBe(level);
+      for (const rule of seen) used.add(rule);
+    });
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
   }, 60_000);
 
@@ -213,31 +209,29 @@ describe('deduction', () => {
   it('grows harder by more steps and harder kinds, which add up to the level', () => {
     const costs: Record<string, number> = { forward: 1, backward: 2, either: 2, 'not-both': 2 };
     const used = new Set<string>();
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt: { clues }, rules } = draw('deduction', level, seed);
-        const known = clues.filter(({ form }) => form === 'fact').map(({ first }) => first);
-        expect(known).toHaveLength(1);
-        const steps: string[] = [];
-        // Goes on from each person that is known, by hand rules instead of guest lists.
-        for (const { name, isComing } of known) {
-          for (const clue of clues) {
-            if (clue.form === 'fact') continue;
-            for (const [here, there] of [[clue.first, clue.second], [clue.second, clue.first]] as const) {
-              if (here.name !== name || known.some(person => person.name === there.name)) continue;
-              const holds = here.isComing === isComing;
-              const step = clue.form === 'if' ? (here === clue.first ? holds && 'forward' : !holds && 'backward') : clue.form === 'either' ? !holds && 'either' : holds && 'not-both';
-              if (!step) continue;
-              steps.push(step);
-              known.push({ name: there.name, isComing: clue.form === 'not-both' || step === 'backward' ? !there.isComing : there.isComing });
-            }
+    forAnyQuestion((level, seed) => {
+      const { prompt: { clues }, rules } = draw('deduction', level, seed);
+      const known = clues.filter(({ form }) => form === 'fact').map(({ first }) => first);
+      expect(known).toHaveLength(1);
+      const steps: string[] = [];
+      // Goes on from each person that is known, by hand rules instead of guest lists.
+      for (const { name, isComing } of known) {
+        for (const clue of clues) {
+          if (clue.form === 'fact') continue;
+          for (const [here, there] of [[clue.first, clue.second], [clue.second, clue.first]] as const) {
+            if (here.name !== name || known.some(person => person.name === there.name)) continue;
+            const holds = here.isComing === isComing;
+            const step = clue.form === 'if' ? (here === clue.first ? holds && 'forward' : !holds && 'backward') : clue.form === 'either' ? !holds && 'either' : holds && 'not-both';
+            if (!step) continue;
+            steps.push(step);
+            known.push({ name: there.name, isComing: clue.form === 'not-both' || step === 'backward' ? !there.isComing : there.isComing });
           }
         }
-        expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(steps);
-        expect(total(steps, costs)).toBe(level);
-        for (const step of steps) used.add(step);
       }
-    }
+      expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(steps);
+      expect(total(steps, costs)).toBe(level);
+      for (const step of steps) used.add(step);
+    });
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
   }, 60_000);
 
@@ -351,13 +345,13 @@ describe('odd word out', () => {
   }, 30_000);
 
   it('spreads the four words of a wide group over all the groups it has', () => {
-    for (let seed = 0; seed < 300; seed++) {
-      const { options, answer, rules } = draw('odd-word-out', 3, seed);
-      if (!rules.some(({ rule }) => rule === 'wide-group')) continue;
+    forAnyQuestion((level, seed) => {
+      const { options, answer, rules } = draw('odd-word-out', level, seed);
+      if (!rules.some(({ rule }) => rule === 'wide-group')) return;
       const others = options.filter((_, i) => i !== answer).map(homeOf);
       const { kind, field } = others[0]!;
       expect(new Set(others.map(({ group }) => group)).size).toBe(Math.min(4, Object.keys(kinds[kind]![field]!).length));
-    }
+    });
   });
 
   it('uses every group and every field', () => {
@@ -412,28 +406,26 @@ describe('rule-testing', () => {
   it('grows harder by the form of the rule, "not", double conditions and more cards, which add up to the level', () => {
     const costs: Record<string, number> = { 'if-then': 1, 'only-if': 2, 'no-has': 2, unless: 3, not: 1, double: 3, 'extra-card': 1 };
     const used = new Set<string>();
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt: { rule, cards }, rules } = draw('rule-testing', level, seed);
-        const name = `level ${level} seed ${seed}`;
-        const conditions = [rule.first, rule.second];
-        const double = conditions.filter(({ traits }) => traits.length === 2);
-        const nots = conditions.flatMap(({ traits }) => traits.filter(({ not }) => not));
-        const seen = [rule.form, ...nots.map(() => 'not'), ...double.map(() => 'double'), ...cards.slice(4 + double.length).map(() => 'extra-card')];
-        expect(rules.map(({ rule: used }) => used), name).toEqual(seen);
-        expect(total(seen, costs), name).toBe(level);
-        for (const used_ of seen) used.add(used_);
-        for (const condition of double) {
-          expect(new Set(condition.traits.map(({ trait }) => trait)).size, name).toBe(2);
-          // Looking at only one half of a double condition gets a card wrong.
-          for (const trait of condition.traits) {
-            const half = { ...condition, traits: [trait] };
-            const fooled = cards.filter(face => (typeof face === 'string') === (condition.side === 'letter') && meets(face, half) !== meets(face, condition));
-            expect(fooled.length, name).toBeGreaterThan(0);
-          }
+    forAnyQuestion((level, seed) => {
+      const { prompt: { rule, cards }, rules } = draw('rule-testing', level, seed);
+      const name = `level ${level} seed ${seed}`;
+      const conditions = [rule.first, rule.second];
+      const double = conditions.filter(({ traits }) => traits.length === 2);
+      const nots = conditions.flatMap(({ traits }) => traits.filter(({ not }) => not));
+      const seen = [rule.form, ...nots.map(() => 'not'), ...double.map(() => 'double'), ...cards.slice(4 + double.length).map(() => 'extra-card')];
+      expect(rules.map(({ rule: used }) => used), name).toEqual(seen);
+      expect(total(seen, costs), name).toBe(level);
+      for (const used_ of seen) used.add(used_);
+      for (const condition of double) {
+        expect(new Set(condition.traits.map(({ trait }) => trait)).size, name).toBe(2);
+        // Looking at only one half of a double condition gets a card wrong.
+        for (const trait of condition.traits) {
+          const half = { ...condition, traits: [trait] };
+          const fooled = cards.filter(face => (typeof face === 'string') === (condition.side === 'letter') && meets(face, half) !== meets(face, condition));
+          expect(fooled.length, name).toBeGreaterThan(0);
         }
       }
-    }
+    });
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
   }, 60_000);
 

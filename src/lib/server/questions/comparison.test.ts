@@ -79,15 +79,13 @@ describe('comparison', () => {
   }, 120_000);
 
   it('gives everybody a whole number of points from 1 to 60 once one number is known', () => {
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt: { names, clues } } = draw('comparison', level, seed);
-        if (!clues.some(({ kind }) => kind === 'known')) continue;
-        const ways = [...everyWay(names, clues, MOST)];
-        expect(ways, `level ${level} seed ${seed}`).toHaveLength(1);
-        for (const points of Object.values(ways[0]!)) expect(points > 0 && points <= 60, `level ${level} seed ${seed}: ${points}`).toBe(true);
-      }
-    }
+    forAnyQuestion((level, seed) => {
+      const { prompt: { names, clues } } = draw('comparison', level, seed);
+      if (!clues.some(({ kind }) => kind === 'known')) return;
+      const ways = [...everyWay(names, clues, MOST)];
+      expect(ways, `level ${level} seed ${seed}`).toHaveLength(1);
+      for (const points of Object.values(ways[0]!)) expect(points > 0 && points <= 60, `level ${level} seed ${seed}: ${points}`).toBe(true);
+    });
   }, 60_000);
 
   it('gives a total only for two people whose distance the other clues tell', async () => {
@@ -107,22 +105,20 @@ describe('comparison', () => {
     const used = new Set<string>();
     const kinds = new Set<string>();
     const places = new Set<string>();
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt: { names, clues, place }, rules } = draw('comparison', level, seed);
-        const count = (...asked: string[]) => clues.filter(({ kind }) => asked.includes(kind)).length;
-        const seen = [
-          ...names.slice(4).map(() => 'extra-name'), ...(count('more', 'fewer') > 0 ? ['more'] : []), ...(count('times') > 0 ? ['times'] : []),
-          ...(count('total') > 0 ? ['total'] : []), ...(place === 'second-most' ? ['second-most'] : [])
-        ];
-        expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(seen);
-        expect(seen.reduce((sum, rule) => sum + costs[rule]!, 0), `level ${level} seed ${seed}`).toBe(level);
-        expect(Math.max(count('times'), count('total'), count('known'))).toBeLessThanOrEqual(1);
-        for (const rule of seen) used.add(rule);
-        for (const clue of clues) kinds.add(clue.kind === 'times' ? `times ${clue.times}` : clue.kind);
-        places.add(place);
-      }
-    }
+    forAnyQuestion((level, seed) => {
+      const { prompt: { names, clues, place }, rules } = draw('comparison', level, seed);
+      const count = (...asked: string[]) => clues.filter(({ kind }) => asked.includes(kind)).length;
+      const seen = [
+        ...names.slice(4).map(() => 'extra-name'), ...(count('more', 'fewer') > 0 ? ['more'] : []), ...(count('times') > 0 ? ['times'] : []),
+        ...(count('total') > 0 ? ['total'] : []), ...(place === 'second-most' ? ['second-most'] : [])
+      ];
+      expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(seen);
+      expect(seen.reduce((sum, rule) => sum + costs[rule]!, 0), `level ${level} seed ${seed}`).toBe(level);
+      expect(Math.max(count('times'), count('total'), count('known'))).toBeLessThanOrEqual(1);
+      for (const rule of seen) used.add(rule);
+      for (const clue of clues) kinds.add(clue.kind === 'times' ? `times ${clue.times}` : clue.kind);
+      places.add(place);
+    });
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
     expect([...kinds].sort()).toEqual(['fewer', 'known', 'more', 'times 2', 'times 3', 'total']);
     expect([...places].sort()).toEqual(['fewest', 'most', 'second-most']);
