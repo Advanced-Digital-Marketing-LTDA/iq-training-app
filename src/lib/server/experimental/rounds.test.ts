@@ -118,13 +118,24 @@ describe('a round', () => {
   });
 
   it('is finished once, though the same can be sent again', async () => {
-    await forSome(fc.nat(), async seed => {
+    await forSome(fc.tuple(fc.nat(), fc.nat(), fc.nat()), async ([seed, take, put]) => {
       const userId = await newUser();
       const round = await open(userId);
-      const [[pressed, other]] = (await fc.sample(fc.uniqueArray(anyPresses(round), { minLength: 2, maxLength: 2, selector: presses => JSON.stringify(presses) }), { numRuns: 1, seed })) as [[Pressed, Pressed]];
-      await Promise.all([finish(userId, round, pressed!), finish(userId, round, pressed!)]);
+      const able = round.trials.map((_, i) => i).filter(i => i >= round.back);
+      // Neither none nor all of the trials, so that one can be changed for another.
+      const some = fc.subarray(able, { minLength: 1, maxLength: able.length - 1 });
+      const [pressed] = (await fc.sample(fc.record({ place: some, letter: some }), { numRuns: 1, seed })) as [Pressed];
+      await Promise.all([finish(userId, round, pressed), finish(userId, round, pressed)]);
       const before = await stored(round.id);
-      await expect(finish(userId, round, other!)).rejects.toMatchObject({ reason: 'already-finished' });
+      for (const stream of STREAMS) {
+        const own = pressed[stream];
+        const free = able.filter(i => !own.includes(i));
+        const [out, added] = [own[take % own.length]!, free[put % free.length]!];
+        // One more, one fewer, and as many but not the same.
+        for (const changed of [inOrder([...own, added]), own.filter(i => i !== out), inOrder([...own.filter(i => i !== out), added])]) {
+          await expect(finish(userId, round, { ...pressed, [stream]: changed })).rejects.toMatchObject({ reason: 'already-finished' });
+        }
+      }
       expect(await stored(round.id)).toEqual(before);
     });
   });

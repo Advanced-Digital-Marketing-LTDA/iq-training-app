@@ -21,6 +21,41 @@ describe('numbersNear', () => {
     );
   });
 
+  it('offers a mistake that fits, in place of a number on its own side of the answer', async () => {
+    await fc.assert(
+      fc.property(key, count, fc.nat(500), fc.nat(), (name, wanted, extra, at) => {
+        const answer = wanted + extra;
+        const mistake = at % (2 * answer + 10);
+        fc.pre(mistake !== answer);
+        const without = numbersNear(createRandom(name), answer, [], wanted);
+        const offered = numbersNear(createRandom(name), answer, [mistake], wanted);
+        const below = (numbers: readonly number[]) => numbers.filter(number => number < answer).length;
+        const fits = without.some(number => number < answer === mistake < answer);
+        expect(offered.includes(mistake)).toBe(fits);
+        expect(below(offered)).toBe(below(without));
+        expect(offered.filter(number => !without.includes(number))).toEqual(fits && !without.includes(mistake) ? [mistake] : []);
+      }),
+      { numRuns: 1000 }
+    );
+  });
+
+  it('stays near the answer, and points to it neither by its place in the order nor by always the same gaps', async () => {
+    await fc.assert(
+      fc.property(key, count, fc.integer({ min: 100, max: 600 }), (name, wanted, answer) => {
+        const drawn = Array.from({ length: 100 }, (_, i) => numbersNear(createRandom(`${name} ${i}`), answer, [], wanted));
+        for (const wrong of drawn) {
+          expect(wrong).toEqual(wrong.toSorted((a, b) => a - b));
+          for (const number of wrong) expect(Math.abs(number - answer)).toBeLessThanOrEqual(Math.max(wanted + 3, Math.ceil(answer / 3)));
+        }
+        // The answer is the smallest of the options in some draws, the largest in others, and everything between.
+        expect(new Set(drawn.map(wrong => wrong.filter(number => number < answer).length)).size).toBe(wanted + 1);
+        // Gaps wider than the numbers side by side.
+        expect(drawn.some(wrong => wrong.some(number => Math.abs(number - answer) > wanted + 3))).toBe(true);
+      }),
+      { numRuns: 10 }
+    );
+  });
+
   it('refuses an answer that is not whole, or leaves too few numbers below it', async () => {
     const tooSmallOrBroken = count.chain(wanted =>
       fc.tuple(fc.constant(wanted), fc.oneof(fc.integer({ min: -1000, max: wanted - 1 }), fc.double().filter(answer => !Number.isInteger(answer))))

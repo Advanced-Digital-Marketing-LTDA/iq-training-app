@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LESSON_NAMES, type LessonName } from '../lessons/lessons.js';
 import { practiceQuestions, users } from '../db/schema.js';
 import { forSome, notWholeFrom } from '../testing/arbitraries.js';
 import { practiceQuestion } from '../testing/questions.js';
@@ -313,6 +314,17 @@ describe('the explanation', () => {
       await db.update(practiceQuestions).set({ choice }).where(eq(practiceQuestions.id, id));
       await expect(explainQuestion(db, log, userId, id)).rejects.toThrow(`Choice ${choice} is not an option`);
       expect(logs.lines().at(-1)).toMatchObject({ level: 50, userId, questionId: id, choice, msg: 'Practice answer could not be explained' });
+    });
+  });
+
+  it('to a question of a lesson is taken only as one of that lesson', async () => {
+    const anyPlace = fc.constantFrom<LessonName | null>(null, ...LESSON_NAMES);
+    await forSome(fc.uniqueArray(anyPlace, { minLength: 2, maxLength: 2 }), async ([asked, other]) => {
+      const userId = await newUser();
+      const { id } = await currentQuestion(db, log, userId, asked);
+      await expect(answerQuestion(db, log, userId, id, 0, other)).rejects.toMatchObject({ reason: 'not-found' });
+      await answerQuestion(db, log, userId, id, 0, asked);
+      expect((await explainQuestion(db, log, userId, id)).lesson).toBe(asked);
     });
   });
 
