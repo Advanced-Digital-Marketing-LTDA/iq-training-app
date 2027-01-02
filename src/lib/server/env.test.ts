@@ -104,7 +104,7 @@ describe('loadWebEnv', () => {
         if (new URL(url).origin === url) expect(loadWebEnv({ ...env, ORIGIN: url }).ORIGIN).toBe(url);
         else expect(() => loadWebEnv({ ...env, ORIGIN: url })).toThrow(/ORIGIN: must be a bare origin/);
         expect(() => loadWebEnv({ ...env, ORIGIN: `${origin}/` })).toThrow(/bare origin/);
-        for (const refused of [origin.replace(/^https?/, other), origin.replace(/^https?/, `$&${other}`), `x${origin}`, undefined]) expect(() => loadWebEnv({ ...env, ORIGIN: refused })).toThrow(/ORIGIN/);
+        for (const refused of [origin.replace(/^https?/, other), origin.replace(/^https?/, `$&x${other}`), `x${origin}`, undefined]) expect(() => loadWebEnv({ ...env, ORIGIN: refused })).toThrow(/ORIGIN/);
       })
     );
   });
