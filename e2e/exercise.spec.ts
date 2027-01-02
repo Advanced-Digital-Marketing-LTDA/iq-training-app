@@ -2,7 +2,7 @@ import pg from 'pg';
 import type { Page } from '@playwright/test';
 import { randomInt } from 'node:crypto';
 import { join } from './account.js';
-import { expect, test, UUID_V4 } from './fixtures.js';
+import { expect, fitsTheScreen, test, UUID_V4 } from './fixtures.js';
 import { checkAny } from './inputs.js';
 
 /** Puts the user in a session with this exercise. Which one a session gets depends on how many users came before. */
@@ -16,8 +16,6 @@ async function startSessionWith(email: string, exercise: 'n-back' | 'relational'
     await client.end();
   }
 }
-
-const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 /** The place and the letter of the square on the screen. */
 async function squareOn(page: Page) {
@@ -69,7 +67,7 @@ test('a round of n-back that is played well finds all matches and leads to a har
     // Emptied in between, so that a square that comes twice in a row is said twice.
     await expect(said).toBeEmpty();
     if (before?.letter === square.letter) await (randomInt(2) ? sameLetter.click() : page.keyboard.press('l'));
-    if (trial === looksAt) expect(await fits(page)).toBe(true);
+    if (trial === looksAt) expect(await fitsTheScreen(page)).toBe(true);
     if (trial === 21) await page.clock.resume();
     await page.clock.runFor(1900);
   }
@@ -145,7 +143,7 @@ test('relational questions are explained after each answer', async ({ page }) =>
     await expect(page.getByRole('radio')).toHaveCount(3);
     const picked = await checkAny(page.getByRole('radio'));
     const label = (await page.locator('label').nth(picked).textContent())!.trim();
-    expect(await fits(page)).toBe(true);
+    expect(await fitsTheScreen(page)).toBe(true);
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/exercise\/relational\/\d+$/);
     const answers = page.getByRole('list', { name: 'Answers' }).getByRole('listitem');

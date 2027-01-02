@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
 import { checkAny } from './inputs.js';
 
 test('a lesson leads from its steps through eight questions, and can be left and taken up again', async ({ page }) => {
@@ -29,7 +29,7 @@ test('a lesson leads from its steps through eight questions, and can be left and
   for (let place = 1; place <= 8; place++) {
     await expect(page).toHaveTitle(`${name}: question ${place} of 8`);
     await expect(steps).toHaveCount(place === 1 ? 1 : 0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await fitsTheScreen(page)).toBe(true);
     await checkAny(page.getByRole('radio'));
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/practice\/\d+$/);

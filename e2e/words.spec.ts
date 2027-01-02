@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
 import { checkAny, checkOther } from './inputs.js';
 
 test('words are asked one after the other, and explained after each answer', async ({ page }) => {
@@ -26,7 +26,7 @@ test('words are asked one after the other, and explained after each answer', asy
     await expect(page.getByRole('radio')).toHaveCount(5);
     await page.getByRole('radio').nth(choice).check();
     const label = (await page.locator('label').nth(choice).textContent())!.trim();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await fitsTheScreen(page)).toBe(true);
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/words\/\d+$/);
     const answers = page.getByRole('list', { name: 'Answers' }).getByRole('listitem');
@@ -42,7 +42,7 @@ test('words are asked one after the other, and explained after each answer', asy
       await expect(title).toHaveText(isRight ? 'Right' : 'Wrong');
       await expect(answers.filter({ hasText: 'Right answer, Your answer' })).toHaveCount(isRight ? 1 : 0);
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await fitsTheScreen(page)).toBe(true);
     await page.getByRole('link', { name: 'Next word' }).click();
     await expect(page).toHaveURL('/words');
   }

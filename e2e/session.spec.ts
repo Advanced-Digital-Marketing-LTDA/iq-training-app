@@ -1,5 +1,5 @@
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
 import { checkAny } from './inputs.js';
 
 test('a session comes after the first check, leads to practice and back, and goes on after a reload', async ({ page }) => {
@@ -22,7 +22,7 @@ test('a session comes after the first check, leads to practice and back, and goe
   const mixed = page.getByRole('listitem').filter({ hasText: 'Mixed problems' });
   await expect(mixed).toContainText('0 of 15 minutes done');
   await expect(start).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await fitsTheScreen(page)).toBe(true);
 
   const asked: string[] = [];
   page.on('request', request => {

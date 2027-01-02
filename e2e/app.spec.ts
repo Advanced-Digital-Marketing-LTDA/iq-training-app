@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { expect, test, UUID_V4 } from './fixtures.js';
+import { expect, fitsTheScreen, test, UUID_V4 } from './fixtures.js';
 import { anyOf } from './inputs.js';
 
 const aMissingPath = fc.array(fc.stringMatching(/^[a-z0-9]{8,16}$/), { minLength: 1, maxLength: 3 }).map(parts => `/${parts.join('/')}`);
@@ -9,7 +9,7 @@ test('the home page fits the viewport, however wide it is', async ({ page }) => 
   expect(response?.status()).toBe(200);
   for (const width of await fc.sample(fc.integer({ min: 320, max: 1920 }), { numRuns: 5 })) {
     await page.setViewportSize({ width, height: 800 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `at a width of ${width}`).toBe(true);
+    expect(await fitsTheScreen(page), `at a width of ${width}`).toBe(true);
   }
 });
 

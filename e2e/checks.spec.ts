@@ -1,11 +1,10 @@
 import type { Page } from '@playwright/test';
 import { randomInt } from 'node:crypto';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
 import { checkAny, checkOther } from './inputs.js';
 
 const placeOf = (page: Page) => page.getByText(/^Question \d+ of 100$/);
-const fitsTheScreen = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 async function startCheck(page: Page) {
   await join(page);

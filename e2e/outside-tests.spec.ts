@@ -6,7 +6,7 @@ import { sayFullDay } from '../src/lib/progress/words.js';
 import { dayOf, daysAfter } from '../src/lib/server/habits/weeks.js';
 import { checkTaker } from '../src/lib/server/testing/checks.js';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
 import { oneOf } from './inputs.js';
 import { storeFor } from './store.js';
 
@@ -42,7 +42,7 @@ test('a result of an outside test is saved, corrected and removed, and the repor
   await expect(saved).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(results).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await fitsTheScreen(page)).toBe(true);
 
   const { stdout } = await promisify(execFile)(process.execPath, ['build/cli/report.js']);
   // The same test on another device can add one too, but this result is always among them.

@@ -80,7 +80,8 @@ describe('the plan of a check', () => {
   });
 
   it('has the levels and types in no fixed order', async () => {
-    const anyKeys = fc.uniqueArray(fc.string({ minLength: 4 }), { minLength: 50, maxLength: 50 });
+    // A level at the end of the range can be as few as 2 of the 15 questions of an area, so it takes many plans to see it come first.
+    const anyKeys = fc.uniqueArray(fc.string({ minLength: 4 }), { minLength: 150, maxLength: 150 });
     await fc.assert(
       fc.property(anyKeys, fc.double({ min: 3, max: 9, noNaN: true }), (keys, ability) => {
         const firsts = keys.map(key => planCheck(createRandom(key), { week: 6, isLong: true }, ability)[0]!);

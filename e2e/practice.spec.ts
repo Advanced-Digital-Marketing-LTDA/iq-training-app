@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import * as fc from 'fast-check';
 import { anyPassword } from '../src/lib/server/testing/arbitraries.js';
 import { inviteLink, join, newEmail, runInvite } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
 import { anyOf, checkAny, oneOf } from './inputs.js';
 import { brokenProxy } from './proxy.js';
 
@@ -13,7 +13,6 @@ const signIn = async (page: Page, email: string, password: string) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
 };
 
-const fitsTheScreen = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 /** The same address as someone else might type it. */
 const typed = (email: string) => [...email].map(letter => (randomInt(2) ? letter.toUpperCase() : letter)).join('');
 

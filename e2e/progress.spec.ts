@@ -1,14 +1,11 @@
-import type { Page } from '@playwright/test';
 import { randomInt } from 'node:crypto';
 import { sayDay, sayDuration } from '../src/lib/progress/words.js';
 import { takeProgram } from '../src/lib/server/testing/program.js';
 import { dayOf, daysAfter } from '../src/lib/server/habits/weeks.js';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
 import { oneOf } from './inputs.js';
 import { storeFor } from './store.js';
-
-const fitsTheScreen = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 test('a program of 12 weeks fits the screen, with sleep and exercise under the same weeks as the score', async ({ page }) => {
   test.setTimeout(90_000);
