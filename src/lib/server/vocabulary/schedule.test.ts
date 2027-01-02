@@ -1,10 +1,11 @@
 import * as fc from 'fast-check';
+import { randomInt } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { type Answered, nextWord, spentMs, standings } from './schedule.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const START = new Date('2026-01-01T08:00:00Z');
+const START = new Date(randomInt(Date.UTC(2000, 0), Date.UTC(2100, 0)));
 const at = (ms: number) => new Date(START.getTime() + ms);
 const WORDS = ['a', 'b', 'c', 'd', 'e'];
 

@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import { randomInt } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createRandom, type Random } from '../questions/random.js';
 import { answersOf } from '../testing/answers.js';
@@ -23,12 +24,14 @@ interface Gains {
   missed?: number;
 }
 
+const FIRST_START = randomInt(Date.UTC(2000, 0), Date.UTC(2030, 0));
+
 /** Users who take all 13 checks. The first two weeks have n-back for those with an odd place, and then the exercises take turns. */
 function program(name: string, places: readonly number[], { nBack = 0, relational = 0, early = 0, daysLate = () => 0, missed = 0 }: Gains): Finisher[] {
   const random = createRandom(name);
   return places.map((place, i) => {
     const start = random.int(20, 50) / 10;
-    const startedAt = new Date(Date.UTC(2027, 0, 1) + i * DAY);
+    const startedAt = new Date(FIRST_START + i * DAY);
     /** What was gained by a day of the program, a little each day. */
     const abilityOn = (day: number) =>
       Array.from({ length: day }, (_, past) => {

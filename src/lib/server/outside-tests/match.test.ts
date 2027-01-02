@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import { randomInt } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createRandom } from '../questions/random.js';
 import { answersOf } from '../testing/answers.js';
@@ -10,8 +11,9 @@ const { logger, lines } = captureLogs();
 const match = (users: readonly TestedUser[]) => matchOutsideTests(logger, users);
 
 const LEVELS = [1, 2, 3, 4, 5, 6].flatMap(level => Array.from({ length: 8 }, () => level));
+const FIRST_CHECK = randomInt(0, 40_000);
 /** The day this many days after the first check, which is finished at midnight. */
-const day = (days: number) => new Date(Date.UTC(2027, 0, 1 + days)).toISOString().slice(0, 10);
+const day = (days: number) => new Date(Date.UTC(1970, 0, 1 + FIRST_CHECK + days)).toISOString().slice(0, 10);
 const took = (days: number, score: number, test: OutsideResult['test'] = 'wais-5'): OutsideResult => ({ test, takenOn: day(days), score });
 
 /** A user with checks in these weeks, who gains `gain` levels in 12 weeks. */
