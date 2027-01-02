@@ -345,13 +345,16 @@ describe('odd word out', () => {
   }, 30_000);
 
   it('spreads the four words of a wide group over all the groups it has', async () => {
+    let wide = 0;
     await forAnyQuestion((level, seed) => {
       const { options, answer, rules } = draw('odd-word-out', level, seed);
       if (!rules.some(({ rule }) => rule === 'wide-group')) return;
+      wide++;
       const others = options.filter((_, i) => i !== answer).map(homeOf);
       const { kind, field } = others[0]!;
       expect(new Set(others.map(({ group }) => group)).size).toBe(Math.min(4, Object.keys(kinds[kind]![field]!).length));
     });
+    expect(wide).toBeGreaterThan(0);
   });
 
   it('uses every group and every field', () => {

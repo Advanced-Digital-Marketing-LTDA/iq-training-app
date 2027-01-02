@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { checkQuestions, checks, practiceQuestions, users } from '../db/schema.js';
 import { CHECK_TYPES, type CheckType, MAX_SEED } from '../questions/index.js';
 import { forSome, notWholeFrom } from '../testing/arbitraries.js';
-import { appConnection, refusesEach, untilWaiting } from '../testing/database.js';
+import { appConnection, partsOf, pastBounds, refusesEach, untilWaiting } from '../testing/database.js';
 import { checkTaker, solved } from '../testing/checks.js';
 import { answerCheck, checkOverview, currentCheckQuestion, startCheck } from './checks.js';
 import { isSealed } from './plan.js';
@@ -354,7 +354,8 @@ describe('a user who comes back late', () => {
 
 describe('a check that stays open for weeks', () => {
   it('counts for the week it started in, and is logged as late after a week', async () => {
-    await forSome(fc.oneof(fc.integer({ min: 0, max: 6 }), fc.integer({ min: 7, max: 400 })), async days => {
+    /** Finishes a check this many days after it was started, and tells who took it. */
+    async function finishedAfter(days: number) {
       const userId = await newUser();
       await startCheck(db, log, userId);
       await answerRest(userId, () => true, 1);
@@ -364,10 +365,18 @@ describe('a check that stays open for weeks', () => {
       expect(check!.week).toBe(0);
       const isLate = days >= 7;
       expect(logs.lines().at(-1)).toMatchObject({ level: isLate ? 40 : 20, userId, checkId: check!.id, days, msg: isLate ? 'Check finished more than a week after it started' : 'Check finished' });
-      if (!isLate) return;
-      await startCheck(db, log, userId);
-      expect((await checksOf(userId)).map(({ week }) => week)).toEqual([0, Math.floor(days / 7)]);
-    });
+      return userId;
+    }
+    await forSome(
+      fc.tuple(fc.integer({ min: 0, max: 6 }), fc.integer({ min: 7, max: 400 })),
+      async ([inTime, late]) => {
+        await finishedAfter(inTime);
+        const userId = await finishedAfter(late);
+        await startCheck(db, log, userId);
+        expect((await checksOf(userId)).map(({ week }) => week)).toEqual([0, Math.floor(late / 7)]);
+      },
+      3
+    );
   });
 });
 
@@ -431,9 +440,9 @@ describe('the database', () => {
   type Row = Awaited<ReturnType<typeof row>>;
 
   /** Each generated change to an answered question breaks this rule of the database. */
-  async function refuses(changes: fc.Arbitrary<object>, constraint: string) {
+  async function refuses(ways: readonly fc.Arbitrary<object>[], constraint: string) {
     const whole: Row = await row();
-    await refusesEach(change => db.insert(checkQuestions).values({ ...whole, ...change }), changes, constraint);
+    await refusesEach(change => db.insert(checkQuestions).values({ ...whole, ...change }), ways, constraint);
   }
 
   it('keeps a user to one open check, and to one a week', async () => {
@@ -446,25 +455,16 @@ describe('the database', () => {
   });
 
   it('keeps an answer whole', async () => {
-    const parts = fc.subarray(Object.keys(answered), { minLength: 1, maxLength: 3 });
-    await refuses(parts.map(missing => Object.fromEntries(missing.map(part => [part, null]))), 'check_questions_answer_whole');
+    await refuses(partsOf(Object.fromEntries(Object.keys(answered).map(column => [column, null]))), 'check_questions_answer_whole');
   });
 
   it('refuses an answer to a question that was not shown', async () => {
-    await refuses(fc.constantFrom({ shownAt: null }, { timesShown: 0 }, { shownAt: null, timesShown: 0 }), 'check_questions_shown');
+    await refuses([{ shownAt: null }, { timesShown: 0 }, { shownAt: null, timesShown: 0 }].map(change => fc.constant(change)), 'check_questions_shown');
   });
 
   it('refuses numbers out of range', async () => {
-    const below = (max: number) => fc.integer({ min: -1_000_000, max });
-    const changes = fc.oneof(
-      fc.record({ place: below(0) }),
-      fc.record({ level: below(0) }),
-      fc.record({ seed: fc.oneof(below(-1), fc.integer({ min: MAX_SEED + 1, max: MAX_SEED * 2 })) }),
-      fc.record({ optionCount: below(1) }),
-      fc.record({ choice: fc.oneof(below(-1), fc.integer({ min: 5, max: 1_000_000 })) }),
-      fc.record({ timeTakenMs: below(-1) })
-    );
-    await refuses(changes, 'check_questions_ranges');
+    const ways = [...pastBounds('place', 1), ...pastBounds('level', 1), ...pastBounds('seed', 0, MAX_SEED), ...pastBounds('optionCount', 2), ...pastBounds('choice', 0, 4), ...pastBounds('timeTakenMs', 0)];
+    await refuses(ways, 'check_questions_ranges');
   });
 
   it('forgets the checks of a deleted user, and leaves practice alone', async () => {

@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { join } from './account.js';
 import { expect, test } from './fixtures.js';
 import { checkAny, checkOther } from './inputs.js';
@@ -17,12 +18,13 @@ test('words are asked one after the other, and explained after each answer', asy
   await expect(page).toHaveURL('/words');
 
   const seen = new Set<string>();
-  for (let i = 0; i < 3; i++) {
+  // One of them is “I don’t know”, the last answer.
+  for (const choice of [randomInt(4), 4, randomInt(4)]) {
     const title = page.getByRole('heading', { level: 1 });
     const word = (await title.textContent())!.split(' (')[0]!;
     seen.add(word);
     await expect(page.getByRole('radio')).toHaveCount(5);
-    const choice = await checkAny(page.getByRole('radio'));
+    await page.getByRole('radio').nth(choice).check();
     const label = (await page.locator('label').nth(choice).textContent())!.trim();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'Submit answer' }).click();

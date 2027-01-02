@@ -20,7 +20,7 @@ describe('GET /build.json', () => {
 
   it('fails the prerender without a commit that is a full SHA', async () => {
     await fc.assert(
-      fc.property(fc.option(fc.string().filter(value => value !== 'local' && !/^[a-fA-F0-9]{40}$/.test(value)), { nil: undefined }), value => {
+      fc.property(fc.option(fc.oneof(fc.string(), fc.stringMatching(/^[a-f0-9]{39}[g-z]$/)).filter(value => value !== 'local' && !/^[a-fA-F0-9]{40}$/.test(value)), { nil: undefined }), value => {
         vi.stubEnv('SOURCE_COMMIT', value);
         expect(() => GET()).toThrow(/SOURCE_COMMIT: /);
       })

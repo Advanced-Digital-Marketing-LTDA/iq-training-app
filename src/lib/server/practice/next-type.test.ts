@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { AreaMinutes } from '../planner/time.js';
-import { AREA_NAMES, areaOf } from '../questions/areas.js';
+import { AREA_NAMES, areaOf, AREAS } from '../questions/areas.js';
 import { PRACTICE_TYPES } from '../questions/index.js';
 import { nextType, type PracticeType, type Practiced } from './next-type.js';
 
@@ -52,13 +52,14 @@ describe('the next question type', () => {
     );
   });
 
-  it('takes turns between the types of one area', async () => {
+  it('takes turns between all the types of one area', async () => {
     await fc.assert(
       fc.property(anyPicks, anyMinutes, (picks, minutes) => {
         const done = practise(48, picks, minutes);
-        for (const area of ['numbers', 'spatial', 'logic']) {
+        for (const area of AREA_NAMES) {
           const own = done.filter(type => areaOf(type) === area);
-          for (let i = 1; i < own.length; i++) expect(own[i]).not.toBe(own[i - 1]);
+          const types = AREAS[area].practice.length;
+          for (let i = types; i <= own.length; i++) expect(new Set(own.slice(i - types, i)).size).toBe(types);
         }
       })
     );

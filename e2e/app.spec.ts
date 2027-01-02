@@ -66,13 +66,15 @@ test('robots.txt blocks every crawler from the whole site until public pages are
     .split('\n')
     .map(line => line.replace(/#.*/, '').trim())
     .filter(Boolean)
-    .map(line => line.split(':').map(part => part.trim()));
+    .map(line => line.split(':').map(part => part.trim()))
+    // The names of fields are read without regard to case.
+    .map(([name, value]) => [name!.toLowerCase(), value]);
   const valuesOf = (field: string) => rules.filter(([name]) => name === field).map(([, value]) => value!);
   // One group for all crawlers, with no exception.
-  expect(valuesOf('User-agent')).toEqual(['*']);
-  expect(valuesOf('Allow')).toEqual([]);
+  expect(rules.filter(([name]) => name !== 'user-agent' && name !== 'disallow')).toEqual([]);
+  expect(valuesOf('user-agent')).toEqual(['*']);
   for (const path of await fc.sample(fc.webPath().map(path => path || '/'), { numRuns: 30 })) {
-    expect(valuesOf('Disallow').some(start => start !== '' && path.startsWith(start)), path).toBe(true);
+    expect(valuesOf('disallow').some(start => start !== '' && path.startsWith(start)), path).toBe(true);
   }
 });
 

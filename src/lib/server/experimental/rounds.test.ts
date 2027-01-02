@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { nBackRounds, users } from '../db/schema.js';
 import { MAX_SEED } from '../questions/index.js';
 import { forSome, notWholeFrom } from '../testing/arbitraries.js';
-import { appConnection, refusesEach, untilWaiting } from '../testing/database.js';
+import { appConnection, partsOf, pastBounds, refusesEach, untilWaiting } from '../testing/database.js';
 import { FIRST_LEVEL, levelAfterRound, MAX_LEVEL, nBackRound, type Pressed, type Stream, STREAMS } from './n-back.js';
 import { finishRound, openRound, roundResult, type ShownRound } from './rounds.js';
 
@@ -121,10 +121,10 @@ describe('a round', () => {
     await forSome(fc.nat(), async seed => {
       const userId = await newUser();
       const round = await open(userId);
-      const [pressed, other] = await fc.sample(anyPresses(round), { numRuns: 2, seed });
+      const [[pressed, other]] = (await fc.sample(fc.uniqueArray(anyPresses(round), { minLength: 2, maxLength: 2, selector: presses => JSON.stringify(presses) }), { numRuns: 1, seed })) as [[Pressed, Pressed]];
       await Promise.all([finish(userId, round, pressed!), finish(userId, round, pressed!)]);
       const before = await stored(round.id);
-      if (JSON.stringify(other) !== JSON.stringify(pressed)) await expect(finish(userId, round, other!)).rejects.toMatchObject({ reason: 'already-finished' });
+      await expect(finish(userId, round, other!)).rejects.toMatchObject({ reason: 'already-finished' });
       expect(await stored(round.id)).toEqual(before);
     });
   });
@@ -169,28 +169,18 @@ describe('a round', () => {
   it('is open only once for a user', async () => {
     const userId = await newUser();
     await open(userId);
-    await refusesEach(change => db.insert(nBackRounds).values({ ...row(userId), ...change }), fc.record({ level: fc.integer({ min: 1, max: MAX_LEVEL }) }), 'n_back_rounds_one_open');
+    await refusesEach(change => db.insert(nBackRounds).values({ ...row(userId), ...change }), [fc.record({ level: fc.integer({ min: 1, max: MAX_LEVEL }) })], 'n_back_rounds_one_open');
   });
 
   it('keeps a finished round whole', async () => {
     const userId = await newUser();
-    const parts = fc.subarray(Object.entries(finished), { minLength: 1, maxLength: 5 }).map(entries => Object.fromEntries(entries));
-    await refusesEach(change => db.insert(nBackRounds).values({ ...row(userId), ...change }), parts, 'n_back_rounds_answer_whole');
+    await refusesEach(change => db.insert(nBackRounds).values({ ...row(userId), ...change }), partsOf(finished), 'n_back_rounds_answer_whole');
   });
 
   it('is never stored out of range', async () => {
     const userId = await newUser();
-    const beyond = (min: number, max: number) => fc.oneof(fc.integer({ min: min - 1000, max: min - 1 }), fc.integer({ min: max + 1, max: max + 1000 }));
-    const below = (min: number) => fc.integer({ min: min - 1000, max: min - 1 });
-    const broken = fc.oneof(
-      fc.record({ level: beyond(1, MAX_LEVEL) }),
-      fc.record({ seed: beyond(0, MAX_SEED) }),
-      fc.record({ timesShown: below(1) }),
-      fc.record({ placeMistakes: below(0) }),
-      fc.record({ letterMistakes: below(0) }),
-      fc.record({ timeTakenMs: below(0) })
-    );
-    await refusesEach(change => db.insert(nBackRounds).values({ ...row(userId), ...finished, ...change }), broken, 'n_back_rounds_ranges');
+    const ways = [...pastBounds('level', 1, MAX_LEVEL), ...pastBounds('seed', 0, MAX_SEED), ...pastBounds('timesShown', 1), ...pastBounds('placeMistakes', 0), ...pastBounds('letterMistakes', 0), ...pastBounds('timeTakenMs', 0)];
+    await refusesEach(change => db.insert(nBackRounds).values({ ...row(userId), ...finished, ...change }), ways, 'n_back_rounds_ranges');
   });
 
   it('waits while another request of the same user goes on', async () => {

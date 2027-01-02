@@ -166,6 +166,33 @@ describe('today', () => {
     );
   }, 60_000);
 
+  it('is not done while any one part is short', async () => {
+    await forSome(
+      anyLesson,
+      async lesson => {
+        for (const short of [0, 1, 2, 3]) {
+          const userId = await newUser();
+          await start(userId);
+          const parts = [
+            async () => {
+              for (let i = 0; i < 3; i++) await practise(userId, 300);
+            },
+            () => follow(userId, lesson, 8),
+            () => review(userId, 300),
+            async () => {
+              for (let i = 0; i < 2; i++) await exercise(userId, 300);
+            }
+          ];
+          for (const [i, complete] of parts.entries()) if (i !== short) await complete();
+          expect((await today(userId)).isDone).toBe(false);
+          await parts[short]!();
+          expect((await today(userId)).isDone).toBe(true);
+        }
+      },
+      1
+    );
+  }, 60_000);
+
   it('has no more vocabulary to do once every word waits for its review', async () => {
     await forSome(fc.integer({ min: 1, max: 59 }), async seconds => {
       const userId = await newUser();
@@ -208,7 +235,11 @@ describe('today', () => {
       await start(userId);
       expect(await sessionsOf(userId)).toHaveLength(1);
       expect(await mixedDone(userId)).toBe(Math.floor(seconds / 60));
-      await hoursPass(userId, 16 - early);
+      // Still the same session after 15 hours.
+      await hoursPass(userId, 15 - early);
+      await start(userId);
+      expect(await sessionsOf(userId)).toHaveLength(1);
+      await hoursPass(userId, 1);
       expect(await today(userId)).toMatchObject({ hasSession: false });
       expect(await mixedDone(userId)).toBe(0);
       await start(userId);
@@ -250,13 +281,13 @@ describe('the experimental exercise', () => {
           await start(userId);
           await start(userId);
         };
-        await goOn(0);
-        for (const gap of days) await goOn(gap);
+        // Days counted from the first session, always with the last day of two weeks and the first of the next.
+        const since = [...new Set([0, 13, 14, ...days.map((_, i) => days.slice(0, i + 1).reduce((sum, gap) => sum + gap, 0))])].toSorted((a, b) => a - b);
+        for (const [i, day] of since.entries()) await goOn(day - (since[i - 1] ?? 0));
         const recorded = (await sessionsOf(userId)).toSorted((a, b) => a.id - b.id).map(({ exercise }) => exercise);
         // Every second user begins with the other one. Who is first depends on the other tests.
         const [order] = await db.select().from(experimentalOrders).where(eq(experimentalOrders.userId, userId));
         const pair = order!.place % 2 === 1 ? ['n-back', 'relational'] : ['relational', 'n-back'];
-        const since = days.reduce((all, gap) => [...all, all.at(-1)! + gap], [0]);
         expect(recorded).toEqual(since.map(day => pair[Math.floor(day / 14) % 2]));
       },
       4
@@ -461,6 +492,8 @@ describe('the plan', () => {
         for (let i = 0; i < count; i++) await practise(userId, 60);
         const stored = await mixedAnswers(db, log, userId, new Date());
         expect(stored).toHaveLength(count);
+        // The types have different numbers of options.
+        expect(new Set(stored.map(({ options }) => options)).size).toBeGreaterThan(1);
         await db.update(practiceQuestions).set({ optionCount: null }).where(eq(practiceQuestions.userId, userId));
         expect(new Set(await mixedAnswers(db, log, userId, new Date()))).toEqual(new Set(stored));
       },

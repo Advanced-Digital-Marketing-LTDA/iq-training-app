@@ -10,8 +10,11 @@ function limiterAt(limits: { perClient: number; total: number; windowMs: number 
 
 const perClient = fc.integer({ min: 1, max: 10 });
 const windowMs = fc.integer({ min: 2, max: 100_000 });
-const anyNetwork = fc.array(fc.integer({ min: 1, max: 0xffff }), { minLength: 4, maxLength: 4 });
-const anyHost = fc.array(fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 0xffff })), { minLength: 4, maxLength: 4 });
+const anyGroup = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 0xffff }));
+const anyGroups = fc.array(anyGroup, { minLength: 4, maxLength: 4 });
+// A network of zeros is where IPv4 addresses are written.
+const anyNetwork = anyGroups.filter(groups => groups.some(group => group !== 0));
+const anyHost = anyGroups;
 const ipv6 = (groups: number[]) => groups.map(group => group.toString(16)).join(':');
 /** The same address, written in other ways. */
 const written = (address: string) => [address, address.toUpperCase(), new URL(`http://[${address}]`).hostname.slice(1, -1), address.split(':').map(group => group.padStart(4, '0')).join(':')];
@@ -65,6 +68,8 @@ describe('rateLimiter', () => {
     await fc.assert(
       fc.property(anyNetwork, anyNetwork, anyHost, anyHost, fc.nat(3), fc.uniqueArray(fc.ipV4(), { minLength: 2, maxLength: 2 }), (network, otherNetwork, host, otherHost, form, [ip, otherIp]) => {
         expect(sameClient(ipv6([...network, ...host]), written(ipv6([...network, ...otherHost]))[form]!)).toBe(true);
+        // ffff where an IPv4 address would have it, in an address that is none.
+        expect(sameClient(ipv6([...network, 0, 0xffff, ...host.slice(2)]), ipv6([...network, ...otherHost]))).toBe(true);
         expect(sameClient(ipv6([...network, ...host]), written(ipv6([...otherNetwork, ...host]))[form]!)).toBe(inOneForm(ipv6([...network, 0, 0, 0, 0])) === inOneForm(ipv6([...otherNetwork, 0, 0, 0, 0])));
         for (const mapped of [`::ffff:${ip}`, `::FFFF:${ip}`, new URL(`http://[::ffff:${ip}]`).hostname.slice(1, -1), `0:0:0:0:0:ffff:${ip}`]) {
           expect(sameClient(ip!, mapped)).toBe(true);

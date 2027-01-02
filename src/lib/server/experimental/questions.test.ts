@@ -5,7 +5,7 @@ import { relationalQuestions, users } from '../db/schema.js';
 import { LAST_STEP, levelAt } from '../practice/difficulty.js';
 import { MAX_SEED } from '../questions/index.js';
 import { forSome, notWholeFrom } from '../testing/arbitraries.js';
-import { appConnection, refusesEach, untilWaiting } from '../testing/database.js';
+import { appConnection, partsOf, pastBounds, refusesEach, untilWaiting } from '../testing/database.js';
 import { answerRelational, FIRST_RELATIONAL_STEP, openRelational, relationalResult } from './questions.js';
 import { MAX_RELATIONAL_LEVEL, relationalQuestion } from './relational.js';
 
@@ -156,30 +156,20 @@ describe('a relational question', () => {
   it('is open only once for a user', async () => {
     const userId = await newUser();
     await open(userId);
-    await refusesEach(change => db.insert(relationalQuestions).values({ ...row(userId), ...change }), fc.record({ step: fc.integer({ min: 0, max: LAST_STEP }) }), 'relational_questions_one_open');
+    await refusesEach(change => db.insert(relationalQuestions).values({ ...row(userId), ...change }), [fc.record({ step: fc.integer({ min: 0, max: LAST_STEP }) })], 'relational_questions_one_open');
   });
 
   it('keeps an answer whole', async () => {
     const userId = await newUser();
     const answered = { choice: 1, isRight: true, timeTakenMs: 1, answeredAt: new Date() };
-    const parts = fc.subarray(Object.entries(answered), { minLength: 1, maxLength: 3 }).map(entries => Object.fromEntries(entries));
-    await refusesEach(change => db.insert(relationalQuestions).values({ ...row(userId), ...change }), parts, 'relational_questions_answer_whole');
+    await refusesEach(change => db.insert(relationalQuestions).values({ ...row(userId), ...change }), partsOf(answered), 'relational_questions_answer_whole');
   });
 
   it('is never stored out of range', async () => {
     const userId = await newUser();
     const answered = { choice: 1, isRight: false, timeTakenMs: 1, answeredAt: new Date() };
-    const beyond = (min: number, max: number) => fc.oneof(fc.integer({ min: min - 1000, max: min - 1 }), fc.integer({ min: max + 1, max: max + 1000 }));
-    const below = (min: number) => fc.integer({ min: min - 1000, max: min - 1 });
-    const broken = fc.oneof(
-      fc.record({ step: beyond(0, LAST_STEP) }),
-      fc.record({ level: beyond(1, MAX_RELATIONAL_LEVEL) }),
-      fc.record({ seed: beyond(0, MAX_SEED) }),
-      fc.record({ timesShown: below(1) }),
-      fc.record({ choice: beyond(0, 2) }),
-      fc.record({ timeTakenMs: below(0) })
-    );
-    await refusesEach(change => db.insert(relationalQuestions).values({ ...row(userId), ...answered, ...change }), broken, 'relational_questions_ranges');
+    const ways = [...pastBounds('step', 0, LAST_STEP), ...pastBounds('level', 1, MAX_RELATIONAL_LEVEL), ...pastBounds('seed', 0, MAX_SEED), ...pastBounds('timesShown', 1), ...pastBounds('choice', 0, 2), ...pastBounds('timeTakenMs', 0)];
+    await refusesEach(change => db.insert(relationalQuestions).values({ ...row(userId), ...answered, ...change }), ways, 'relational_questions_ranges');
   });
 
   it('waits while another request of the same user goes on', async () => {

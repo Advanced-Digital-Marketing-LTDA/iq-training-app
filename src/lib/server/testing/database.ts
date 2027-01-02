@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type * as fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, inject } from 'vitest';
 import { connect, type Connection, type Transaction } from '../db/client.js';
 import { forSome } from './arbitraries.js';
@@ -22,9 +22,20 @@ export async function untilWaiting(holder: Transaction, query: string): Promise<
   }
 }
 
-/** Each generated change to a row that could be stored breaks this rule of the database. */
-export const refusesEach = <T>(insert: (change: T) => PromiseLike<unknown>, changes: fc.Arbitrary<T>, constraint: string) =>
-  forSome(changes, change => expect(insert(change)).rejects.toMatchObject({ cause: { constraint } }), 20);
+/** Each generated change to a row that could be stored breaks this rule of the database. Every way of breaking it is tried. */
+export async function refusesEach<T>(insert: (change: T) => PromiseLike<unknown>, ways: readonly fc.Arbitrary<T>[], constraint: string): Promise<void> {
+  for (const way of ways) await forSome(way, change => expect(insert(change)).rejects.toMatchObject({ cause: { constraint } }), 3);
+}
+
+/** The ways to put a column past its bounds: just past one, and further out. */
+export function pastBounds(column: string, min: number, max?: number): fc.Arbitrary<object>[] {
+  const sides = [{ edge: min - 1, from: min - 1000, to: min - 1 }, ...(max === undefined ? [] : [{ edge: max + 1, from: max + 1, to: max + 1000 }])];
+  return sides.flatMap(({ edge, from, to }) => [fc.constant(edge), fc.integer({ min: from, max: to })].map(values => values.map(value => ({ [column]: value }))));
+}
+
+/** The ways to set only some of the columns that belong together: each one alone, and all but each one. */
+export const partsOf = (whole: Readonly<Record<string, unknown>>): fc.Arbitrary<object>[] =>
+  Object.keys(whole).flatMap(column => [fc.constant({ [column]: whole[column] }), fc.constant(Object.fromEntries(Object.entries(whole).filter(([name]) => name !== column)))]);
 
 /** A pool on the same database as the owner role, which runs migrations. */
 export function ownerConnection(): Connection {

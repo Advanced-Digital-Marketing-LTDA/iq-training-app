@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { practiceQuestions, users } from '../db/schema.js';
 import { forSome, notWholeFrom } from '../testing/arbitraries.js';
 import { practiceQuestion } from '../testing/questions.js';
-import { appConnection, untilWaiting } from '../testing/database.js';
+import { appConnection, partsOf, pastBounds, refusesEach, untilWaiting } from '../testing/database.js';
 import { FIRST_STEP, LAST_STEP, levelAt, stepAfter } from './difficulty.js';
 import { areaOf } from '../questions/areas.js';
 import { CHECK_TYPES, MAX_SEED, PRACTICE_TYPES, type PracticeType } from '../questions/index.js';
@@ -317,11 +317,11 @@ describe('the explanation', () => {
   });
 
   it('of another user’s question is not found, whether answered or not', async () => {
-    await forSome(fc.boolean(), async isAnswered => {
+    for (const isAnswered of [true, false]) {
       const userId = await newUser();
       const { id } = isAnswered ? await answerCurrent(userId, true) : await currentQuestion(db, log, userId);
       await expect(explainQuestion(db, log, user, id)).rejects.toMatchObject({ reason: 'not-found' });
-    });
+    }
   });
 });
 
@@ -339,34 +339,14 @@ describe('the database', () => {
 
   it('refuses an answer that is not whole', async () => {
     const userId = await newUser();
-    await forSome(
-      fc.tuple(anyRow, fc.subarray(['choice', 'isRight', 'timeTakenMs', 'answeredAt'], { minLength: 1, maxLength: 3 })),
-      async ([row, missing]) => {
-        const partial = { userId, ...row, ...answered, ...Object.fromEntries(missing.map(column => [column, null])) };
-        await expect(db.insert(practiceQuestions).values(partial)).rejects.toMatchObject({ cause: { constraint: 'practice_questions_answer_whole' } });
-      },
-      20
-    );
+    const missing = partsOf({ choice: null, isRight: null, timeTakenMs: null, answeredAt: null });
+    await refusesEach(({ row, without }) => db.insert(practiceQuestions).values({ userId, ...row, ...answered, ...without }), missing.map(without => fc.record({ row: anyRow, without })), 'practice_questions_answer_whole');
   });
 
   it('refuses a number that is out of range', async () => {
     const userId = await newUser();
-    const below = (least: number) => fc.integer({ min: least - 1000, max: least - 1 });
-    const bad = fc.oneof(
-      fc.record({ step: below(0) }),
-      fc.record({ level: below(1) }),
-      fc.record({ seed: fc.oneof(below(0), fc.integer({ min: MAX_SEED + 1, max: MAX_SEED + 1000 })) }),
-      fc.record({ timesShown: below(1) }),
-      fc.record({ choice: below(0) }),
-      fc.record({ timeTakenMs: below(0) })
-    );
-    await forSome(
-      fc.tuple(anyRow, bad),
-      async ([row, wrong]) => {
-        await expect(db.insert(practiceQuestions).values({ userId, ...row, ...answered, ...wrong })).rejects.toMatchObject({ cause: { constraint: 'practice_questions_ranges' } });
-      },
-      40
-    );
+    const ways = [...pastBounds('step', 0), ...pastBounds('level', 1), ...pastBounds('seed', 0, MAX_SEED), ...pastBounds('timesShown', 1), ...pastBounds('choice', 0), ...pastBounds('timeTakenMs', 0)];
+    await refusesEach(({ row, wrong }) => db.insert(practiceQuestions).values({ userId, ...row, ...answered, ...wrong }), ways.map(wrong => fc.record({ row: anyRow, wrong })), 'practice_questions_ranges');
   });
 
   it('forgets the questions of a deleted user', async () => {

@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import { randomInt } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { isSealed, planCheck } from '../checks/plan.js';
 import { AREA_NAMES, type AreaName, AREAS, areaOf } from '../questions/areas.js';
@@ -12,7 +13,8 @@ const total = (minutes: AreaMinutes) => AREA_NAMES.reduce((sum, area) => sum + m
 const weeks = (last: number) => Array.from({ length: last + 1 }, (_, week) => week);
 const HOUR = 60 * 60 * 1000;
 /** The time this many weeks after the first check. */
-const at = (week: number) => new Date(Date.UTC(2027, 0, 4) + week * 7 * 24 * HOUR);
+const FIRST_CHECK = randomInt(Date.UTC(2020, 0), Date.UTC(2100, 0));
+const at = (week: number) => new Date(FIRST_CHECK + week * 7 * 24 * HOUR);
 const anyArea = fc.constantFrom(...AREA_NAMES);
 
 /** Checks in which every answer up to a level is right, and none above it. */
@@ -50,6 +52,7 @@ describe('moving time to an area', () => {
           expect(moved).toBeGreaterThanOrEqual(0);
           expect(moved).toBeLessThanOrEqual(5);
           const others = AREA_NAMES.filter(area => area !== to);
+          if (others.some(area => minutes[area] > PRACTICE_MINUTES / 10)) expect(moved).toBeGreaterThan(0);
           const given = others.map(area => minutes[area] - next[area]);
           for (const [i, area] of others.entries()) {
             expect(next[area]).toBeGreaterThanOrEqual(PRACTICE_MINUTES / 10);
@@ -62,6 +65,17 @@ describe('moving time to an area', () => {
       },
       200
     );
+  });
+});
+
+describe('the first move', () => {
+  it('takes the same from each of the other areas, and more than nothing', () => {
+    for (const to of AREA_NAMES) {
+      const next = moveTime(EVEN, to);
+      const given = AREA_NAMES.filter(area => area !== to).map(area => EVEN[area] - next[area]);
+      expect(new Set(given).size).toBe(1);
+      expect(given[0]).toBeGreaterThan(0);
+    }
   });
 });
 

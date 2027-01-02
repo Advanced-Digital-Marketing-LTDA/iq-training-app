@@ -132,11 +132,12 @@ describe('the results', () => {
     const userId = await newUser();
     const store = (change: object) => saveResult(db, log, userId, { test: 'sb5', takenOn: '2000-01-01', score: 120, ...change });
     const badScore = anyTest.chain(test => fc.record({ test: fc.constant(test), score: fc.oneof(fc.integer({ min: -1000, max: 39 }), fc.integer({ min: highestOf(test) + 1, max: 10_000 })) }));
-    await refusesEach(store, badScore, 'outside_tests_score');
-    await refusesEach(store, fc.record({ test: fc.string({ unit: 'grapheme-ascii' }).filter(test => !(OUTSIDE_TESTS as readonly string[]).includes(test)) }), 'outside_tests_test');
+    await refusesEach(store, [badScore], 'outside_tests_score');
+    await refusesEach(store, [fc.record({ test: fc.string({ unit: 'grapheme-ascii' }).filter(test => !(OUTSIDE_TESTS as readonly string[]).includes(test)) })], 'outside_tests_test');
     // Long enough that it does not come up by chance in an id or a time.
     await forSome(fc.integer({ min: 100_000_000, max: 2_000_000_000 }), async score => {
       const err: unknown = await store({ score }).catch((thrown: unknown) => thrown);
+      expect(err).toMatchObject({ cause: { constraint: 'outside_tests_score' } });
       log.error({ err }, 'Failed');
       expect(JSON.stringify(logs.lines().at(-1))).not.toContain(String(score));
     });

@@ -137,7 +137,6 @@ describe('the word pages', () => {
       const { id } = await cardFor(user);
       await submit(user, { question: String(id), choice: String(DONT_KNOW) });
       await web.db.update(vocabularyCards).set({ timeTakenMs: seconds * 1000 }).where(eq(vocabularyCards.id, id));
-      // At most five minutes count for one word.
       expect((await openResult(user, String(id))).data).toMatchObject({ progress: { done: Math.floor(Math.min(seconds, 300) / 60), total: 5, unit: 'minutes' } });
     });
   });

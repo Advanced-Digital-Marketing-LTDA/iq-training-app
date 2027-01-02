@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import { users, vocabularyCards } from '../db/schema.js';
 import { forSome, notWholeFrom } from '../testing/arbitraries.js';
-import { appConnection, refusesEach, untilWaiting } from '../testing/database.js';
+import { appConnection, partsOf, pastBounds, refusesEach, untilWaiting } from '../testing/database.js';
 import { DONT_KNOW } from './cards.js';
 import { answerCard, cardResult, currentCard, type ShownCard, wordsSince } from './reviews.js';
 import { wordNamed, WORDS } from './words.js';
@@ -106,20 +106,16 @@ describe('the card that is shown', () => {
   });
 
   it('is none when every word waits, with the time until the first is due', async () => {
-    await forSome(
-      fc.boolean(),
-      async isRight => {
-        const userId = await newUser();
-        await knowAllBut(userId, 1);
-        await answer(userId, isRight);
-        const { card, waitMs } = (await currentCard(db, log, userId)) as { card: null; waitMs: number };
-        const gap = isRight ? (7 * DAY_HOURS - 8) * 3_600_000 : 5 * 60_000;
-        expect(card).toBeNull();
-        expect(waitMs).toBeGreaterThan(gap - 60_000);
-        expect(waitMs).toBeLessThanOrEqual(gap);
-      },
-      2
-    );
+    for (const isRight of [true, false]) {
+      const userId = await newUser();
+      await knowAllBut(userId, 1);
+      await answer(userId, isRight);
+      const { card, waitMs } = (await currentCard(db, log, userId)) as { card: null; waitMs: number };
+      const gap = isRight ? (7 * DAY_HOURS - 8) * 3_600_000 : 5 * 60_000;
+      expect(card).toBeNull();
+      expect(waitMs).toBeGreaterThan(gap - 60_000);
+      expect(waitMs).toBeLessThanOrEqual(gap);
+    }
   });
 
   it('is one and the same for two requests at once', async () => {
@@ -139,19 +135,19 @@ describe('the card that is shown', () => {
 
   it('keeps an answer whole', async () => {
     const userId = await newUser();
-    const parts = fc.subarray(Object.entries({ choice: 1, isRight: false, timeTakenMs: 1, answeredAt: new Date() }), { minLength: 1, maxLength: 3 }).map(entries => Object.fromEntries(entries));
+    const parts = partsOf({ choice: 1, isRight: false, timeTakenMs: 1, answeredAt: new Date() });
     await refusesEach(change => db.insert(vocabularyCards).values({ userId, ...CARD, ...change }), parts, 'vocabulary_cards_answer_whole');
   });
 
   it('has four options with the word among them, and a known direction', async () => {
     const userId = await newUser();
     const insert = (change: object) => db.insert(vocabularyCards).values({ userId, ...CARD, ...change });
-    const broken = fc.oneof(
+    const broken = [
       // The word first, then too few or too many others.
       fc.record({ options: fc.array(fc.constantFrom('b', 'c'), { maxLength: 8 }).filter(others => others.length !== 3).map(others => ['a', ...others]) }),
       fc.record({ word: notInTheList.filter(word => !CARD.options.includes(word)) }),
       fc.record({ direction: fc.string({ unit: 'grapheme-ascii' }).filter(direction => direction !== 'word' && direction !== 'meaning') })
-    );
+    ];
     await refusesEach(insert, broken, 'vocabulary_cards_options');
     await insert({});
   });
@@ -159,9 +155,8 @@ describe('the card that is shown', () => {
   it('is never stored out of range', async () => {
     const userId = await newUser();
     const answered = { choice: 1, isRight: false, timeTakenMs: 1, answeredAt: new Date() };
-    const below = (min: number) => fc.integer({ min: min - 1000, max: min - 1 });
-    const broken = fc.oneof(fc.record({ timesShown: below(1) }), fc.record({ choice: fc.oneof(below(0), fc.integer({ min: DONT_KNOW + 1, max: 1000 })) }), fc.record({ timeTakenMs: below(0) }));
-    await refusesEach(change => db.insert(vocabularyCards).values({ userId, ...CARD, ...answered, ...change }), broken, 'vocabulary_cards_ranges');
+    const ways = [...pastBounds('timesShown', 1), ...pastBounds('choice', 0, DONT_KNOW), ...pastBounds('timeTakenMs', 0)];
+    await refusesEach(change => db.insert(vocabularyCards).values({ userId, ...CARD, ...answered, ...change }), ways, 'vocabulary_cards_ranges');
   });
 
   it('fails loudly on a stored word that is not in the list', async () => {
@@ -293,22 +288,24 @@ describe('what is done of the words since the session started', () => {
 
   it('leaves nothing once all words due at the start are answered, even when a missed one is due again', async () => {
     await forSome(
-      fc.record({ passed: fc.integer({ min: 2, max: 100 }), again: fc.boolean() }),
-      async ({ passed, again }) => {
-        const userId = await newUser();
-        await knowAllBut(userId, 1, 2);
-        await answer(userId, false);
-        // The missed word has been due since before the session started.
-        await timePasses(userId, passed);
-        expect(await wordsSince(db, log, userId, hoursAgo(1))).toMatchObject({ isAnyLeft: true });
-        await answer(userId, again);
-        expect(await wordsSince(db, log, userId, hoursAgo(1))).toMatchObject({ isAnyLeft: false });
-        if (again) return;
-        // Due once more, but only since after the start.
-        await db.update(vocabularyCards).set({ answeredAt: hoursAgo(0.5) }).where(and(eq(vocabularyCards.userId, userId), eq(vocabularyCards.word, WORDS[0]!.word), sql`${vocabularyCards.answeredAt} > ${hoursAgo(1).toISOString()}::timestamptz`));
-        expect((await cardFor(userId)).asksFor).toBe('meaning');
-        expect(await wordsSince(db, log, userId, hoursAgo(1))).toMatchObject({ isAnyLeft: false });
-        expect(await db.$count(vocabularyCards, and(eq(vocabularyCards.userId, userId), isNull(vocabularyCards.answeredAt)))).toBe(1);
+      fc.integer({ min: 2, max: 100 }),
+      async passed => {
+        for (const again of [true, false]) {
+          const userId = await newUser();
+          await knowAllBut(userId, 1, 2);
+          await answer(userId, false);
+          // The missed word has been due since before the session started.
+          await timePasses(userId, passed);
+          expect(await wordsSince(db, log, userId, hoursAgo(1))).toMatchObject({ isAnyLeft: true });
+          await answer(userId, again);
+          expect(await wordsSince(db, log, userId, hoursAgo(1))).toMatchObject({ isAnyLeft: false });
+          if (again) continue;
+          // Due once more, but only since after the start.
+          await db.update(vocabularyCards).set({ answeredAt: hoursAgo(0.5) }).where(and(eq(vocabularyCards.userId, userId), eq(vocabularyCards.word, WORDS[0]!.word), sql`${vocabularyCards.answeredAt} > ${hoursAgo(1).toISOString()}::timestamptz`));
+          expect((await cardFor(userId)).asksFor).toBe('meaning');
+          expect(await wordsSince(db, log, userId, hoursAgo(1))).toMatchObject({ isAnyLeft: false });
+          expect(await db.$count(vocabularyCards, and(eq(vocabularyCards.userId, userId), isNull(vocabularyCards.answeredAt)))).toBe(1);
+        }
       },
       3
     );

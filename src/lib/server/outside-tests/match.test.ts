@@ -80,7 +80,7 @@ describe('the level next to an outside test', { timeout: 60_000 }, () => {
 
   it('counts tests within four weeks of the first check, before it or after it, in whole days', async () => {
     await fc.assert(
-      fc.property(fc.integer({ min: -200, max: 200 }), fc.nat(24 * 3_600_000 - 1), (days, time) => {
+      fc.property(fc.oneof(fc.constantFrom(-29, -28, 28, 29), fc.integer({ min: -200, max: 200 })), fc.nat(24 * 3_600_000 - 1), (days, time) => {
         const people = starters('days', 3, 0, days).map(({ checks, results }) => ({ results, checks: checks.map(check => ({ ...check, finishedAt: new Date(check.finishedAt.getTime() + time) })) }));
         expect(match(people).level.people).toBe(Math.abs(days) <= 28 ? 3 : 0);
       })
@@ -150,8 +150,11 @@ describe('the gain next to a second outside test', { timeout: 60_000 }, () => {
 
   it('needs the same test twice, near the first check and near one from week 12 on', async () => {
     const anyTest = fc.constantFrom<OutsideResult['test']>('wais-5', 'wais-iv');
+    // The first and last days that count, and the ones next to them.
+    const atStart = fc.oneof(fc.constantFrom(-29, -28, 28, 29), fc.integer({ min: -60, max: 40 }));
+    const atEnd = fc.oneof(fc.constantFrom(55, 56, 112, 113), fc.integer({ min: 45, max: 150 }));
     await fc.assert(
-      fc.property(fc.integer({ min: -60, max: 40 }), fc.integer({ min: 45, max: 150 }), anyTest, anyTest, (start, end, first, second) => {
+      fc.property(atStart, atEnd, anyTest, anyTest, (start, end, first, second) => {
         const counts = first === second && Math.abs(start) <= 28 && Math.abs(end - 84) <= 28;
         expect(peopleWith(took(start, 100, first), took(end, 105, second))).toBe(counts ? 2 : 0);
         expect(peopleWith(took(start, 100, first))).toBe(0);

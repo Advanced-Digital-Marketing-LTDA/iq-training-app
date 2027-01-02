@@ -33,6 +33,9 @@ describe('isSecretKey', () => {
   });
 });
 
+/** Text that names no credential and writes none. */
+const anyPlainText = fc.string({ unit: 'grapheme' }).filter(text => !/password|passwd|pwd|passphrase|jwt|secret|token|credential|key|authorization|cookie|bearer|basic|:\/\/|\$argon2/i.test(text));
+
 describe('scrub', () => {
   it('never lets a secret value through, at any depth up to the limit', async () => {
     await fc.assert(
@@ -44,7 +47,7 @@ describe('scrub', () => {
 
   it('keeps ordinary values unchanged', async () => {
     await fc.assert(
-      fc.property(ordinaryKey, fc.integer({ min: 0, max: 6 }), fc.oneof(fc.integer(), fc.boolean(), fc.constant(null), anyWord), (key, depth, value) => {
+      fc.property(ordinaryKey, fc.integer({ min: 0, max: 6 }), fc.oneof(fc.integer(), fc.boolean(), fc.constant(null), anyPlainText), (key, depth, value) => {
         expect(scrub(nest(depth, key, value))).toEqual(nest(depth, key, value));
         expect(scrub(value)).toBe(value);
       })

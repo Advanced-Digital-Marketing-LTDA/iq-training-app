@@ -14,7 +14,15 @@ const anyCommit = fc.oneof(fc.constant('local'), hex(40, 40));
 const anyOrigin = fc
   .tuple(fc.constantFrom('http', 'https'), fc.domain(), fc.option(fc.integer({ min: 1, max: 65_535 })))
   .map(([scheme, host, port]) => new URL(`${scheme}://${host}${port === null ? '' : `:${port}`}`).origin);
-const anyRemoteHost = fc.oneof(fc.domain(), fc.ipV4().filter(address => address !== '127.0.0.1'), anyWord.filter(host => host !== 'localhost'));
+const anyRemoteHost = fc.oneof(
+  fc.domain(),
+  fc.ipV4().filter(address => address !== '127.0.0.1'),
+  anyWord.filter(host => host !== 'localhost'),
+  // Names and addresses that only look local.
+  anyWord.map(word => `localhost.${word}`),
+  anyWord.map(word => `${word}.localhost`),
+  fc.integer({ min: 2, max: 255 }).map(last => `127.0.0.${last}`)
+);
 const urlTo = (host: fc.Arbitrary<string>, query: fc.Arbitrary<string>) =>
   fc.tuple(fc.constantFrom('postgres', 'postgresql'), anyWord, anyWord, host, anyWord, query).map(([scheme, role, password, at, database, asked]) => `${scheme}://${role}:${password}@${at}:5432/${database}${asked}`);
 const verifiedQuery = anyWord.map(file => `?sslmode=verify-full&sslrootcert=/etc/ssl/certs/${file}.crt`);
@@ -70,6 +78,8 @@ describe('loadWebEnv', () => {
     const other = fc.oneof(
       hex(1, 39),
       hex(41, 80),
+      // 40 characters, not all of them hex.
+      fc.stringMatching(/^[a-f0-9]{39}[g-z]$/),
       fc.tuple(affix, anyCommit).map(parts => parts.join('')),
       fc.tuple(anyCommit, affix).map(parts => parts.join('')),
       fc.constantFrom('', 'LOCAL', 'Local'),
@@ -94,7 +104,7 @@ describe('loadWebEnv', () => {
         if (new URL(url).origin === url) expect(loadWebEnv({ ...env, ORIGIN: url }).ORIGIN).toBe(url);
         else expect(() => loadWebEnv({ ...env, ORIGIN: url })).toThrow(/ORIGIN: must be a bare origin/);
         expect(() => loadWebEnv({ ...env, ORIGIN: `${origin}/` })).toThrow(/bare origin/);
-        for (const refused of [origin.replace(/^https?/, other), `x${origin}`, undefined]) expect(() => loadWebEnv({ ...env, ORIGIN: refused })).toThrow(/ORIGIN/);
+        for (const refused of [origin.replace(/^https?/, other), origin.replace(/^https?/, `$&${other}`), `x${origin}`, undefined]) expect(() => loadWebEnv({ ...env, ORIGIN: refused })).toThrow(/ORIGIN/);
       })
     );
   });

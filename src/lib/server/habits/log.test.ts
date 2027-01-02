@@ -3,7 +3,7 @@ import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import { dailyLogs, users } from '../db/schema.js';
 import { forSome } from '../testing/arbitraries.js';
-import { appConnection, refusesEach } from '../testing/database.js';
+import { appConnection, pastBounds, refusesEach } from '../testing/database.js';
 import { logsOf, readLog, saveLog } from './log.js';
 import { type DailyLog, dayOf, daysAfter } from './weeks.js';
 
@@ -65,10 +65,22 @@ describe('a log from the form', () => {
           beyond(0, 7).map(back => daysAfter(today, -(back % 10_000))).filter(day => day !== today && (day > today || day < daysAfter(today, -7))),
           // The day written another way, a day that no month has, or no day at all.
           fc.constantFrom(`${today}T00:00:00Z`, today.replaceAll('-', '-0'), `${today.slice(0, 8)}32`),
+          // The day before, which is in time, with more after it.
+          fc.constantFrom(' ', 'x', 'T00:00:00Z').map(more => `${daysAfter(today, -1)}${more}`),
           fc.string().filter(text => !/^\d{4}-\d\d-\d\d$/.test(text))
         );
       },
       'Pick a day of the last week.'
+    );
+  });
+
+  it('is for no day that a month does not have, though it would be in time', async () => {
+    await fc.assert(
+      fc.property(anySent, fc.integer({ min: 2001, max: 2099 }).filter(year => year % 4 !== 0), fc.constantFrom('29', '30', '31'), (sent, year, dayOfMonth) => {
+        // Early March, so that the end of February is within the week before.
+        const now = new Date(Date.UTC(year, 2, 2, 12));
+        expect(read({ ...fieldsOf({ ...sent, now }), offset: '0', day: `${year}-02-${dayOfMonth}` }, now)).toEqual({ message: 'Pick a day of the last week.' });
+      })
     );
   });
 
@@ -136,7 +148,7 @@ describe('the daily logs', () => {
 
   it('are never stored out of range', async () => {
     const userId = await newUser();
-    const broken = fc.oneof(fc.record({ sleepMinutes: beyond(0, 1440) }), fc.record({ exerciseMinutes: beyond(0, 1440) }), fc.record({ utcOffsetMinutes: beyond(-720, 840) }));
+    const broken = [...pastBounds('sleepMinutes', 0, 1440), ...pastBounds('exerciseMinutes', 0, 1440), ...pastBounds('utcOffsetMinutes', -720, 840)];
     await refusesEach(change => saveLog(db, log, userId, { day: '2000-01-01', sleepMinutes: 1, exerciseMinutes: 1, utcOffsetMinutes: 0, ...change }), broken, 'daily_logs_ranges');
     expect(await db.$count(dailyLogs, eq(dailyLogs.userId, userId))).toBe(0);
   });

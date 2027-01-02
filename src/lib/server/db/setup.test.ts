@@ -91,8 +91,10 @@ describe('setupDatabase', () => {
     try {
       await client.connect();
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // Refused for the password, the role or the right to connect. Anything else is a failure of the test.
+      if (['28P01', '28000', '42501'].includes((error as { code?: string }).code ?? '')) return false;
+      throw error;
     } finally {
       await client.end();
     }
