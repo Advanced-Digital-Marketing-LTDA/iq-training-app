@@ -135,7 +135,8 @@ describe('the gain next to a second outside test', { timeout: 60_000 }, () => {
 
   it('is the average in the app and outside, with a range for the one outside', async () => {
     await fc.assert(
-      fc.property(anyName, fc.integer({ min: 5, max: 15 }), fc.integer({ min: -10, max: 30 }), fc.integer({ min: -10, max: 30 }), fc.integer({ min: 50, max: 80 }), (name, tenths, one, other, half) => {
+      fc.property(anyName, fc.integer({ min: 5, max: 15 }), fc.integer({ min: -10, max: 30 }), fc.integer({ min: -10, max: 30 }), fc.integer({ min: 200, max: 250 }), (name, tenths, one, other, half) => {
+        // A person's gain in the app is an estimate, and with 400 people their average is off by 2 or more in fewer than one case in 100,000.
         const results = (i: number) => [took(0, 90 + (i % 7)), took(84, 90 + (i % 7) + (i % 2 === 0 ? one : other))];
         const { people, finding } = match(twice(2 * half, results, tenths / 10, name)).gain;
         expect(people).toBe(2 * half);
