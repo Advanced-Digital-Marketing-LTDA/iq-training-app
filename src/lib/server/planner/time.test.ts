@@ -80,7 +80,8 @@ describe('the first move', () => {
 });
 
 describe('the area that gains most', () => {
-  const clearRise = fc.tuple(anyArea, fc.integer({ min: 1, max: 3 }), fc.integer({ min: 5, max: 7 }), fc.integer({ min: 4, max: 8 }), fc.integer({ min: 0, max: 2 }));
+  // A rise right after the first check looks smaller the longer the level then stays flat, so it takes 6 levels to stay beyond the error.
+  const clearRise = fc.tuple(anyArea, fc.integer({ min: 1, max: 3 }), fc.integer({ min: 6, max: 7 }), fc.integer({ min: 4, max: 8 }), fc.integer({ min: 0, max: 2 }));
 
   it('is the one that clearly rises, and the time moves to it', async () => {
     await property(clearRise, ([area, base, rise, last, from]) => {
