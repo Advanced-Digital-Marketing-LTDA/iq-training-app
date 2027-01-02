@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { notWholeFrom } from '../testing/arbitraries.js';
 import { captureLogs } from '../testing/log-capture.js';
 import { checkQuestion, practiceQuestion } from '../testing/questions.js';
 import * as questions from './index.js';
@@ -159,67 +160,97 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
   }, 60_000);
 
   it('put the right answer in every position about equally often', () => {
-    const counts = new Map<number, number>();
-    let options = 0;
-    for (let s = 0; s < 800; s++) {
-      const question = ask(type, 5, s);
-      options = question.options.length;
-      counts.set(question.answer, (counts.get(question.answer) ?? 0) + 1);
+    for (let l = MIN_LEVEL; l <= MAX_LEVEL; l++) {
+      // A level can have questions with different numbers of options, so each number is counted by itself.
+      const positions = new Map<number, number[]>();
+      const drawnIn = (counts: readonly number[]) => counts.reduce((sum, count) => sum + count, 0);
+      // With 100 draws for each position, chance alone doesn't take one 40% from the others.
+      const isShort = (counts: readonly number[]) => drawnIn(counts) < 100 * counts.length;
+      for (let s = 0; s < 800 || (s < 5000 && [...positions.values()].some(isShort)); s++) {
+        const { options, answer } = ask(type, l, s);
+        const counts = positions.get(options.length) ?? positions.set(options.length, new Array<number>(options.length).fill(0)).get(options.length)!;
+        counts[answer]! += 1;
+      }
+      for (const counts of positions.values()) {
+        const drawn = drawnIn(counts);
+        expect(isShort(counts), `level ${l}: ${counts.join()}`).toBe(false);
+        for (const count of counts) {
+          expect(count, `level ${l}: ${counts.join()}`).toBeGreaterThan((drawn / counts.length) * 0.6);
+          expect(count, `level ${l}: ${counts.join()}`).toBeLessThan((drawn / counts.length) * 1.4);
+        }
+      }
     }
-    for (let position = 0; position < options; position++) {
-      expect(counts.get(position) ?? 0).toBeGreaterThan((800 / options) * 0.6);
-      expect(counts.get(position) ?? 0).toBeLessThan((800 / options) * 1.4);
-    }
-  }, 60_000);
+  }, 120_000);
 
-  it.each([MIN_LEVEL - 1, MAX_LEVEL + 1, 1.5, Number.NaN])('refuse level %s', bad => {
-    expect(() => ask(type, bad, 1)).toThrow(/level/i);
-  });
-
-  it.each([-1, 2 ** 32, 0.5, Number.NaN])('refuse seed %s', bad => {
-    expect(() => ask(type, 1, bad)).toThrow(/seed/i);
+  it('refuse any level or seed that is not one', async () => {
+    await fc.assert(
+      fc.property(level, seed, notWholeFrom(MIN_LEVEL, MAX_LEVEL), notWholeFrom(0, questions.MAX_SEED), (l, s, badLevel, badSeed) => {
+        expect(() => ask(type, badLevel, s)).toThrow(/level/i);
+        expect(() => ask(type, l, badSeed)).toThrow(/seed/i);
+      })
+    );
   });
 });
 
 describe('practice and check types', () => {
-  it.each(['odd-one-out', 'figure-sequence', 'balance-puzzle', 'missing-operator', 'cube-net', 'shape-assembly', 'analogy', 'rule-testing'])('keeps %s out of practice', type => {
-    expect(() => practiceQuestion(type, 1, 1)).toThrow(`"${type}" is not a practice question type`);
-    expect(checkQuestion(type, 1, 1).type).toBe(type);
-  });
+  const askers = [
+    { use: 'practice', types: PRACTICE_TYPES as readonly string[], ask: practiceQuestion as (type: string, level: number, seed: number) => Question },
+    { use: 'check', types: CHECK_TYPES as readonly string[], ask: checkQuestion as (type: string, level: number, seed: number) => Question }
+  ];
+  const asked = fc.oneof(fc.constantFrom<string>(...PRACTICE_TYPES, ...CHECK_TYPES), fc.constantFrom('toString', '__proto__', 'constructor'), fc.string());
 
-  it.each(['grid-puzzle', 'number-series', 'number-grid', 'mental-rotation', 'paper-folding', 'syllogism', 'ordering', 'comparison', 'deduction', 'odd-word-out'])('keeps %s out of checks', type => {
-    expect(() => checkQuestion(type, 1, 1)).toThrow(`"${type}" is not a check question type`);
-    expect(practiceQuestion(type, 1, 1).type).toBe(type);
-  });
-
-  it.each(['', 'toString', '__proto__', 'sudoku'])('refuses the unknown type "%s" everywhere', type => {
-    expect(() => practiceQuestion(type, 1, 1)).toThrow(/not a practice question type/);
-    expect(() => checkQuestion(type, 1, 1)).toThrow(/not a check question type/);
-  });
+  it('keep apart: each gives its own types and refuses every other, including the other one’s', async () => {
+    expect(PRACTICE_TYPES.filter(type => (CHECK_TYPES as readonly string[]).includes(type))).toEqual([]);
+    await fc.assert(
+      fc.property(asked, level, seed, (type, l, s) => {
+        for (const { use, types, ask } of askers) {
+          if (types.includes(type)) expect(ask(type, l, s).type).toBe(type);
+          else expect(() => ask(type, l, s)).toThrow(`is not a ${use} question type`);
+        }
+      }),
+      { numRuns: 300 }
+    );
+  }, 60_000);
 });
 
 describe('question logs', () => {
-  it('say which question was drawn, but not its answer', () => {
-    const { logger, lines } = captureLogs();
-    questions.practiceQuestion(logger, 'number-grid', 4, 17);
-    expect(lines()).toEqual([expect.objectContaining({ level: 20, msg: 'Question drawn', type: 'number-grid', questionLevel: 4, seed: 17 })]);
-    expect(Object.keys(lines()[0]!).sort()).toEqual(['level', 'msg', 'questionLevel', 'seed', 'service', 'time', 'type']);
+  const practiceType = fc.constantFrom(...PRACTICE_TYPES);
+
+  it('say which question was drawn, and nothing of the question itself', async () => {
+    await fc.assert(
+      fc.property(practiceType, level, seed, (type, l, s) => {
+        const { logger, lines } = captureLogs();
+        questions.practiceQuestion(logger, type, l, s);
+        expect(lines()).toEqual([expect.objectContaining({ level: 20, type, questionLevel: l, seed: s })]);
+        expect(Object.keys(lines()[0]!).sort()).toEqual(['level', 'msg', 'questionLevel', 'seed', 'service', 'time', 'type']);
+      })
+    );
   });
 
-  it.each([
-    ['cube-net', 4, 17],
-    ['number-grid', 11, 17],
-    ['number-grid', 4, -1]
-  ])('warn about a refused request for %s at level %s with seed %s', (type, level, seed) => {
-    const { logger, lines } = captureLogs();
-    expect(() => questions.practiceQuestion(logger, type, level, seed)).toThrow(RangeError);
-    expect(lines()).toEqual([expect.objectContaining({ level: 40, type, questionLevel: level, seed, err: expect.objectContaining({ message: expect.stringMatching(/not a/) }) })]);
+  it('warn about every refused request, with what was asked and why', async () => {
+    const request = fc.oneof(
+      fc.tuple(fc.constantFrom<string>(...CHECK_TYPES), level, seed),
+      fc.tuple(practiceType, fc.integer({ min: MAX_LEVEL + 1, max: 1000 }), seed),
+      fc.tuple(practiceType, level, fc.integer({ min: -1000, max: -1 }))
+    );
+    await fc.assert(
+      fc.property(request, ([type, l, s]) => {
+        const { logger, lines } = captureLogs();
+        expect(() => questions.practiceQuestion(logger, type, l, s)).toThrow(RangeError);
+        expect(lines()).toEqual([expect.objectContaining({ level: 40, type, questionLevel: l, seed: s, err: expect.objectContaining({ message: expect.any(String) }) })]);
+      })
+    );
   });
 
-  it('record a generator that fails, and pass the error on', () => {
-    const { logger, lines } = captureLogs();
-    const failing = () => makeQuestion(logger, 'number-grid', 4, 17, random => redrawUntil<never>(random, 'a grid', () => null));
-    expect(failing).toThrow(/a grid for number-grid:4:17/);
-    expect(lines()).toEqual([expect.objectContaining({ level: 50, type: 'number-grid', questionLevel: 4, seed: 17, err: expect.objectContaining({ message: expect.stringContaining('a grid') }) })]);
+  it('record a generator that fails, and pass the error on', async () => {
+    await fc.assert(
+      fc.property(practiceType, level, seed, fc.string({ minLength: 1 }), (type, l, s, what) => {
+        const { logger, lines } = captureLogs();
+        const failing = () => makeQuestion(logger, type, l, s, random => redrawUntil<never>(random, what, () => null));
+        expect(failing).toThrow(`Could not draw ${what} for ${type}:${l}:${s}`);
+        expect(lines()).toEqual([expect.objectContaining({ level: 50, type, questionLevel: l, seed: s, err: expect.objectContaining({ message: expect.stringContaining(what) }) })]);
+      }),
+      { numRuns: 10 }
+    );
   });
 });

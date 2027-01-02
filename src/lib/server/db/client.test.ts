@@ -1,40 +1,46 @@
 import { randomBytes } from 'node:crypto';
 import { connect as connectSocket, createServer, type Socket } from 'node:net';
+import * as fc from 'fast-check';
 import { describe, expect, inject, it } from 'vitest';
+import { forSome } from '../testing/arbitraries.js';
 import { urlFor } from '../testing/global-setup.js';
 import { captureLogs } from '../testing/log-capture.js';
 import { closingAfter, connect, withClient } from './client.js';
 import { checkDatabase } from './health.js';
 
 const quiet = captureLogs('setup').logger;
+const anyName = fc.stringMatching(/^[a-z][a-z0-9-]{0,30}$/);
 
 describe('connect', () => {
   it('names the connection, cancels slow statements after 15 seconds and logs each new connection', async () => {
-    const capture = captureLogs();
-    const { pool } = connect(inject('databaseUrl'), capture.logger, { applicationName: 'iqtraining-client-test' });
-    try {
-      const { rows } = await pool.query<{ name: string; timeout: string }>("select current_setting('application_name') as name, current_setting('statement_timeout') as timeout");
-      expect(rows).toEqual([{ name: 'iqtraining-client-test', timeout: '15s' }]);
-      expect(capture.lines()).toMatchObject([{ level: 20, msg: 'Database connection opened', applicationName: 'iqtraining-client-test' }]);
-    } finally {
-      await pool.end();
-    }
+    await forSome(anyName, async applicationName => {
+      const capture = captureLogs();
+      const { pool } = connect(inject('databaseUrl'), capture.logger, { applicationName });
+      try {
+        const { rows } = await pool.query<{ name: string; timeout: string }>("select current_setting('application_name') as name, current_setting('statement_timeout') as timeout");
+        expect(rows).toEqual([{ name: applicationName, timeout: '15s' }]);
+        expect(capture.lines()).toMatchObject([{ level: 20, msg: 'Database connection opened', applicationName }]);
+      } finally {
+        await pool.end();
+      }
+    });
   });
 
   it('holds at most the given number of connections', async () => {
-    const { pool } = connect(inject('databaseUrl'), captureLogs().logger, { applicationName: 'iqtraining-client-test', max: 1 });
-    try {
-      expect(pool.options.max).toBe(1);
-      await Promise.all([pool.query('select pg_sleep(0.05)'), pool.query('select pg_sleep(0.05)')]);
-      expect(pool.totalCount).toBe(1);
-    } finally {
-      await pool.end();
-    }
+    await forSome(fc.tuple(fc.integer({ min: 1, max: 4 }), fc.integer({ min: 1, max: 6 })), async ([max, more]) => {
+      const { pool } = connect(inject('databaseUrl'), captureLogs().logger, { applicationName: 'iqtraining-client-test', max });
+      try {
+        await Promise.all(Array.from({ length: max + more }, () => pool.query('select pg_sleep(0.05)')));
+        expect(pool.totalCount).toBe(max);
+      } finally {
+        await pool.end();
+      }
+    });
   });
 
-  it('uses ten connections unless told otherwise', async () => {
+  it('uses ten connections unless told otherwise, and closes idle ones after 30 seconds', async () => {
     const { pool } = connect(inject('databaseUrl'), captureLogs().logger, { applicationName: 'iqtraining-client-test' });
-    expect(pool.options.max).toBe(10);
+    expect(pool.options).toMatchObject({ max: 10, idleTimeoutMillis: 30_000 });
     await pool.end();
   });
 
@@ -113,26 +119,23 @@ describe('connect', () => {
     }
   });
 
-  it('closes idle connections after 30 seconds', async () => {
-    const { pool } = connect(inject('databaseUrl'), captureLogs().logger, { applicationName: 'iqtraining-client-test' });
-    expect(pool.options.idleTimeoutMillis).toBe(30000);
-    await pool.end();
-  });
-
   it('connects with a password made of URL-reserved characters', async () => {
     const setupUrl = inject('setupDatabaseUrl');
+    const reserved = fc.string({ unit: fc.constantFrom(...`@:/?#[]!$&'()*+,;=% "<>\\^\`{|}~abc123`), minLength: 1, maxLength: 30 });
     const role = `iq_reserved_${randomBytes(4).toString('hex')}`;
-    const password = "p@ss:w/rd'%x #?&=";
-    await withClient(setupUrl, quiet, admin => admin.query(`create role ${role} login password ${admin.escapeLiteral(password)}`));
+    await withClient(setupUrl, quiet, admin => admin.query(`create role ${role} login`));
     try {
-      const url = new URL(urlFor(setupUrl, role, 'placeholder', 'postgres'));
-      url.password = encodeURIComponent(password);
-      const { pool } = connect(url.href, captureLogs().logger, { applicationName: 'iqtraining-client-test' });
-      try {
-        expect((await pool.query<{ role: string }>('select current_user as role')).rows).toEqual([{ role }]);
-      } finally {
-        await pool.end();
-      }
+      await forSome(reserved, async password => {
+        await withClient(setupUrl, quiet, admin => admin.query(`alter role ${role} password ${admin.escapeLiteral(password)}`));
+        const url = new URL(urlFor(setupUrl, role, 'placeholder', 'postgres'));
+        url.password = encodeURIComponent(password);
+        const { pool } = connect(url.href, captureLogs().logger, { applicationName: 'iqtraining-client-test' });
+        try {
+          expect((await pool.query<{ role: string }>('select current_user as role')).rows).toEqual([{ role }]);
+        } finally {
+          await pool.end();
+        }
+      });
     } finally {
       await withClient(setupUrl, quiet, admin => admin.query(`drop role ${role}`));
     }
@@ -141,28 +144,35 @@ describe('connect', () => {
 
 describe('closingAfter', () => {
   const url = 'postgres://app:hunter2hunter2@db:5432/cs?sslmode=disable';
+  const anyFailure = fc.stringMatching(/^[a-z ]{1,30}$/);
+  const fails = (message: string) => async () => {
+    throw new Error(message);
+  };
 
   it('returns the work result and closes afterwards', async () => {
-    const order: string[] = [];
-    const result = await closingAfter(url, quiet, async () => { order.push('work'); return 7; }, async () => { order.push('close'); });
-    expect(result).toBe(7);
-    expect(order).toEqual(['work', 'close']);
+    await forSome(fc.anything(), async value => {
+      const order: string[] = [];
+      const result = await closingAfter(url, quiet, async () => (order.push('work'), value), async () => void order.push('close'));
+      expect(result).toBe(value);
+      expect(order).toEqual(['work', 'close']);
+    }, 50);
   });
 
   it('throws the work error, not a close error, and logs the close error at warn without the password', async () => {
-    const capture = captureLogs();
-    await expect(closingAfter(url, capture.logger, async () => { throw new Error('migration failed'); }, async () => { throw new Error('socket closed'); })).rejects.toThrow('migration failed');
-    expect(capture.lines()).toMatchObject([{ level: 40, msg: 'Closing the database connection failed after an earlier error', host: 'db:5432', database: 'cs', role: 'app', err: { message: 'socket closed' } }]);
-    expect(capture.raw()).not.toContain('hunter2');
+    await forSome(fc.tuple(anyFailure, anyFailure.map(message => `close: ${message}`)), async ([failed, closing]) => {
+      const capture = captureLogs();
+      await expect(closingAfter(url, capture.logger, fails(failed), fails(closing))).rejects.toThrow(failed);
+      expect(capture.lines()).toMatchObject([{ level: 40, msg: 'Closing the database connection failed after an earlier error', host: 'db:5432', database: 'cs', role: 'app', err: { message: closing } }]);
+      expect(capture.raw()).not.toContain('hunter2');
+    }, 30);
   });
 
-  it('throws a close error when the work succeeded', async () => {
-    await expect(closingAfter(url, quiet, async () => 1, async () => { throw new Error('socket closed'); })).rejects.toThrow('socket closed');
-  });
-
-  it('still closes after the work fails', async () => {
-    let closed = false;
-    await expect(closingAfter(url, quiet, async () => { throw new Error('boom'); }, async () => { closed = true; })).rejects.toThrow('boom');
-    expect(closed).toBe(true);
+  it('throws a close error when the work succeeded, and still closes when it failed', async () => {
+    await forSome(anyFailure, async message => {
+      await expect(closingAfter(url, quiet, async () => 1, fails(message))).rejects.toThrow(message);
+      let closed = false;
+      await expect(closingAfter(url, quiet, fails(message), async () => void (closed = true))).rejects.toThrow(message);
+      expect(closed).toBe(true);
+    }, 30);
   });
 });

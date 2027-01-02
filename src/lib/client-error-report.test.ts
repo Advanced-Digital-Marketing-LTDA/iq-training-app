@@ -15,22 +15,43 @@ function errorWith(message: string, stack: string): Error {
 }
 
 describe('clientErrorReport', () => {
-  it('keeps an ordinary error whole', () => {
-    expect(clientErrorReport({ ...base, status: 500, error: errorWith('Broken "thing"', 'Error: Broken\n    at a.js:1:2') })).toEqual({ requestId, kind: 'unknown', status: 500, url: 'https://a.example/x', routeId: '/x', message: 'Broken "thing"', stack: 'Error: Broken\n    at a.js:1:2' });
+  it('keeps an error within the limits whole, whatever it says', async () => {
+    const words = (maxLength: number) => fc.string({ unit: 'grapheme', maxLength });
+    await fc.assert(
+      fc.property(words(60), words(60), words(60), fc.option(words(20)), fc.option(fc.integer({ min: 100, max: 599 }), { nil: undefined }), (message, stack, url, routeId, status) => {
+        expect(clientErrorReport({ ...base, url, routeId, status, error: errorWith(message, stack) })).toEqual({ requestId, kind: 'unknown', status, url, routeId, message, stack });
+      })
+    );
   });
 
-  it('describes thrown values that are not errors, without a stack', () => {
-    expect(clientErrorReport({ ...base, error: { message: 'from an app error' } })).toMatchObject({ message: 'from an app error', stack: undefined });
-    expect(clientErrorReport({ ...base, error: 'plain text' }).message).toBe('plain text');
-    expect(clientErrorReport({ ...base, error: null }).message).toBe('null');
-    expect(clientErrorReport({ ...base, error: Object.create(null) }).message).toBe('A thrown object that cannot be read as text');
-    expect(clientErrorReport({ ...base, routeId: null, error: 7 })).toMatchObject({ message: '7', routeId: null });
+  it('describes thrown values that are not errors, without a stack', async () => {
+    const plain = fc.oneof(fc.string({ maxLength: 100 }), fc.integer(), fc.double(), fc.boolean(), fc.constant(null), fc.constant(undefined));
+    await fc.assert(
+      fc.property(plain, fc.string({ maxLength: 100 }), fc.string(), (thrown, message, key) => {
+        expect(clientErrorReport({ ...base, error: thrown })).toMatchObject({ message: String(thrown), stack: undefined });
+        expect(clientErrorReport({ ...base, error: { message } })).toMatchObject({ message, stack: undefined });
+        const unreadable = Object.assign(Object.create(null) as object, key === 'message' ? {} : { [key]: message });
+        expect(clientErrorReport({ ...base, error: unreadable }).message).toBe('A thrown object that cannot be read as text');
+      })
+    );
   });
 
-  it('cuts long text at its limit and never through a character', () => {
-    const report = clientErrorReport({ ...base, routeId: 'r'.repeat(300), url: `https://a.example/${'u'.repeat(3000)}`, error: errorWith('m'.repeat(2500), 's'.repeat(9000)) });
-    expect([report.routeId?.length, report.url.length, report.message.length, report.stack?.length]).toEqual([200, 2000, 2000, 8000]);
-    expect(clientErrorReport({ ...base, error: `${'m'.repeat(1999)}😀` }).message).toBe('m'.repeat(1999));
+  it('cuts long text at its limit, and never through a character', async () => {
+    const past = (limit: number) => fc.integer({ min: limit + 1, max: limit * 2 });
+    await fc.assert(
+      fc.property(past(200), past(2000), past(8000), (routeId, message, stack) => {
+        const report = clientErrorReport({ ...base, routeId: 'r'.repeat(routeId), url: 'u'.repeat(message), error: errorWith('m'.repeat(message), 's'.repeat(stack)) });
+        expect([report.routeId?.length, report.url.length, report.message.length, report.stack?.length]).toEqual([200, 2000, 2000, 8000]);
+      })
+    );
+    // Wherever the limit falls, a character of two units is whole or left out.
+    await fc.assert(
+      fc.property(fc.integer({ min: 1990, max: 2000 }), fc.integer({ min: 1, max: 20 }), (plain, pairs) => {
+        const { message } = clientErrorReport({ ...base, error: `${'m'.repeat(plain)}${'😀'.repeat(pairs)}` });
+        expect(message.isWellFormed()).toBe(true);
+        expect(message.length).toBeGreaterThanOrEqual(Math.min(plain + pairs * 2, 1999));
+      })
+    );
   });
 
   it('builds a report the server accepts for any text in any language', async () => {
@@ -50,23 +71,17 @@ describe('clientErrorReport', () => {
 describe('limitReports', () => {
   const reportOf = (message: string, stack = 'at a.js:1') => clientErrorReport({ ...base, error: errorWith(message, stack) });
 
-  it('sends each different error once, however often it repeats', () => {
-    const sent: ClientErrorReport[] = [];
-    const report = limitReports(each => sent.push(each), 5);
-    const [first, elsewhere, second] = [reportOf('a'), reportOf('a', 'at b.js:9'), reportOf('b')];
-    for (const each of [first, first, elsewhere, second, first, second]) report(each);
-    expect(sent).toEqual([first, elsewhere, second]);
-  });
-
-  it('sends as many different errors as the limit, then says once that the rest are left out', async () => {
+  it('sends each different error once, up to the limit, then says once that the rest are left out', async () => {
+    const thrown = fc.array(fc.record({ message: fc.nat(20), line: fc.nat(2) }), { maxLength: 80 });
     await fc.assert(
-      fc.property(fc.integer({ min: 1, max: 20 }), fc.integer({ min: 0, max: 60 }), (limit, count) => {
+      fc.property(fc.integer({ min: 1, max: 20 }), thrown, (limit, errors) => {
         const sent: ClientErrorReport[] = [];
         const report = limitReports(each => sent.push(each), limit);
-        const all = Array.from({ length: count }, (_, at) => reportOf(`error ${at}`));
+        const all = errors.map(({ message, line }) => reportOf(`error ${message}`, `at a.js:${line}`));
         for (const each of all) report(each);
-        expect(sent.slice(0, limit)).toEqual(all.slice(0, limit));
-        expect(sent.slice(limit).map(each => each.message)).toEqual(count > limit ? [`More than ${limit} different uncaught errors on this page; the rest are only in the browser console`] : []);
+        const different = [...new Map(all.map(each => [JSON.stringify([each.message, each.stack]), each])).values()];
+        expect(sent.slice(0, limit)).toEqual(different.slice(0, limit));
+        expect(sent.slice(limit).map(each => each.message)).toEqual(different.length > limit ? [`More than ${limit} different uncaught errors on this page; the rest are only in the browser console`] : []);
         for (const each of sent) expect(clientErrorSchema.safeParse(each).success).toBe(true);
       })
     );

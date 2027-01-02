@@ -1,3 +1,4 @@
+import * as fc from 'fast-check';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import type { Cell } from '#lib/server/questions/question.js';
@@ -63,13 +64,15 @@ describe('a drawn figure', () => {
     expect(new Set(pathOf.values()).size).toBe(5);
   }, 60_000);
 
-  it('has its marks where the words say they are', () => {
-    for (let place = 0; place < 6; place++) {
-      const figure = { shape: 0, count: 1, shade: 0, angle: 0, marks: 2 ** place };
-      const { x, y } = turned({ x: 0, y: -44 }, look(render(FigurePicture, { props: { figure } }).body).marks[0]!);
-      const side = Math.abs(x) < 1 ? '' : ` ${x > 0 ? 'right' : 'left'}`;
-      expect(sayFigure(figure)).toMatch(new RegExp(`marks at ${y < 0 ? 'top' : 'bottom'}${side}$`));
-    }
+  it('has its marks where the words say they are', async () => {
+    const anyFigure = fc.record({ shape: fc.nat(4), count: fc.integer({ min: 1, max: 9 }), shade: fc.nat(4), angle: fc.nat(7), marks: fc.nat(5).map(place => 2 ** place) });
+    await fc.assert(
+      fc.property(anyFigure, figure => {
+        const { x, y } = turned({ x: 0, y: -44 }, look(render(FigurePicture, { props: { figure } }).body).marks[0]!);
+        const side = Math.abs(x) < 1 ? '' : ` ${x > 0 ? 'right' : 'left'}`;
+        expect(sayFigure(figure)).toMatch(new RegExp(`marks at ${y < 0 ? 'top' : 'bottom'}${side}$`));
+      })
+    );
   });
 });
 

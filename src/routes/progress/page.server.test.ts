@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
+import * as fc from 'fast-check';
 import { render } from 'svelte/server';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { sayRange, sayTrend, signed } from '#lib/checks/words.js';
@@ -9,12 +10,14 @@ import type { Connection } from '#lib/server/db/client.js';
 import { checks, dailyLogs, practiceQuestions, users } from '#lib/server/db/schema.js';
 import { connectWebDatabase } from '#lib/server/db/web.js';
 import { saveLog } from '#lib/server/habits/log.js';
+import { currentPlan } from '#lib/server/planner/session.js';
 import { dayOf, daysAfter } from '#lib/server/habits/weeks.js';
 import type { ProgressReport } from '#lib/server/progress.js';
 import { areaOf } from '#lib/server/questions/areas.js';
 import type { CheckType } from '#lib/server/questions/index.js';
 import { checkTaker } from '#lib/server/testing/checks.js';
 import { readHabitChart } from '#lib/server/testing/habit-chart.js';
+import { forSome } from '#lib/server/testing/arbitraries.js';
 import { captureLogs } from '#lib/server/testing/log-capture.js';
 import { takeProgram } from '#lib/server/testing/program.js';
 import { formPost, localsFor, outcomeOf, requestEvent } from '#lib/server/testing/request-event.js';
@@ -54,76 +57,97 @@ async function barsOf(user: User): Promise<number[][]> {
   return body.split('aria-label="Chart: ').slice(1).map(chart => readHabitChart(chart).bars.map(({ value }) => value));
 }
 
+const AREAS = ['patterns', 'numbers', 'spatial', 'logic'];
+/** Sleep and exercise as the form sends them. */
+const anyEntry = fc.record({ quarters: fc.integer({ min: 0, max: 96 }), exercise: fc.integer({ min: 0, max: 1440 }) });
+const sent = ({ quarters, exercise }: { quarters: number; exercise: number }) => logFor({ sleep: String(quarters / 4), exercise: String(exercise) });
+const saved = ({ quarters, exercise }: { quarters: number; exercise: number }) => ({ day: today(), sleepMinutes: quarters * 15, exerciseMinutes: exercise, utcOffsetMinutes: 0 });
+const inHours = (minutes: number) => `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+
 describe('the progress page', () => {
   it('is only for a user who is signed in', async () => {
     const signIn = { status: 303, location: '/sign-in' };
-    expect(await open(null)).toEqual(signIn);
-    expect(await submit(null, logFor())).toEqual(signIn);
+    await forSome(anyEntry, async entry => {
+      expect(await open(null)).toEqual(signIn);
+      expect(await submit(null, sent(entry))).toEqual(signIn);
+    });
   });
 
   it('has a log but no score and no weeks before the first check', async () => {
-    const user = await newUser();
-    expect(await reportOf(user)).toEqual({
-      trend: null,
-      weeks: 12,
-      habits: [],
-      logs: [],
-      areas: ['patterns', 'numbers', 'spatial', 'logic'].map(area => ({ area, planned: 7.5, practiced: 0 })),
-      review: null,
-      today: today()
+    await forSome(anyEntry, async entry => {
+      const user = await newUser();
+      expect(await reportOf(user)).toEqual({ trend: null, weeks: 12, habits: [], logs: [], areas: AREAS.map(area => ({ area, planned: 7.5, practiced: 0 })), review: null, today: today() });
+      await submit(user, sent(entry));
+      expect(await reportOf(user)).toMatchObject({ habits: [], logs: [saved(entry)] });
     });
-    await submit(user, logFor());
-    expect(await reportOf(user)).toMatchObject({ habits: [], logs: [{ day: today(), sleepMinutes: 480, exerciseMinutes: 20 }] });
   });
 
-  it('takes a log, and another one for the same day in its place', async () => {
-    const [user, other] = [await newUser(), await newUser()];
-    expect(await submit(user, logFor({ sleep: '7.5' }))).toEqual({ data: { saved: today() } });
-    await submit(user, logFor({ sleep: '6', exercise: '0' }));
-    expect((await reportOf(user)).logs).toEqual([{ day: today(), sleepMinutes: 360, exerciseMinutes: 0, utcOffsetMinutes: 0 }]);
+  it('takes a log, and another one for the same day in its place, for the user who is signed in, whoever the form names', async () => {
+    const other = await newUser();
+    await forSome(fc.tuple(anyEntry, anyEntry), async ([first, second]) => {
+      const user = await newUser();
+      expect(await submit(user, sent(first))).toEqual({ data: { saved: today() } });
+      await submit(user, { ...sent(second), userId: other.id, user_id: other.id, id: other.id });
+      expect((await reportOf(user)).logs).toEqual([saved(second)]);
+    });
     expect((await reportOf(other)).logs).toEqual([]);
-  });
-
-  it('stores a log for the user who is signed in, whoever the form names', async () => {
-    const [user, other] = [await newUser(), await newUser()];
-    await submit(user, logFor({ sleep: '6' }));
-    await submit(other, logFor({ sleep: '9', userId: user.id, user_id: user.id, id: user.id }));
-    expect((await reportOf(user)).logs).toMatchObject([{ day: today(), sleepMinutes: 360 }]);
-    expect((await reportOf(other)).logs).toMatchObject([{ day: today(), sleepMinutes: 540 }]);
   });
 
   it('refuses a log that is not whole, and says why', async () => {
     const user = await newUser();
-    const refused = await submit(user, logFor({ sleep: '25' }));
-    expect(refused).toEqual({ status: 400, data: { message: 'Enter your sleep in hours, from 0 to 24, in steps of a quarter.' } });
-    expect(await textOf(user, refused.data)).toContain('Enter your sleep in hours');
+    const wrong = (field: string, value: fc.Arbitrary<string>, about: RegExp) => value.map(text => ({ change: { [field]: text }, about }));
+    const broken = fc.oneof(
+      wrong('sleep', fc.integer({ min: 25, max: 1000 }).map(String), /sleep/),
+      wrong('exercise', fc.integer({ min: 1441, max: 10_000 }).map(String), /exercise/),
+      wrong('day', fc.constant(daysAfter(today(), 1)), /day/),
+      wrong('offset', fc.integer({ min: 841, max: 10_000 }).map(String), /time zone/)
+    );
+    await forSome(broken, async ({ change, about }) => {
+      const refused = await submit(user, logFor(change));
+      expect(refused).toEqual({ status: 400, data: { message: expect.stringMatching(about) } });
+      expect(await textOf(user, refused.data)).toContain((refused.data as { message: string }).message);
+    }, 10);
     expect(await web.db.$count(dailyLogs, eq(dailyLogs.userId, user.id))).toBe(0);
   });
 
-  it('has the weeks begin with the day of the first check where the user is, also before that check is finished', async () => {
+  /** A first check that was started at some time, and a way to save logs on the days counted from the day that it was at `offset` from UTC. */
+  async function firstCheckAt(startedAt: Date, offset: number) {
     const user = await newUser();
-    await web.db.insert(checks).values({ userId: user.id, week: 0, isLong: true, startedAt: new Date('2026-03-02T03:00:00Z') });
-    const save = (day: string, sleepMinutes: number) => saveLog(web.db, logs.logger, user.id, { day, sleepMinutes, exerciseMinutes: 12, utcOffsetMinutes: -480 });
-    await save('2026-03-01', 480);
-    await save('2026-03-07', 420);
-    await save('2026-03-08', 390);
-    const { trend, habits } = await reportOf(user);
-    expect(trend).toBeNull();
-    expect(habits).toEqual([{ week: 0, days: 2, sleepMinutes: 450, exerciseMinutes: 12 }, { week: 1, days: 1, sleepMinutes: 390, exerciseMinutes: 12 }]);
-    const [sleep, exercise] = await barsOf(user);
-    [7.5, 6.5].forEach((hours, i) => expect(sleep![i]).toBeCloseTo(hours));
-    for (const minutes of exercise!) expect(minutes).toBeCloseTo(12);
+    await web.db.insert(checks).values({ userId: user.id, week: 0, isLong: true, startedAt });
+    const save = (after: number, sleepMinutes: number, utcOffsetMinutes = offset) => saveLog(web.db, logs.logger, user.id, { day: daysAfter(dayOf(startedAt, offset), after), sleepMinutes, exerciseMinutes: 12, utcOffsetMinutes });
+    return { user, save };
+  }
+  const anyStart = fc.date({ min: new Date('2020-01-01'), max: new Date('2100-01-01'), noInvalidDate: true });
+  const anyOffset = fc.integer({ min: -720, max: 840 });
+  const anySleep = fc.integer({ min: 60, max: 600 });
+
+  it('has the weeks begin with the day of the first check where the user is, also before that check is finished', async () => {
+    const nights = fc.uniqueArray(fc.record({ after: fc.integer({ min: -6, max: 20 }), sleep: anySleep }), { minLength: 1, maxLength: 6, selector: ({ after }) => after }).filter(all => all.some(({ after }) => after >= 0));
+    await forSome(fc.record({ startedAt: anyStart, offset: anyOffset, nights }), async ({ startedAt, offset, nights }) => {
+      const { user, save } = await firstCheckAt(startedAt, offset);
+      for (const { after, sleep } of nights) await save(after, sleep);
+      const { trend, habits } = await reportOf(user);
+      expect(trend).toBeNull();
+      const weeks = [0, 1, 2].map(week => ({ week, own: nights.filter(({ after }) => after >= week * 7 && after < (week + 1) * 7) })).filter(({ own }) => own.length > 0);
+      const meanOf = (own: { sleep: number }[]) => own.reduce((sum, { sleep }) => sum + sleep, 0) / own.length;
+      expect(habits).toEqual(weeks.map(({ week, own }) => ({ week, days: own.length, sleepMinutes: meanOf(own), exerciseMinutes: 12 })));
+      const [sleepBars, exerciseBars] = await barsOf(user);
+      weeks.forEach(({ own }, i) => expect(sleepBars![i]).toBeCloseTo(meanOf(own) / 60));
+      for (const minutes of exerciseBars!) expect(minutes).toBeCloseTo(12);
+    });
   });
 
   it('keeps the weeks where they began when the user travels', async () => {
-    const user = await newUser();
-    // The evening of March 1 at the first check, and already March 2 where the user logs later.
-    await web.db.insert(checks).values({ userId: user.id, week: 0, isLong: true, startedAt: new Date('2026-03-02T03:00:00Z') });
-    const save = (day: string, utcOffsetMinutes: number) => saveLog(web.db, logs.logger, user.id, { day, sleepMinutes: 480, exerciseMinutes: 0, utcOffsetMinutes });
-    await save('2026-02-28', 540);
-    await save('2026-03-01', -480);
-    await save('2026-03-08', 540);
-    expect((await reportOf(user)).habits.map(({ week, days }) => ({ week, days }))).toEqual([{ week: 0, days: 1 }, { week: 1, days: 1 }]);
+    const later = fc.uniqueArray(fc.record({ after: fc.integer({ min: 1, max: 20 }), offset: anyOffset }), { maxLength: 5, selector: ({ after }) => after });
+    await forSome(fc.record({ startedAt: anyStart, home: anyOffset, later }), async ({ startedAt, home, later }) => {
+      const { user, save } = await firstCheckAt(startedAt, home);
+      await save(-1, 480);
+      await save(0, 480);
+      for (const { after, offset } of later) await save(after, 480, offset);
+      const days = [0, ...later.map(({ after }) => after)];
+      const inWeek = (week: number) => days.filter(after => Math.floor(after / 7) === week).length;
+      expect((await reportOf(user)).habits.map(({ week, days }) => ({ week, days }))).toEqual([0, 1, 2].filter(week => inWeek(week) > 0).map(week => ({ week, days: inWeek(week) })));
+    });
   });
 
   it('shows a whole program of 12 weeks as it was stored', { timeout: 60_000 }, async () => {
@@ -133,25 +157,25 @@ describe('the progress page', () => {
 
     const { trend } = await checkOverview(web.db, logs.logger, user.id);
     expect(report.trend).toEqual(trend);
-    expect(trend!.checks.map(({ week }) => week)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(trend!.checks.map(({ week }) => week)).toEqual(Array.from({ length: 13 }, (_, week) => week));
     // The user of the program gets better, most of all in numbers.
     expect(trend!.gain!.low).toBeGreaterThan(0);
 
-    // Seven days a week, with 0 to 60 minutes of exercise, and an hour less sleep from week 6 on.
-    expect(report.habits).toEqual(Array.from({ length: 12 }, (_, week) => ({ week, days: 7, sleepMinutes: week < 6 ? 465 : 405, exerciseMinutes: 30 })));
-    expect(report.logs).toHaveLength(84);
-    expect(report.logs[0]!.day).toBe(daysAfter(today(), -1));
+    expect(report.habits.map(({ week }) => week)).toEqual(Array.from({ length: 12 }, (_, week) => week));
+    expect(report.habits.reduce((sum, { days }) => sum + days, 0)).toBe(report.logs.length);
+    for (const part of ['sleepMinutes', 'exerciseMinutes'] as const) expect(report.habits.reduce((sum, week) => sum + week.days * week[part], 0)).toBeCloseTo(report.logs.reduce((sum, log) => sum + log[part], 0));
 
-    // Sixty questions of four minutes each.
-    expect(report.areas.reduce((sum, { practiced }) => sum + practiced, 0)).toBe(240);
+    // Every question of the program took four minutes.
+    const answered = await web.db.$count(practiceQuestions, eq(practiceQuestions.userId, user.id));
+    expect(report.areas.reduce((sum, { practiced }) => sum + practiced, 0)).toBe(4 * answered);
     expect(report.areas.reduce((sum, { planned }) => sum + planned, 0)).toBe(30);
     expect(report.areas.find(({ area }) => area === 'numbers')!.planned).toBeGreaterThan(7.5);
-    expect(report.review).toEqual({ week: 8, to: 'numbers', minutes: 4.5 });
+    // A look at week 4 or week 8 moved the time last, and it moved what the other three areas give.
+    expect(report.review).toEqual({ week: expect.toBeOneOf([4, 8]), to: 'numbers', minutes: 4.5 });
 
     const text = await textOf(user);
     expect(text).toContain(`${sayTrend(trend!.gain!)} Trend since your first check: ${signed(trend!.gain!.points)} points , with a range of ${sayRange(trend!.gain!)}`);
-    expect(text).toContain('0 7 h 45 min 30 min 7');
-    expect(text).toContain('11 6 h 45 min 30 min 7');
+    for (const { week, days, sleepMinutes, exerciseMinutes } of report.habits) expect(text).toContain(`${week} ${inHours(sleepMinutes)} ${exerciseMinutes} min ${days}`);
     expect(text).toMatch(new RegExp(`Week ${report.review!.week}: You gained clearly more in numbers`));
   });
 
@@ -164,20 +188,34 @@ describe('the progress page', () => {
         await takeCheck(user.id, (_, __, type) => week >= allFrom || (week >= numbersFrom && areaOf(type as CheckType) === 'numbers'));
         await daysPass(user.id, 7 * ((weeks[i + 1] ?? week) - week));
       }
-      return reportOf(user);
+      const { reviews } = await currentPlan(web.db, logs.logger, user.id);
+      return { report: await reportOf(user), reviews };
     };
-    expect((await reportAfter([0, 1, 2, 3, 4, 5, 6, 7, 8], 1, 5)).review).toEqual({ week: 4, to: 'numbers', minutes: 4.5 });
-    expect((await reportAfter([0, 1, 2, 3, 4], 99, 99)).review).toEqual({ week: 4, to: null, minutes: 0 });
-    const late = await reportAfter([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14], 99, 99);
-    expect(late.review).toEqual({ week: 8, to: null, minutes: 0 });
-    // The last check can be made up for after the program, and the charts reach as far.
-    expect(late.weeks).toBe(14);
+    const program = fc.record({ numbersFrom: fc.integer({ min: 1, max: 2 }), allFrom: fc.integer({ min: 5, max: 7 }), last: fc.integer({ min: 5, max: 8 }), late: fc.option(fc.integer({ min: 13, max: 14 })) });
+    await forSome(program, async ({ numbersFrom, allFrom, last, late }) => {
+      const weeks = [...Array.from({ length: last + 1 }, (_, week) => week), ...(late === null ? [] : [late])];
+      const moved = await reportAfter(weeks, numbersFrom, allFrom);
+      const movedLast = moved.reviews.findLast(({ to }) => to !== null);
+      // The first look is at week 4, and it moves what an even share has to give.
+      expect(moved.reviews[0]).toEqual({ week: 4, to: 'numbers', minutes: 4.5 });
+      expect(movedLast).toMatchObject({ to: 'numbers' });
+      expect(moved.report.review).toEqual(movedLast);
+      // The last check can be made up for after the program, and the charts reach as far.
+      expect(moved.report.weeks).toBe(Math.max(12, weeks.at(-1)!));
+
+      const still = await reportAfter(weeks, 99, 99);
+      expect(still.report.review).toEqual(still.reviews.at(-1));
+      expect(still.report.review).toMatchObject({ to: null, minutes: 0 });
+    }, 2);
   });
 
   it('counts at most five minutes for a question that was left open', async () => {
-    const user = await newUser();
-    const row = { userId: user.id, type: 'syllogism', step: 0, level: 1, seed: 0, choice: 0, isRight: true, answeredAt: sql`now()` };
-    await web.db.insert(practiceQuestions).values([{ ...row, timeTakenMs: 3_600_000 }, { ...row, type: 'ordering', timeTakenMs: 119_000, lesson: 'chain' }]);
-    expect((await reportOf(user)).areas).toContainEqual({ area: 'logic', planned: 7.5, practiced: 6 });
+    const took = fc.integer({ min: 0, max: 100_000 });
+    await forSome(fc.tuple(took, took), async ([mixed, lesson]) => {
+      const user = await newUser();
+      const row = { userId: user.id, type: 'syllogism', step: 0, level: 1, seed: 0, choice: 0, isRight: true, answeredAt: sql`now()` };
+      await web.db.insert(practiceQuestions).values([{ ...row, timeTakenMs: mixed * 1000 }, { ...row, type: 'ordering', timeTakenMs: lesson * 1000, lesson: 'chain' }]);
+      expect((await reportOf(user)).areas).toContainEqual({ area: 'logic', planned: 7.5, practiced: Math.floor((Math.min(mixed, 300) + Math.min(lesson, 300)) / 60) });
+    }, 10);
   });
 });

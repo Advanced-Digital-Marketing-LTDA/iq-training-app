@@ -14,10 +14,12 @@ export const levels = range(questions.MIN_LEVEL, questions.MAX_LEVEL);
 /** How many questions of a level a test draws when it goes through them all. */
 export const SEEDS = 60;
 
+export const anySeed = fc.integer({ min: 0, max: 2 ** 32 - 1 });
+
 /** Checks questions of any level and seed. A failure names the simplest level and seed that fast-check finds for it. */
 export const forAnyQuestion = (check: (level: number, seed: number) => void, numRuns = 500) =>
   fc.assert(
-    fc.property(fc.constantFrom(...levels), fc.integer({ min: 0, max: 2 ** 32 - 1 }), (level, seed) => {
+    fc.property(fc.constantFrom(...levels), anySeed, (level, seed) => {
       check(level, seed);
     }),
     { numRuns }

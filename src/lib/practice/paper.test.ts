@@ -1,6 +1,8 @@
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { Fold } from '#lib/server/questions/question.js';
 import { draw, forAnyQuestion } from '#lib/server/testing/questions.js';
-import { foldSteps, type Point } from './paper.js';
+import { foldSteps, type FoldStep, type Point } from './paper.js';
 
 const area = (shape: readonly Point[]) =>
   Math.abs(
@@ -39,13 +41,21 @@ describe('the folded paper', () => {
     });
   }, 30_000);
 
-  it('shares its new edge with the flap', () => {
-    const [step] = foldSteps(6, [{ line: 'x', at: 3.5, over: 'more' }]);
-    expect(step).toEqual({
-      paper: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 6 }, { x: 0, y: 6 }],
-      gone: [{ x: 4, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 6 }, { x: 4, y: 6 }],
-      flap: [{ x: 4, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 6 }, { x: 4, y: 6 }]
-    });
+  it('folds a part of the sheet across the fold line, so that it mirrors where it was', async () => {
+    const fold = fc.record({ line: fc.constantFrom('x' as const, 'y' as const), over: fc.constantFrom<Fold['over']>('less', 'more') });
+    await fc.assert(
+      fc.property(fc.integer({ min: 4, max: 12 }), fold, fc.nat(100), (size, { line, over }, pick) => {
+        // A fold that leaves at least half of the sheet, so that the flap lies on paper.
+        const behind = Math.ceil(size / 2) - 1 + (pick % Math.floor(size / 2));
+        const at = over === 'more' ? behind : size - 2 - behind;
+        const [{ paper, flap, gone }] = foldSteps(size, [{ line, at, over }]) as [FoldStep];
+        const place = at + 0.5;
+        expect(flap).toEqual(gone.map(point => ({ ...point, [line]: 2 * place - point[line] })));
+        // The flap and the paper that stays share the fold as an edge.
+        for (const corners of [paper, gone, flap]) expect(corners.filter(point => Math.abs(point[line] - place) < 1e-9)).toHaveLength(2);
+        expect(area(paper) + area(gone)).toBeCloseTo(size * size);
+      })
+    );
   });
 
   it('has room for every punch, and opens to holes where the answer has them', async () => {

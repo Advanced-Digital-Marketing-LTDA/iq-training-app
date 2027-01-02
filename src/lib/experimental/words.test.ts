@@ -1,56 +1,73 @@
+import * as fc from 'fast-check';
+import pino from 'pino';
 import { describe, expect, it } from 'vitest';
-import type { Premise, RelationalAnswer } from '#lib/server/experimental/relational.js';
+import { MAX_RELATIONAL_LEVEL, type Premise, type Relation, type RelationalQuestion, relationalQuestion } from '#lib/server/experimental/relational.js';
 import { sayAnswer, sayPremise, saySquare, sayStream, sayWhy } from './words.js';
 
-const premise = (relation: Premise['relation']): Premise => ({ left: 'DAX', relation, right: 'KIV' });
-const why = (options: readonly RelationalAnswer[], answer: number, ...relations: Premise['relation'][]) => sayWhy({ premises: relations.map(premise), asked: ['DAX', 'ZOR'], options, answer });
+const log = pino({ level: 'silent' });
+const RELATIONS: Relation[] = ['same', 'opposite', 'more', 'less'];
+const anyWord = fc.stringMatching(/^[BDFGKLMNPRTVZ][AEIOU][BDFGKLMNPRTVZ]$/);
+const anyPair = fc.uniqueArray(anyWord, { minLength: 2, maxLength: 2 }) as fc.Arbitrary<[string, string]>;
+const anyQuestion = fc.tuple(fc.integer({ min: 1, max: MAX_RELATIONAL_LEVEL }), fc.nat()).map(([level, seed]) => relationalQuestion(log, level, seed));
+const oppositesIn = ({ premises }: RelationalQuestion) => premises.filter(({ relation }) => relation === 'opposite').length;
 
 describe('the words of the relational questions', () => {
-  it.each([
-    ['same', 'DAX is the same as KIV'],
-    ['opposite', 'DAX is the opposite of KIV'],
-    ['more', 'DAX is more than KIV'],
-    ['less', 'DAX is less than KIV']
-  ] as const)('say %s', (relation, said) => {
-    expect(sayPremise(premise(relation))).toBe(said);
-    expect(sayAnswer(['DAX', 'KIV'], relation)).toBe(said);
+  it('say each relation in its own way, from the first word to the second, and the same in an answer', async () => {
+    await fc.assert(
+      fc.property(anyPair, ([left, right]) => {
+        const said = RELATIONS.map(relation => sayPremise({ left, relation, right }));
+        expect(new Set(said).size).toBe(RELATIONS.length);
+        RELATIONS.forEach((relation, i) => {
+          expect(said[i]!.startsWith(`${left} is `) && said[i]!.endsWith(` ${right}`)).toBe(true);
+          expect(said[i]).toContain(relation);
+          expect(sayAnswer([left, right], relation)).toBe(said[i]);
+        });
+        expect(said).not.toContain(sayAnswer([left, right], 'unknown'));
+      })
+    );
   });
 
-  it('say when the statements don’t tell', () => {
-    expect(sayAnswer(['DAX', 'KIV'], 'unknown')).toBe('The statements don’t tell');
-  });
-
-  it('explain opposites by counting them', () => {
-    const kind = ['same', 'opposite', 'unknown'] as const;
-    expect(why(kind, 0, 'same', 'same')).toBe('Every statement between DAX and ZOR says “the same”, so they are the same.');
-    expect(why(kind, 0, 'opposite', 'same', 'opposite')).toBe('There are 2 opposites between DAX and ZOR. An even number cancels out, so they are the same.');
-    expect(why(kind, 1, 'opposite', 'same')).toBe('There is 1 opposite between DAX and ZOR. An odd number makes them opposites.');
-    expect(why(kind, 1, 'opposite', 'opposite', 'opposite')).toBe('There are 3 opposites between DAX and ZOR. An odd number makes them opposites.');
-    expect(why(kind, 2, 'opposite', 'same')).toBe('No chain of statements leads from DAX to ZOR.');
-  });
-
-  it('explain more and less by the direction of the steps', () => {
-    const kind = ['more', 'less', 'unknown'] as const;
-    expect(why(kind, 0, 'more', 'less')).toBe('Every step from DAX to ZOR goes down, so DAX is more than ZOR.');
-    expect(why(kind, 1, 'more', 'less')).toBe('Every step from DAX to ZOR goes up, so DAX is less than ZOR.');
-    expect(why(kind, 2, 'more', 'less')).toBe('Some steps from DAX to ZOR go up and some go down, so either one could be more.');
+  it('explain the right answer by what leads from one word asked about to the other', async () => {
+    await fc.assert(
+      fc.property(anyQuestion, question => {
+        const { asked: [first, last], options, answer } = question;
+        const right = options[answer]!;
+        const why = sayWhy(question);
+        expect(why).toContain(first);
+        expect(why).toContain(last);
+        if (right === 'more' || right === 'less') expect(why).toContain(`${first} is ${right} than ${last}.`);
+        else if (right === 'unknown') expect(why.startsWith(options.includes('more') ? 'Some steps' : 'No chain')).toBe(true);
+        else {
+          const count = oppositesIn(question);
+          expect(Number(/(\d+) opposite/.exec(why)?.[1] ?? 0)).toBe(count);
+          expect(why.endsWith(right === 'same' ? 'they are the same.' : 'makes them opposites.')).toBe(true);
+          expect(count % 2).toBe(right === 'same' ? 0 : 1);
+          expect(/\b1 opposite\b/.test(why)).toBe(count === 1);
+        }
+      }),
+      { numRuns: 500 }
+    );
   });
 });
 
 describe('the words of a round', () => {
-  it.each([
-    [0, 'Row 1, column 1: K'],
-    [5, 'Row 2, column 3: K'],
-    [7, 'Row 3, column 2: K']
-  ])('say where the square in cell %d is', (cell, said) => {
-    expect(saySquare(cell, 'K')).toBe(said);
+  it('say where a square is in the grid of three by three, and its letter', async () => {
+    await fc.assert(
+      fc.property(fc.nat(8), fc.constantFrom(...'BCDFGHJKLMNPQRSTVWXZ'), (cell, letter) => {
+        const [, row, column, said] = /^Row (\d), column (\d): (\w)$/.exec(saySquare(cell, letter))!;
+        expect([(Number(row) - 1) * 3 + Number(column) - 1, said]).toEqual([cell, letter]);
+      })
+    );
   });
 
-  it.each([
-    [{ matches: 6, missed: 0, extra: 0 }, 'All 6 matches found, no wrong presses'],
-    [{ matches: 6, missed: 2, extra: 1 }, '4 of 6 matches found, 1 wrong press'],
-    [{ matches: 6, missed: 6, extra: 3 }, '0 of 6 matches found, 3 wrong presses']
-  ])('say how a stream went: %o', (stream, said) => {
-    expect(sayStream(stream)).toBe(said);
+  it('say how many matches were found and how many presses were wrong', async () => {
+    const stream = fc.integer({ min: 1, max: 30 }).chain(matches => fc.record({ matches: fc.constant(matches), missed: fc.nat(matches), extra: fc.nat(30) }));
+    await fc.assert(
+      fc.property(stream, ({ matches, missed, extra }) => {
+        const [, all, found, of, wrong, presses] = /^(?:All (\d+)|(\d+) of (\d+)) matches found, (no|\d+) wrong (press|presses)$/.exec(sayStream({ matches, missed, extra }))!;
+        expect([Number(all ?? found), Number(all ?? of), all !== undefined]).toEqual([matches - missed, matches, missed === 0]);
+        expect([wrong, presses]).toEqual([extra === 0 ? 'no' : String(extra), extra === 1 ? 'press' : 'presses']);
+      })
+    );
   });
 });

@@ -1,11 +1,17 @@
+import { randomInt } from 'node:crypto';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
+import { checkAny } from './inputs.js';
 
 test('a lesson leads from its steps through eight questions, and can be left and taken up again', async ({ page }) => {
   await join(page);
   await page.getByRole('link', { name: 'Lessons', exact: true }).click();
-  await page.getByRole('listitem').getByRole('link', { name: 'Join the statements' }).click();
-  await expect(page).toHaveURL('/lessons/chain');
+  const lessons = page.getByRole('main').getByRole('listitem').getByRole('link');
+  await expect(lessons.first()).toBeVisible();
+  const lesson = lessons.nth(randomInt(await lessons.count()));
+  const [name, path] = [await lesson.innerText(), (await lesson.getAttribute('href'))!];
+  await lesson.click();
+  await expect(page).toHaveURL(path);
 
   const asked: string[] = [];
   page.on('request', request => {
@@ -19,30 +25,31 @@ test('a lesson leads from its steps through eight questions, and can be left and
   await start.click();
 
   const steps = page.getByRole('region', { name: 'Go step by step' });
+  const leavesAfter = 1 + randomInt(7);
   for (let place = 1; place <= 8; place++) {
-    await expect(page).toHaveTitle(`Join the statements: question ${place} of 8`);
+    await expect(page).toHaveTitle(`${name}: question ${place} of 8`);
     await expect(steps).toHaveCount(place === 1 ? 1 : 0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.getByRole('radio').first().check();
+    expect(await fitsTheScreen(page)).toBe(true);
+    await checkAny(page.getByRole('radio'));
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/practice\/\d+$/);
-    if (place === 3) {
-      await page.goto('/lessons/chain');
-      await page.getByRole('link', { name: 'Go on with question 4 of 8' }).click();
+    if (place === leavesAfter && place < 8) {
+      await page.goto(path);
+      await page.getByRole('link', { name: `Go on with question ${place + 1} of 8` }).click();
     } else if (place < 8) {
       await page.getByRole('link', { name: 'Next question' }).click();
     }
   }
   await expect(page.getByRole('link', { name: 'Next question' })).toHaveCount(0);
   await page.getByRole('link', { name: 'See all lessons' }).click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'Join the statements' })).toContainText(/Finished, \d of 8 right/);
+  await expect(page.getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) })).toContainText(/Finished, \d of 8 right/);
 });
 
 test('a missed rule links to its lesson', async ({ page }) => {
   await join(page);
   await page.goto('/practice');
   for (let i = 0; i < 40; i++) {
-    await page.getByRole('radio').first().check();
+    await checkAny(page.getByRole('radio'));
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/practice\/\d+$/);
     if (await page.getByRole('heading', { name: 'Wrong', exact: true }).count()) break;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PRACTICE_TYPES, type Question } from '../questions/index.js';
-import { draw, forAnyQuestion, practiceQuestion } from '../testing/questions.js';
+import * as fc from 'fast-check';
+import { notWholeFrom } from '../testing/arbitraries.js';
+import { anySeed, draw, forAnyQuestion, levels, practiceQuestion } from '../testing/questions.js';
 import { missedRules } from './missed-rules.js';
 
 const wrongChoices = ({ options, answer }: Question) => options.map((_, i) => i).filter(i => i !== answer);
@@ -97,7 +99,15 @@ describe('missed rules', () => {
     });
   }, 30_000);
 
-  it.each([-1, 99, 0.5, Number.NaN])('refuse choice %s, which is not an option', bad => {
-    expect(() => missedRules(practiceQuestion('ordering', 5, 7), bad)).toThrow(`Choice ${bad} is not an option of the ordering question`);
+  it('refuse a choice that is not an option', async () => {
+    const anyBad = fc.tuple(fc.constantFrom(...PRACTICE_TYPES), fc.constantFrom(...levels), anySeed).chain(([type, level, seed]) => {
+      const question = practiceQuestion(type, level, seed);
+      return fc.tuple(fc.constant(question), notWholeFrom(0, question.options.length - 1));
+    });
+    await fc.assert(
+      fc.property(anyBad, ([question, bad]) => {
+        expect(() => missedRules(question, bad)).toThrow(`Choice ${bad} is not an option of the ${question.type} question`);
+      })
+    );
   });
 });

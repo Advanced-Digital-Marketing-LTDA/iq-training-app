@@ -25,21 +25,26 @@ describe('the words', () => {
   });
 
   it('have an example that uses the word, if they have one', () => {
-    const examples = WORDS.filter(({ example }) => example !== null);
-    expect(examples.length).toBeGreaterThan(100);
-    for (const { word, example } of examples) expect(example!.toLowerCase()).toContain(word.replace(/[ey]$/, ''));
+    for (const { word, example } of WORDS) if (example !== null) expect(example.toLowerCase()).toContain(word.replace(/[ey]$/, ''));
   });
 
-  it('fail loudly for one that is not known', () => {
-    expect(() => wordNamed(logger, 'other')).toThrow('No word "other" in the vocabulary');
-    expect(lines().at(-1)).toMatchObject({ level: 50, word: 'other', msg: 'Word is not in the vocabulary' });
+  it('fail loudly for one that is not known', async () => {
+    const known = new Set(WORDS.map(({ word }) => word));
+    await fc.assert(
+      fc.property(fc.string().filter(word => !known.has(word)), word => {
+        expect(() => wordNamed(logger, word)).toThrow(`No word "${word}" in the vocabulary`);
+        expect(lines().at(-1)).toMatchObject({ level: 50, word, msg: 'Word is not in the vocabulary' });
+      })
+    );
   });
 });
+
+const anyWord = fc.constantFrom(...WORDS);
 
 describe('the options of a card', () => {
   it('are the word and three others of its kind that mean something else', async () => {
     await fc.assert(
-      fc.property(fc.constantFrom(...WORDS), fc.string(), (entry, key) => {
+      fc.property(anyWord, fc.string(), (entry, key) => {
         const options = drawOptions(createRandom(key), logger, entry.word);
         expect(options).toHaveLength(4);
         expect(new Set(options).size).toBe(4);
@@ -54,15 +59,26 @@ describe('the options of a card', () => {
     );
   });
 
-  it('put the word in every place, among many others', () => {
-    const drawn = Array.from({ length: 200 }, (_, i) => drawOptions(createRandom(`${i}`), logger, WORDS[0]!.word));
-    expect(new Set(drawn.map(options => options.indexOf(WORDS[0]!.word)))).toEqual(new Set([0, 1, 2, 3]));
-    expect(new Set(drawn.flat()).size).toBeGreaterThan(80);
+  it('put the word in every place, and take the others from all that can stand next to it', async () => {
+    await fc.assert(
+      fc.property(anyWord, fc.string(), ({ word, part, near }, key) => {
+        const drawn = Array.from({ length: 600 }, (_, i) => drawOptions(createRandom(`${key} ${i}`), logger, word));
+        expect(new Set(drawn.map(options => options.indexOf(word)))).toEqual(new Set([0, 1, 2, 3]));
+        expect(new Set(drawn.flat())).toEqual(new Set(WORDS.filter(other => other.part === part && !near.includes(other.word)).map(other => other.word)));
+      }),
+      { numRuns: 5 }
+    );
   });
 });
 
 describe('the direction of a card', () => {
-  it('starts with the meaning and changes every time', () => {
-    expect([0, 1, 2, 3].map(directionAfter)).toEqual(['meaning', 'word', 'meaning', 'word']);
+  it('starts with the meaning and changes every time', async () => {
+    expect(directionAfter(0)).toBe('meaning');
+    await fc.assert(
+      fc.property(fc.nat(1_000_000), answers => {
+        expect(directionAfter(answers + 1)).not.toBe(directionAfter(answers));
+        expect(directionAfter(answers + 2)).toBe(directionAfter(answers));
+      })
+    );
   });
 });

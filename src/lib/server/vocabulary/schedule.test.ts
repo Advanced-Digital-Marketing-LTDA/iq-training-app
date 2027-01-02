@@ -1,16 +1,17 @@
 import * as fc from 'fast-check';
+import { randomInt } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { type Answered, nextWord, spentMs, standings } from './schedule.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const START = new Date('2026-01-01T08:00:00Z');
+const START = new Date(randomInt(Date.UTC(2000, 0), Date.UTC(2100, 0)));
 const at = (ms: number) => new Date(START.getTime() + ms);
 const WORDS = ['a', 'b', 'c', 'd', 'e'];
 
 const answered = (word: string, isRight: boolean, answeredAt: Date): Answered => ({ word, isRight, answeredAt });
-/** The time to the next review after these answers, each given when the word was due. */
-function gapsAfter(...results: boolean[]): number[] {
+/** The time to the next review after each of these answers, each given when the word was due. */
+function gapsAfter(results: readonly boolean[]): number[] {
   const answers: Answered[] = [];
   let time = START;
   return results.map(isRight => {
@@ -21,7 +22,9 @@ function gapsAfter(...results: boolean[]): number[] {
     return gap;
   });
 }
+/** A review is due eight hours before the full days are over. */
 const days = (count: number) => (24 * count - 8) * HOUR;
+const LADDER = [1, 3, 7, 16, 35, 75].map(days);
 
 /** Answers in the order they were given, with the time since the one before. */
 const history = fc.array(fc.record({ word: fc.constantFrom(...WORDS.slice(0, 4)), isRight: fc.boolean(), wait: fc.integer({ min: 1, max: 20 * 24 * HOUR }) }), { maxLength: 30 }).map(steps => {
@@ -30,16 +33,18 @@ const history = fc.array(fc.record({ word: fc.constantFrom(...WORDS.slice(0, 4))
 });
 
 describe('the gap to the next review', () => {
-  it('grows with every right answer after a miss, up to the longest one', () => {
-    expect(gapsAfter(false, true, true, true, true, true, true, true)).toEqual([5 * MINUTE, days(1), days(3), days(7), days(16), days(35), days(75), days(75)]);
-  });
-
-  it('is a week for a word that was known at first sight', () => {
-    expect(gapsAfter(true, true, true)).toEqual([days(7), days(16), days(35)]);
-  });
-
-  it('starts over with a miss', () => {
-    expect(gapsAfter(true, true, false, true, false, false, true)).toEqual([days(7), days(16), 5 * MINUTE, days(1), 5 * MINUTE, 5 * MINUTE, days(1)]);
+  it('is five minutes after a miss, and climbs one step with each right answer, up to the longest', async () => {
+    await fc.assert(
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 20 }), results => {
+        const gaps = gapsAfter(results);
+        for (const [i, isRight] of results.entries()) {
+          if (!isRight) expect(gaps[i]).toBe(5 * MINUTE);
+          // A word that is known at first sight begins at a week.
+          else if (i === 0) expect(gaps[i]).toBe(days(7));
+          else expect(gaps[i]).toBe(results[i - 1] ? LADDER[Math.min(LADDER.indexOf(gaps[i - 1]!) + 1, LADDER.length - 1)] : LADDER[0]);
+        }
+      })
+    );
   });
 
   it('is shorter after a miss than after a right answer, whatever came before', async () => {
@@ -52,9 +57,18 @@ describe('the gap to the next review', () => {
     );
   });
 
-  it('counts the answers of each word on its own', () => {
-    const all = standings([answered('a', true, at(0)), answered('b', false, at(1)), answered('a', true, at(2))]);
-    expect(all).toEqual(new Map([['a', { stage: 4, answers: 2, dueAt: at(2 + days(16)) }], ['b', { stage: 0, answers: 1, dueAt: at(1 + 5 * MINUTE) }]]));
+  it('counts the answers of each word on its own', async () => {
+    await fc.assert(
+      fc.property(history, answers => {
+        const all = standings(answers);
+        expect(new Set(all.keys())).toEqual(new Set(answers.map(({ word }) => word)));
+        for (const [word, standing] of all) {
+          const own = answers.filter(answer => answer.word === word);
+          expect(standing).toEqual(standings(own).get(word));
+          expect(standing.answers).toBe(own.length);
+        }
+      })
+    );
   });
 });
 
@@ -72,36 +86,60 @@ describe('the next word', () => {
         } else {
           expect(next).toBe(WORDS.find(word => !all.has(word)));
         }
-        expect(nextWord(WORDS.slice(0, 0), all, at(-1))).toBeNull();
+        expect(nextWord([], all, at(-1))).toBeNull();
       })
     );
   });
 
-  it('comes back at the moment it is due', () => {
-    const all = standings([answered('a', false, at(0))]);
-    expect(nextWord(['a'], all, at(5 * MINUTE - 1))).toBeNull();
-    expect(nextWord(['a', 'b'], all, at(5 * MINUTE - 1))).toBe('b');
-    expect(nextWord(['a', 'b'], all, at(5 * MINUTE))).toBe('a');
+  it('comes back at the moment it is due', async () => {
+    await fc.assert(
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 10 }), results => {
+        const all = standings(results.map((isRight, i) => answered('a', isRight, at(i))));
+        const due = all.get('a')!.dueAt.getTime();
+        expect(nextWord(['a'], all, new Date(due - 1))).toBeNull();
+        expect(nextWord(['a', 'b'], all, new Date(due - 1))).toBe('b');
+        expect(nextWord(['a', 'b'], all, new Date(due))).toBe('a');
+      })
+    );
   });
 });
 
 describe('the time spent on words', () => {
-  const card = (from: number, to: number) => ({ answeredAt: at(to), timeTakenMs: to - from });
+  /** Cards one after the other: how long each took to answer, and the pause before it was shown. */
+  const anyCards = fc.array(fc.record({ taken: fc.integer({ min: 0, max: 20 * MINUTE }), pause: fc.integer({ min: 0, max: HOUR }) }), { maxLength: 15 });
+  const inTurn = (cards: readonly { taken: number; pause: number }[]) => {
+    let time = 0;
+    return cards.map(({ taken, pause }) => ({ answeredAt: at((time += pause + taken)), timeTakenMs: taken }));
+  };
+  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+  /** At most five minutes count for one word. */
+  const answering = (cards: readonly { taken: number }[]) => sum(cards.map(({ taken }) => Math.min(taken, 5 * MINUTE)));
 
-  it('counts the answers and up to half a minute of reading after each, up to the next word', () => {
-    expect(spentMs([], START)).toBe(0);
-    expect(spentMs([card(1000, 9000)], START)).toBe(8000);
-    expect(spentMs([card(1000, 9000), card(14_000, 20_000)], START)).toBe(19_000);
-    expect(spentMs([card(1000, 9000), card(9000 + 10 * MINUTE, 10_000 + 10 * MINUTE)], START)).toBe(39_000);
+  it('counts the answers, and up to half a minute of reading after each, up to the next word', async () => {
+    await fc.assert(
+      fc.property(anyCards, cards => {
+        expect(spentMs(inTurn(cards), at(-1))).toBe(answering(cards) + sum(cards.slice(1).map(({ pause }) => Math.min(pause, MINUTE / 2))));
+      })
+    );
   });
 
-  it('counts at most five minutes for one word, and nothing twice when two were open at once', () => {
-    expect(spentMs([card(0, 20 * MINUTE)], at(-1))).toBe(5 * MINUTE);
-    expect(spentMs([card(0, 10_000), card(5000, 12_000)], at(-1))).toBe(17_000);
+  it('counts nothing twice when two words were open at once', async () => {
+    await fc.assert(
+      fc.property(fc.array(fc.integer({ min: 1, max: MINUTE }), { minLength: 2, maxLength: 10 }), taken => {
+        // Each was shown before the one before it was answered.
+        const cards = taken.map((ms, i) => ({ answeredAt: at(i), timeTakenMs: ms + 1 }));
+        expect(spentMs(cards, at(-1))).toBe(sum(cards.map(({ timeTakenMs }) => timeTakenMs)));
+      })
+    );
   });
 
-  it('leaves out what was answered before the session', () => {
-    expect(spentMs([card(1000, 9000), card(10_000, 15_000)], at(9000))).toBe(5000);
-    expect(spentMs([card(1000, 9000), card(10_000, 15_000)], at(8999))).toBe(14_000);
+  it('leaves out what was answered before the session', async () => {
+    await fc.assert(
+      fc.property(anyCards, fc.nat(), (cards, pick) => {
+        const answers = inTurn(cards);
+        const since = at(pick % (1 + (answers.at(-1)?.answeredAt.getTime() ?? 0) - START.getTime()));
+        expect(spentMs(answers, since)).toBe(spentMs(answers.filter(({ answeredAt }) => answeredAt > since), at(-1)));
+      })
+    );
   });
 });

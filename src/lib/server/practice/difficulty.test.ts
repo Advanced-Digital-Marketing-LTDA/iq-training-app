@@ -1,6 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { MAX_LEVEL, MIN_LEVEL } from '../questions/index.js';
+import { notWholeFrom } from '../testing/arbitraries.js';
+import { anySeed } from '../testing/questions.js';
 import { createRandom } from '../questions/random.js';
 import { FIRST_STEP, LAST_STEP, levelAt, stepAfter } from './difficulty.js';
 
@@ -46,25 +48,34 @@ describe('difficulty', () => {
     );
   });
 
-  it('spans every level, and starts in the middle', () => {
-    expect([levelAt(0), levelAt(FIRST_STEP), levelAt(LAST_STEP)]).toEqual([1, 5, 10]);
+  it('passes through every level in order, and starts in the middle', () => {
+    const levels = Array.from({ length: LAST_STEP + 1 }, (_, step) => levelAt(step));
+    expect(levels).toEqual(levels.toSorted((a, b) => a - b));
+    expect(new Set(levels)).toEqual(new Set(Array.from({ length: MAX_LEVEL - MIN_LEVEL + 1 }, (_, i) => MIN_LEVEL + i)));
+    expect(levelAt(FIRST_STEP)).toBe(Math.floor((MIN_LEVEL + MAX_LEVEL) / 2));
   });
 
-  it.each([-1, LAST_STEP + 1, 0.5, Number.NaN])('refuses step %s', bad => {
-    expect(() => levelAt(bad)).toThrow(`Step ${bad} is not a whole number from 0 to ${LAST_STEP}`);
-    expect(() => stepAfter(bad, true)).toThrow(`Step ${bad} is not a whole number from 0 to ${LAST_STEP}`);
+  it('refuses a step that is not one', async () => {
+    await fc.assert(
+      fc.property(notWholeFrom(0, LAST_STEP), fc.boolean(), (bad, isRight) => {
+        expect(() => levelAt(bad)).toThrow(`Step ${bad} is not a whole number from 0 to ${LAST_STEP}`);
+        expect(() => stepAfter(bad, isRight)).toThrow(`Step ${bad} is not a whole number from 0 to ${LAST_STEP}`);
+      })
+    );
   });
 
-  it.each([5, 6, 7, 8, 9])('settles at 80%% correct for simulated users of ability %s, wherever they start', ability => {
-    for (const start of [0, FIRST_STEP, LAST_STEP]) {
-      const { right } = practise(ability, start, ability);
-      expect(right, `from step ${start}`).toBeGreaterThan(0.785);
-      expect(right, `from step ${start}`).toBeLessThan(0.815);
-    }
-  });
-
-  it('gives a stronger simulated user harder questions', () => {
-    const levels = [5, 6, 7, 8, 9].map(ability => practise(ability, FIRST_STEP, ability).level);
-    for (const [i, level] of levels.slice(1).entries()) expect(level).toBeGreaterThan(levels[i]! + 0.5);
+  it('settles at 80% correct for simulated users, wherever they start, and gives a stronger one harder questions', async () => {
+    await fc.assert(
+      fc.property(fc.double({ min: 5, max: 8, noNaN: true }), fc.double({ min: 1, max: 2, noNaN: true }), anyStep, anySeed, (ability, better, start, seed) => {
+        const weaker = practise(ability, start, seed);
+        const stronger = practise(ability + better, start, seed);
+        for (const { right } of [weaker, stronger]) {
+          expect(right).toBeGreaterThan(0.785);
+          expect(right).toBeLessThan(0.815);
+        }
+        expect(stronger.level).toBeGreaterThan(weaker.level + 0.5);
+      }),
+      { numRuns: 20 }
+    );
   });
 });

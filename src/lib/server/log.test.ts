@@ -1,55 +1,75 @@
 import { EventEmitter } from 'node:events';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { createLogger, installProcessHandlers } from './log.js';
+import { createLogger, installProcessHandlers, type Service } from './log.js';
 import { captureLogs } from './testing/log-capture.js';
 
+const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const;
+const anyService = fc.constantFrom<Service>('web', 'migrate', 'setup', 'invite', 'report');
+const anyWords = fc.stringMatching(/^[a-z][a-z ]{0,30}$/);
+/** A value that no other part of a log line holds by chance. */
+const anySecret = fc.stringMatching(/^[A-Za-z0-9]{8,30}$/).map(text => `SECRET-${text}`);
+
 describe('createLogger', () => {
-  it('writes JSON lines with service, ISO time, level and message', () => {
-    const { logger, lines } = captureLogs('migrate');
-    logger.info({ jobs: 3 }, 'Started');
-    const [line] = lines();
-    expect(line).toMatchObject({ level: 30, service: 'migrate', jobs: 3, msg: 'Started' });
-    expect(new Date(String(line?.time)).toISOString()).toBe(line?.time);
+  it('writes JSON lines with service, ISO time, level, fields and message', async () => {
+    await fc.assert(
+      fc.property(anyService, fc.constantFrom(...LEVELS), anyWords, fc.integer(), (service, level, message, jobs) => {
+        const { logger, lines } = captureLogs(service);
+        logger[level]({ jobs }, message);
+        const [line] = lines();
+        expect(line).toMatchObject({ level: 10 * (LEVELS.indexOf(level) + 1), service, jobs, msg: message });
+        expect(new Date(String(line?.time)).toISOString()).toBe(line?.time);
+      })
+    );
   });
 
-  it('uses the configured level and drops quieter lines', () => {
-    const { logger, lines } = captureLogs('web', { LOG_LEVEL: 'warn' });
-    logger.info('hidden');
-    logger.warn('shown');
-    expect(lines().map(line => line.msg)).toEqual(['shown']);
+  it('drops the lines below the configured level', async () => {
+    await fc.assert(
+      fc.property(fc.constantFrom(...LEVELS), configured => {
+        const { logger, lines } = captureLogs('web', { LOG_LEVEL: configured });
+        for (const level of LEVELS) logger[level](level);
+        expect(lines().map(line => line.msg)).toEqual(LEVELS.slice(LEVELS.indexOf(configured)));
+      })
+    );
   });
 
-  it('logs at debug when LOG_LEVEL is unset', () => {
-    expect(createLogger('web', undefined, {}).level).toBe('debug');
+  it('logs at debug when no level is set, and everything when it is invalid, so nothing is lost before startup validation stops the process', async () => {
+    await fc.assert(
+      fc.property(anyService, fc.string().filter(level => !(LEVELS as readonly string[]).includes(level)), (service, invalid) => {
+        expect(createLogger(service, undefined, {}).level).toBe('debug');
+        expect(createLogger(service, undefined, { LOG_LEVEL: invalid }).level).toBe('trace');
+      })
+    );
   });
 
-  it('logs everything when LOG_LEVEL is invalid, so nothing is lost before startup validation stops the process', () => {
-    expect(createLogger('web', undefined, { LOG_LEVEL: 'loud' }).level).toBe('trace');
+  it('keeps the fields of every logger it descends from, and scrubs the secrets of all of them and of each line', async () => {
+    const generation = fc.record({ id: anyWords, secret: anySecret, key: fc.constantFrom('apiKey', 'token', 'password', 'cookie', 'authorization') });
+    await fc.assert(
+      fc.property(fc.array(generation, { minLength: 1, maxLength: 4 }), anySecret, (generations, last) => {
+        const { logger, lines, raw } = captureLogs();
+        const child = generations.reduce((parent, { id, secret, key }, i) => parent.child({ [`id${i}`]: id, [key]: secret }), logger);
+        child.info({ req: { headers: { authorization: `Bearer ${last}` } } }, 'deep');
+        expect(lines()[0]).toMatchObject({ service: 'web', msg: 'deep', ...Object.fromEntries(generations.map(({ id }, i) => [`id${i}`, id])) });
+        for (const secret of [...generations.map(each => each.secret), last]) expect(raw()).not.toContain(secret);
+        expect(raw()).toContain('[redacted]');
+      })
+    );
   });
 
-  it('keeps the fields of every logger it descends from, and scrubs them all', () => {
-    const { logger, lines, raw } = captureLogs();
-    logger.child({ requestId: 'r-1', apiKey: 'FIRST-SECRET' }).child({ userId: 'u-1', token: 'SECOND-SECRET' }).child({ step: 3 }).info('deep');
-    expect(lines()[0]).toMatchObject({ service: 'web', requestId: 'r-1', userId: 'u-1', step: 3, msg: 'deep' });
-    expect(raw()).not.toMatch(/FIRST-SECRET|SECOND-SECRET/);
-  });
-
-  it('scrubs secrets from log fields and from child bindings', () => {
-    const { logger, raw } = captureLogs();
-    logger.child({ apiKey: 'CHILD-SECRET' }).info({ token: 'TOP-SECRET', req: { headers: { authorization: 'Bearer HEADER-SECRET', cookie: 'sid=COOKIE-SECRET' } } }, 'call');
-    const text = raw();
-    for (const secret of ['CHILD-SECRET', 'TOP-SECRET', 'HEADER-SECRET', 'COOKIE-SECRET']) expect(text).not.toContain(secret);
-    expect(text).toContain('[redacted]');
-  });
-
-  it('writes errors with stack and cause chain', () => {
-    const { logger, lines } = captureLogs();
-    logger.error({ err: new Error('outer', { cause: new RangeError('inner') }) }, 'failed');
-    const err = lines()[0]?.err as Record<string, unknown>;
-    expect(err.type).toBe('Error');
-    expect(err.message).toBe('outer');
-    expect(String(err.stack)).toContain('outer');
-    expect((err.cause as Record<string, unknown>).type).toBe('RangeError');
+  it('writes errors with stack and the whole cause chain', async () => {
+    await fc.assert(
+      fc.property(fc.array(anyWords, { minLength: 1, maxLength: 5 }), messages => {
+        const { logger, lines } = captureLogs();
+        logger.error({ err: messages.reduceRight<Error | undefined>((cause, message) => new RangeError(message, { cause }), undefined) }, 'failed');
+        let written = lines()[0]?.err as Record<string, unknown> | undefined;
+        for (const message of messages) {
+          expect(written).toMatchObject({ type: 'RangeError', message });
+          expect(String(written?.stack)).toContain(message);
+          written = written?.cause as Record<string, unknown> | undefined;
+        }
+        expect(written).toBeUndefined();
+      })
+    );
   });
 });
 
@@ -62,44 +82,54 @@ describe('installProcessHandlers', () => {
     return { target, exits, ...capture };
   }
 
-  it('logs an unhandled rejection as fatal and exits with 1', () => {
-    const { target, exits, lines } = setup();
-    target.emit('unhandledRejection', new Error('lost promise'));
-    expect(exits).toEqual([1]);
-    expect(lines()[0]).toMatchObject({ level: 60, origin: 'unhandledRejection', msg: 'Unhandled promise rejection', err: { message: 'lost promise' } });
+  it('logs what escaped as fatal with where it came from and exits with 1', async () => {
+    await fc.assert(
+      fc.property(anyWords, message => {
+        for (const [event, said] of [['unhandledRejection', 'Unhandled promise rejection'], ['uncaughtException', 'Uncaught exception']] as const) {
+          const { target, exits, lines } = setup();
+          target.emit(event, new Error(message), event);
+          expect(exits).toEqual([1]);
+          expect(lines()[0]).toMatchObject({ level: 60, origin: event, msg: said, err: { message } });
+        }
+      })
+    );
   });
 
-  it('logs an uncaught exception as fatal with its origin and exits with 1', () => {
-    const { target, exits, lines } = setup();
-    target.emit('uncaughtException', new Error('boom'), 'uncaughtException');
-    expect(exits).toEqual([1]);
-    expect(lines()[0]).toMatchObject({ level: 60, origin: 'uncaughtException', msg: 'Uncaught exception', err: { message: 'boom' } });
+  it('logs process warnings and keeps running', async () => {
+    await fc.assert(
+      fc.property(fc.array(anyWords, { minLength: 1, maxLength: 5 }), messages => {
+        const { target, exits, lines } = setup();
+        for (const message of messages) target.emit('warning', new Error(message));
+        expect(exits).toEqual([]);
+        expect(lines()).toMatchObject(messages.map(message => ({ level: 40, msg: 'Process warning', err: { message } })));
+      })
+    );
   });
 
-  it('logs process warnings and keeps running', () => {
-    const { target, exits, lines } = setup();
-    target.emit('warning', new Error('deprecated'));
-    expect(exits).toEqual([]);
-    expect(lines()[0]).toMatchObject({ level: 40, msg: 'Process warning', err: { message: 'deprecated' } });
-  });
-
-  it('exits the real process with 1 when no exit function is given', () => {
-    const target = new EventEmitter();
+  it('exits the real process with 1 when no exit function is given', async () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     try {
-      installProcessHandlers({ logger: captureLogs().logger, target });
-      target.emit('uncaughtException', new Error('boom'), 'uncaughtException');
-      expect(exit).toHaveBeenCalledWith(1);
+      await fc.assert(
+        fc.property(anyWords, message => {
+          exit.mockClear();
+          const target = new EventEmitter();
+          installProcessHandlers({ logger: captureLogs().logger, target });
+          target.emit('uncaughtException', new Error(message), 'uncaughtException');
+          expect(exit).toHaveBeenCalledWith(1);
+        })
+      );
     } finally {
       exit.mockRestore();
     }
   });
 
-  it('installs its listeners once per process', () => {
-    const { target, logger } = setup();
-    installProcessHandlers({ logger, target, exit: () => {} });
-    expect(target.listenerCount('unhandledRejection')).toBe(1);
-    expect(target.listenerCount('uncaughtException')).toBe(1);
-    expect(target.listenerCount('warning')).toBe(1);
+  it('installs its listeners once per process', async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 10 }), times => {
+        const { target, logger } = setup();
+        for (let i = 0; i < times; i++) installProcessHandlers({ logger, target, exit: () => {} });
+        for (const event of ['unhandledRejection', 'uncaughtException', 'warning']) expect(target.listenerCount(event)).toBe(1);
+      })
+    );
   });
 });

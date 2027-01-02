@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { AreaMinutes } from '../planner/time.js';
-import { AREA_NAMES, areaOf } from '../questions/areas.js';
+import { AREA_NAMES, areaOf, AREAS } from '../questions/areas.js';
 import { PRACTICE_TYPES } from '../questions/index.js';
 import { nextType, type PracticeType, type Practiced } from './next-type.js';
 
@@ -52,22 +52,28 @@ describe('the next question type', () => {
     );
   });
 
-  it('takes turns between the types of one area', async () => {
+  it('takes turns between all the types of one area', async () => {
     await fc.assert(
       fc.property(anyPicks, anyMinutes, (picks, minutes) => {
         const done = practise(48, picks, minutes);
-        for (const area of ['numbers', 'spatial', 'logic']) {
+        for (const area of AREA_NAMES) {
           const own = done.filter(type => areaOf(type) === area);
-          for (let i = 1; i < own.length; i++) expect(own[i]).not.toBe(own[i - 1]);
+          const types = AREAS[area].practice.length;
+          for (let i = types; i <= own.length; i++) expect(new Set(own.slice(i - types, i)).size).toBe(types);
         }
       })
     );
   });
 
-  it('can start with any area, and reaches every practice type', () => {
-    const starts = [0, 1, 2, 3].map(first => areaOf(practise(1, options => first % options)[0]!));
-    expect(new Set(starts)).toEqual(new Set(AREA_NAMES));
-    expect(new Set(practise(16, () => 0))).toEqual(new Set(PRACTICE_TYPES));
-    expect(new Set([0, 1, 2].map(pick => practise(1, options => (options === 4 ? 1 : pick))[0]))).toEqual(new Set(['number-series', 'number-grid', 'comparison']));
+  it('can start with any area, and with any type of it', () => {
+    const starts = AREA_NAMES.flatMap((_, area) =>
+      PRACTICE_TYPES.map((_, type) => {
+        // The first pick is among the areas, and the next among the types of the one that was picked.
+        const picks = [area, type];
+        return practise(1, options => picks.shift()! % options)[0]!;
+      })
+    );
+    expect(new Set(starts)).toEqual(new Set(PRACTICE_TYPES));
+    expect(new Set(starts.map(areaOf))).toEqual(new Set(AREA_NAMES));
   });
 });

@@ -1,7 +1,9 @@
 import pg from 'pg';
 import type { Page } from '@playwright/test';
+import { randomInt } from 'node:crypto';
 import { join } from './account.js';
-import { expect, test, UUID_V4 } from './fixtures.js';
+import { expect, fitsTheScreen, test, UUID_V4 } from './fixtures.js';
+import { checkAny } from './inputs.js';
 
 /** Puts the user in a session with this exercise. Which one a session gets depends on how many users came before. */
 async function startSessionWith(email: string, exercise: 'n-back' | 'relational') {
@@ -14,8 +16,6 @@ async function startSessionWith(email: string, exercise: 'n-back' | 'relational'
     await client.end();
   }
 }
-
-const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 /** The place and the letter of the square on the screen. */
 async function squareOn(page: Page) {
@@ -41,6 +41,7 @@ test('a round of n-back that is played well finds all matches and leads to a har
   const seen: { place: number; letter: string | undefined }[] = [];
   const [samePlace, sameLetter] = [page.getByRole('button', { name: 'Same place' }), page.getByRole('button', { name: 'Same letter' })];
   const said = page.getByRole('main').getByRole('status');
+  const looksAt = randomInt(22);
   for (let trial = 0; trial < 22; trial++) {
     await expect(page.getByText(`${trial + 1} of 22`, { exact: true })).toBeVisible();
     const square = await squareOn(page);
@@ -65,8 +66,8 @@ test('a round of n-back that is played well finds all matches and leads to a har
     expect((await squareOn(page)).place).toBe(-1);
     // Emptied in between, so that a square that comes twice in a row is said twice.
     await expect(said).toBeEmpty();
-    if (before?.letter === square.letter) await (trial % 2 ? sameLetter.click() : page.keyboard.press('l'));
-    if (trial === 5) expect(await fits(page)).toBe(true);
+    if (before?.letter === square.letter) await (randomInt(2) ? sameLetter.click() : page.keyboard.press('l'));
+    if (trial === looksAt) expect(await fitsTheScreen(page)).toBe(true);
     if (trial === 21) await page.clock.resume();
     await page.clock.runFor(1900);
   }
@@ -78,32 +79,34 @@ test('a round of n-back that is played well finds all matches and leads to a har
   await expect(start).toBeVisible();
 });
 
-test('a round stops when the page is hidden, and a new one can start', async ({ page }) => {
+/** Starts a round on a clock that the test moves, and lets it run for some of its time. */
+async function startRound(page: Page) {
   await startSessionWith(await join(page), 'n-back');
   await page.goto('/exercise/n-back');
-  const start = page.getByRole('button', { name: 'Start the round' });
-  await start.click();
-  await expect(page.getByText('1 of 22', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start the round' })).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.getByRole('button', { name: 'Start the round' }).click();
+  await expect(page.getByText('Get ready')).toBeFocused();
+  // Somewhere between the start and the last squares.
+  await page.clock.runFor(randomInt(45_000));
+}
+
+test('a round stops when the page is hidden, and a new one can start', async ({ page }) => {
+  await startRound(page);
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { value: true, configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect(page.getByRole('alert')).toContainText('The round stopped');
   await page.getByRole('button', { name: 'Get a new round' }).click();
-  await expect(start).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start the round' })).toBeVisible();
 });
 
 test('a round stops when the device went past a square', async ({ page }) => {
-  await startSessionWith(await join(page), 'n-back');
-  await page.goto('/exercise/n-back');
-  const start = page.getByRole('button', { name: 'Start the round' });
-  await expect(start).toBeVisible();
-  await page.clock.install();
-  await page.clock.pauseAt(Date.now() + 60_000);
-  await start.click();
-  await page.clock.runFor(1600);
-  await expect(page.getByText('1 of 22', { exact: true })).toBeVisible();
-  await page.clock.fastForward(60_000);
+  await startRound(page);
+  // Two squares' time or more, so that at least one never showed.
+  await page.clock.fastForward(5000 + randomInt(3_600_000));
   await expect(page.getByRole('alert')).toContainText('your device paused it');
 });
 
@@ -138,9 +141,9 @@ test('relational questions are explained after each answer', async ({ page }) =>
   for (let i = 0; i < 3; i++) {
     const question = await title.textContent();
     await expect(page.getByRole('radio')).toHaveCount(3);
-    await page.getByRole('radio').nth(i).check();
-    const label = (await page.locator('label').nth(i).textContent())!.trim();
-    expect(await fits(page)).toBe(true);
+    const picked = await checkAny(page.getByRole('radio'));
+    const label = (await page.locator('label').nth(picked).textContent())!.trim();
+    expect(await fitsTheScreen(page)).toBe(true);
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/exercise\/relational\/\d+$/);
     const answers = page.getByRole('list', { name: 'Answers' }).getByRole('listitem');

@@ -1,8 +1,10 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { minutesFor, sayOpening, sayRange, sayTrend, signed } from './words.js';
+import { isRising, minutesFor, sayOpening, sayRange, sayTrend, signed } from './words.js';
 
-const anyPoints = fc.tuple(fc.integer({ min: -170, max: 170 }), fc.nat(100), fc.nat(100)).map(([points, below, above]) => ({ points, low: points - below, high: points + above }));
+const anyRanged = fc.tuple(fc.integer({ min: -170, max: 170 }), fc.nat(100), fc.nat(100)).map(([points, below, above]) => ({ points, low: points - below, high: points + above }));
+/** Also the ranges that end right at 0. */
+const anyPoints = fc.oneof(anyRanged, fc.nat(100).map(high => ({ points: high, low: 0, high })), fc.integer({ min: 1, max: 100 }).map(low => ({ points: -low, low: -low, high: 0 })));
 
 describe('points in words', () => {
   it('can be read back with their sign', async () => {
@@ -16,25 +18,30 @@ describe('points in words', () => {
     );
   });
 
-  it('call a trend clear only when the whole range is on one side of 0', async () => {
+  it('call a trend up or down only when the whole range is on that side of 0', async () => {
     await fc.assert(
       fc.property(anyPoints, trend => {
-        const isClear = trend.low * trend.high > 0;
-        expect(sayTrend(trend)).toBe(isClear ? `Your score is going ${trend.points > 0 ? 'up' : 'down'}` : 'No clear change yet');
+        expect(/\bup$/.test(sayTrend(trend))).toBe(trend.low > 0);
+        expect(/\bdown$/.test(sayTrend(trend))).toBe(trend.high < 0);
+        expect(isRising(trend)).toBe(trend.low > 0);
       })
     );
   });
 
-  it('do not call a trend clear that may just as well be none', () => {
-    expect(sayTrend({ points: 5, low: 0, high: 9 })).toBe('No clear change yet');
-    expect(sayTrend({ points: -5, low: -9, high: 0 })).toBe('No clear change yet');
+  it('give every question the same 45 seconds', async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 1000 }), questions => {
+        expect(minutesFor(questions) * 60).toBeCloseTo(questions * 45);
+      })
+    );
   });
 
-  it('give 45 seconds for each question', () => {
-    expect([20, 60, 100].map(minutesFor)).toEqual([15, 45, 75]);
-  });
-
-  it('count one day as a day', () => {
-    expect([1, 2].map(sayOpening)).toEqual(['Your next check opens in 1 day.', 'Your next check opens in 2 days.']);
+  it('say in how many days the next check opens, with one day as one', async () => {
+    await fc.assert(
+      fc.property(fc.oneof(fc.constant(1), fc.nat(10_000)), days => {
+        const [, said, unit] = /(\d+) (days?)\.$/.exec(sayOpening(days))!;
+        expect([Number(said), unit]).toEqual([days, days === 1 ? 'day' : 'days']);
+      })
+    );
   });
 });

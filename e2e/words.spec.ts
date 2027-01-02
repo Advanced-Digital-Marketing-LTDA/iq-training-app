@@ -1,5 +1,7 @@
+import { randomInt } from 'node:crypto';
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
+import { checkAny, checkOther } from './inputs.js';
 
 test('words are asked one after the other, and explained after each answer', async ({ page }) => {
   await join(page);
@@ -16,15 +18,15 @@ test('words are asked one after the other, and explained after each answer', asy
   await expect(page).toHaveURL('/words');
 
   const seen = new Set<string>();
-  for (const choice of [0, 4, 2]) {
+  // One of them is “I don’t know”, the last answer.
+  for (const choice of [randomInt(4), 4, randomInt(4)]) {
     const title = page.getByRole('heading', { level: 1 });
     const word = (await title.textContent())!.split(' (')[0]!;
     seen.add(word);
     await expect(page.getByRole('radio')).toHaveCount(5);
-    const chosen = page.getByRole('radio').nth(choice);
-    await chosen.check();
+    await page.getByRole('radio').nth(choice).check();
     const label = (await page.locator('label').nth(choice).textContent())!.trim();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await fitsTheScreen(page)).toBe(true);
     await page.getByRole('button', { name: 'Submit answer' }).click();
     await expect(page).toHaveURL(/\/words\/\d+$/);
     const answers = page.getByRole('list', { name: 'Answers' }).getByRole('listitem');
@@ -40,7 +42,7 @@ test('words are asked one after the other, and explained after each answer', asy
       await expect(title).toHaveText(isRight ? 'Right' : 'Wrong');
       await expect(answers.filter({ hasText: 'Right answer, Your answer' })).toHaveCount(isRight ? 1 : 0);
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await fitsTheScreen(page)).toBe(true);
     await page.getByRole('link', { name: 'Next word' }).click();
     await expect(page).toHaveURL('/words');
   }
@@ -55,10 +57,11 @@ test('an answer that was changed in another tab leads to the first one', async (
   await page.goto('/words');
   const other = await context.newPage();
   await other.goto('/words');
-  for (const [tab, choice] of [[page, 1], [other, 2]] as const) {
-    await tab.getByRole('radio').nth(choice).check();
-    await tab.getByRole('button', { name: 'Submit answer' }).click();
-  }
+  const first = await checkAny(page.getByRole('radio'));
+  await page.getByRole('button', { name: 'Submit answer' }).click();
+  await expect(page).toHaveURL(/\/words\/\d+$/);
+  await checkOther(other.getByRole('radio'), first);
+  await other.getByRole('button', { name: 'Submit answer' }).click();
   await expect(other.getByRole('alert')).toContainText('You already answered this question.');
   await other.getByRole('link', { name: 'See your answer' }).click();
   await expect(other).toHaveURL(page.url());

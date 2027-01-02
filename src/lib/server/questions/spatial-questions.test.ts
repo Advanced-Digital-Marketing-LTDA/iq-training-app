@@ -58,22 +58,20 @@ describe('mental-rotation', () => {
     });
   }, 60_000);
 
-  it('grows harder by bigger shapes, slanted turns and closer wrong shapes, which add up to the level', () => {
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt, options, answer, rules } = draw('mental-rotation', level, seed);
-        const names = rules.map(({ rule }) => rule);
-        const turn = turnsInto(prompt.cells, placed(options[answer]!.cells, options[answer]!.turn))[0]!;
-        const slanted = turn % 2 === 1;
-        const near = options.every(({ cells }) => common(prompt.cells, cells) >= prompt.cells.length - 2);
-        expect(turn, `level ${level} seed ${seed}`).not.toBe(0);
-        expect(names.includes('slant')).toBe(slanted);
-        expect(names.includes('turn')).toBe(!slanted);
-        expect(names.filter(name => name === 'extra-square')).toHaveLength(prompt.cells.length - 5);
-        if (names.includes('near')) expect(near).toBe(true);
-        expect((slanted ? 3 : 1) + (names.includes('near') ? 2 : 0) + prompt.cells.length - 5).toBe(level);
-      }
-    }
+  it('grows harder by bigger shapes, slanted turns and closer wrong shapes, which add up to the level', async () => {
+    await forAnyQuestion((level, seed) => {
+      const { prompt, options, answer, rules } = draw('mental-rotation', level, seed);
+      const names = rules.map(({ rule }) => rule);
+      const turn = turnsInto(prompt.cells, placed(options[answer]!.cells, options[answer]!.turn))[0]!;
+      const slanted = turn % 2 === 1;
+      const near = options.every(({ cells }) => common(prompt.cells, cells) >= prompt.cells.length - 2);
+      expect(turn, `level ${level} seed ${seed}`).not.toBe(0);
+      expect(names.includes('slant')).toBe(slanted);
+      expect(names.includes('turn')).toBe(!slanted);
+      expect(names.filter(name => name === 'extra-square')).toHaveLength(prompt.cells.length - 5);
+      if (names.includes('near')) expect(near).toBe(true);
+      expect((slanted ? 3 : 1) + (names.includes('near') ? 2 : 0) + prompt.cells.length - 5).toBe(level);
+    });
   }, 60_000);
 
   it.each(levels)('cannot be guessed by picking the shape most like the others at level %i', level => {
@@ -150,19 +148,17 @@ describe('paper-folding', () => {
     });
   }, 60_000);
 
-  it('names each fold and extra hole, which add up to the level', () => {
+  it('names each fold and extra hole, which add up to the level', async () => {
     const costs: Record<string, number> = { straight: 1, corner: 3, 'extra-hole': 1 };
     const used = new Set<string>();
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt, rules } = draw('paper-folding', level, seed);
-        const kinds = prompt.folds.map(({ line }) => (line === 'x' || line === 'y' ? 'straight' : 'corner'));
-        const names = [...kinds, ...prompt.punches.slice(1).map(() => 'extra-hole')];
-        expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(names);
-        expect(names.reduce((sum, name) => sum + costs[name]!, 0)).toBe(level);
-        for (const name of names) used.add(name);
-      }
-    }
+    await forAnyQuestion((level, seed) => {
+      const { prompt, rules } = draw('paper-folding', level, seed);
+      const kinds = prompt.folds.map(({ line }) => (line === 'x' || line === 'y' ? 'straight' : 'corner'));
+      const names = [...kinds, ...prompt.punches.slice(1).map(() => 'extra-hole')];
+      expect(rules.map(({ rule }) => rule), `level ${level} seed ${seed}`).toEqual(names);
+      expect(names.reduce((sum, name) => sum + costs[name]!, 0)).toBe(level);
+      for (const name of names) used.add(name);
+    });
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
   }, 60_000);
 
@@ -262,35 +258,33 @@ describe('cube-net', () => {
     });
   }, 60_000);
 
-  it('is wrong in the ways it names, which add up to the level with the net', () => {
+  it('is wrong in the ways it names, which add up to the level with the net', async () => {
     const used = new Set<string>();
     const costs: Record<string, number> = { opposite: 1, order: 3, direction: 5, staggered: 1, stairs: 2 };
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt, options, answer, rules } = draw('cube-net', level, seed);
-        const possible = views(prompt);
-        const cube = fold(prompt);
-        const symbols = ({ top, front, right }: View) => [top.symbol, front.symbol, right.symbol];
-        const wrong = options.filter((_, i) => i !== answer).map(option => {
-          if (possible.some(view => symbols(view).join() === symbols(option).join())) return 'direction';
-          if (possible.some(view => symbols(view).sort().join() === symbols(option).sort().join())) return 'order';
-          const sides = symbols(option).map(symbol => cube.find(face => face.symbol === symbol)!.out);
-          expect(sides.some(side => sides.some(other => same(side, back(other)))), `level ${level} seed ${seed}: two opposite faces`).toBe(true);
-          return 'opposite';
-        });
-        const row = Math.max(...prompt.faces.map(({ cell }) => Math.max(prompt.faces.filter(face => face.cell.x === cell.x).length, prompt.faces.filter(face => face.cell.y === cell.y).length)));
-        const [width, height] = [Math.max(...prompt.faces.map(({ cell }) => cell.x)) + 1, Math.max(...prompt.faces.map(({ cell }) => cell.y)) + 1];
-        const net = row === 4 ? [] : [row === 2 || Math.min(width, height) === 2 ? 'stairs' : 'staggered'];
-        const names = rules.map(({ rule }) => rule);
-        expect([...names].sort(), `level ${level} seed ${seed}`).toEqual([...new Set([...wrong, ...net])].sort());
-        expect(names.reduce((sum, name) => sum + costs[name]!, 0)).toBe(level);
-        const turned = [...prompt.faces, ...options.flatMap(({ top, front, right }) => [top, front, right])].some(({ turn }) => turn !== 0);
-        // Symbols only have a direction when it can tell the options apart.
-        expect(turned && !names.includes('direction')).toBe(false);
-        expect(prompt.directed).toBe(names.includes('direction'));
-        for (const name of names) used.add(name);
-      }
-    }
+    await forAnyQuestion((level, seed) => {
+      const { prompt, options, answer, rules } = draw('cube-net', level, seed);
+      const possible = views(prompt);
+      const cube = fold(prompt);
+      const symbols = ({ top, front, right }: View) => [top.symbol, front.symbol, right.symbol];
+      const wrong = options.filter((_, i) => i !== answer).map(option => {
+        if (possible.some(view => symbols(view).join() === symbols(option).join())) return 'direction';
+        if (possible.some(view => symbols(view).sort().join() === symbols(option).sort().join())) return 'order';
+        const sides = symbols(option).map(symbol => cube.find(face => face.symbol === symbol)!.out);
+        expect(sides.some(side => sides.some(other => same(side, back(other)))), `level ${level} seed ${seed}: two opposite faces`).toBe(true);
+        return 'opposite';
+      });
+      const row = Math.max(...prompt.faces.map(({ cell }) => Math.max(prompt.faces.filter(face => face.cell.x === cell.x).length, prompt.faces.filter(face => face.cell.y === cell.y).length)));
+      const [width, height] = [Math.max(...prompt.faces.map(({ cell }) => cell.x)) + 1, Math.max(...prompt.faces.map(({ cell }) => cell.y)) + 1];
+      const net = row === 4 ? [] : [row === 2 || Math.min(width, height) === 2 ? 'stairs' : 'staggered'];
+      const names = rules.map(({ rule }) => rule);
+      expect([...names].sort(), `level ${level} seed ${seed}`).toEqual([...new Set([...wrong, ...net])].sort());
+      expect(names.reduce((sum, name) => sum + costs[name]!, 0)).toBe(level);
+      const turned = [...prompt.faces, ...options.flatMap(({ top, front, right }) => [top, front, right])].some(({ turn }) => turn !== 0);
+      // Symbols only have a direction when it can tell the options apart.
+      expect(turned && !names.includes('direction')).toBe(false);
+      expect(prompt.directed).toBe(names.includes('direction'));
+      for (const name of names) used.add(name);
+    });
     expect([...used].sort()).toEqual(Object.keys(costs).sort());
   }, 60_000);
 
@@ -355,20 +349,18 @@ describe('shape-assembly', () => {
     });
   }, 60_000);
 
-  it('grows harder by more pieces, bigger pieces and turned pieces, which add up to the level', () => {
+  it('grows harder by more pieces, bigger pieces and turned pieces, which add up to the level', async () => {
     const sizes: Record<number, { cost: number; squares: number }> = { 2: { cost: 1, squares: 8 }, 3: { cost: 3, squares: 12 }, 4: { cost: 5, squares: 12 } };
-    for (const level of levels) {
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const { prompt, options, answer, rules } = draw('shape-assembly', level, seed);
-        const names = rules.map(({ rule }) => rule);
-        const { cost, squares } = sizes[prompt.pieces.length]!;
-        const extra = prompt.pieces.flat().length - squares;
-        expect(names.filter(name => name === 'extra-square'), `level ${level} seed ${seed}`).toHaveLength(extra);
-        expect(names).toContain(`${{ 2: 'two', 3: 'three', 4: 'four' }[prompt.pieces.length]}-pieces`);
-        expect(names.includes('turned')).toBe(!fitsAsShown(options[answer]!, prompt.pieces));
-        expect(cost + extra + (names.includes('turned') ? 2 : 0)).toBe(level);
-      }
-    }
+    await forAnyQuestion((level, seed) => {
+      const { prompt, options, answer, rules } = draw('shape-assembly', level, seed);
+      const names = rules.map(({ rule }) => rule);
+      const { cost, squares } = sizes[prompt.pieces.length]!;
+      const extra = prompt.pieces.flat().length - squares;
+      expect(names.filter(name => name === 'extra-square'), `level ${level} seed ${seed}`).toHaveLength(extra);
+      expect(names).toContain(`${{ 2: 'two', 3: 'three', 4: 'four' }[prompt.pieces.length]}-pieces`);
+      expect(names.includes('turned')).toBe(!fitsAsShown(options[answer]!, prompt.pieces));
+      expect(cost + extra + (names.includes('turned') ? 2 : 0)).toBe(level);
+    });
   }, 60_000);
 
   it.each(levels)('cannot be guessed from the options alone at level %i', level => {

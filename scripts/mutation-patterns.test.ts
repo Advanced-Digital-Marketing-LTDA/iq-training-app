@@ -3,52 +3,72 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { checkEveryFileRead, partOf, patternFor, sortChanged } from './mutation-patterns.js';
 
-describe('patternFor', () => {
-  it('matches a route with a parameter, and not the one-letter route its plain path would match', () => {
-    const pattern = patternFor('src/routes/x/[id]/+server.ts');
-    expect(matchesGlob('src/routes/x/[id]/+server.ts', pattern)).toBe(true);
-    expect(matchesGlob('src/routes/x/i/+server.ts', pattern)).toBe(false);
-  });
+/** A folder or file name, with the marks that SvelteKit routes and globs use. */
+const aSegment = fc.oneof(fc.constantFrom('[id]', '[[lang]]', '[...rest]', '[x+2e]well-known', '(app)', '[a]-[b]', 'a*b', 'a?b', 'axb', 'i'), fc.stringMatching(/^[a-z0-9._-]{1,8}$/).filter(name => !/^\.+$/.test(name)));
+const aFile = fc.array(aSegment, { minLength: 1, maxLength: 5 }).map(segments => `src/${segments.join('/')}.ts`);
 
-  it('matches its own file for every route name SvelteKit allows', async () => {
-    const segment = fc.constantFrom('[id]', '[[lang]]', '[...rest]', '[x+2e]well-known', '(app)', 'plain', '[a]-[b]');
+describe('patternFor', () => {
+  it('matches its own file and no other, whatever the names hold', async () => {
     await fc.assert(
-      fc.property(fc.array(segment, { minLength: 1, maxLength: 5 }), segments => {
-        const file = `src/routes/${segments.join('/')}/+page.server.ts`;
-        expect(matchesGlob(file, patternFor(file))).toBe(true);
+      fc.property(aFile, aFile, (file, other) => {
+        const pattern = patternFor(file);
+        expect(matchesGlob(file, pattern)).toBe(true);
+        // A file that a mark of the name would match as a wildcard or a set of letters.
+        for (const near of [other, file.replace(/\*|\?|\[[^\]/]*\]/, 'x'), file.replace(/\[([^\]/])[^\]/]*\]/, '$1')]) {
+          if (near !== file) expect(matchesGlob(near, pattern), near).toBe(false);
+        }
       })
     );
   });
 
-  it('matches a name holding * or ? and none of the files a wildcard would match', () => {
-    for (const [file, other] of [['src/lib/a*b.ts', 'src/lib/axb.ts'], ['src/lib/a?b.ts', 'src/lib/axb.ts']] as const) {
-      const pattern = patternFor(file);
-      expect(matchesGlob(file, pattern)).toBe(true);
-      expect(matchesGlob(other, pattern)).toBe(false);
-    }
+  it('refuses a name with a comma, which Stryker would read as two patterns', async () => {
+    const aName = fc.stringMatching(/^[a-z]{0,8}$/);
+    await fc.assert(
+      fc.property(aName, aName, (before, after) => {
+        const file = `src/${before},${after}.ts`;
+        expect(() => patternFor(file)).toThrow(`${file} has a comma in its name`);
+      })
+    );
   });
 
-  it('refuses a name with a comma, which Stryker would read as two patterns', () => {
-    expect(() => patternFor('src/lib/a,b.ts')).toThrow('src/lib/a,b.ts has a comma in its name, which Stryker reads as two patterns; rename it');
-  });
-
-  it('refuses a path no pattern can match, instead of leaving the file out', () => {
-    expect(() => patternFor('src/lib/{a,b}.ts')).toThrow('No pattern matches src/lib/{a,b}.ts, so Stryker would skip it');
+  it('refuses a path no pattern can match, instead of leaving the file out', async () => {
+    const aName = fc.stringMatching(/^[a-z]{1,8}$/);
+    await fc.assert(
+      fc.property(aName, aName, (one, another) => {
+        const file = `src/{${one},${another}}.ts`;
+        expect(() => patternFor(file)).toThrow(`No pattern matches ${file}, so Stryker would skip it`);
+      })
+    );
   });
 });
 
 describe('sortChanged', () => {
-  it('separates the files to mutate from those only other tests cover, and leaves tests out of both', () => {
-    const list = ['src/lib/a.ts', 'src/lib/a.test.ts', 'src/lib/caf\u00e9 "b".ts', 'src/cli/migrate.ts', 'src/app.css'].map(file => `${file}\0`).join('');
-    expect(sortChanged(list, ['src/**/*.test.ts', 'src/cli/**'])).toEqual({ files: ['src/lib/a.ts', 'src/lib/caf\u00e9 "b".ts'], notMutated: ['src/cli/migrate.ts', 'src/app.css'] });
+  // A name that starts with a dot is hidden from a glob, so Vitest would not run it as a test either.
+  const aName = fc.string({ unit: 'grapheme', minLength: 1, maxLength: 10 }).filter(name => !/[\0/]/.test(name) && !name.startsWith('.'));
+  const anyChanged = fc.record({
+    sources: fc.uniqueArray(aName.map(name => `src/lib/${name}.ts`).filter(file => !file.endsWith('.test.ts'))),
+    tests: fc.uniqueArray(aName.map(name => `src/lib/${name}.test.ts`)),
+    unmutated: fc.uniqueArray(aName.map(name => `src/cli/${name}.ts`).filter(file => !file.endsWith('.test.ts'))),
+    others: fc.uniqueArray(aName.map(name => `src/${name}.css`))
   });
 
-  it('finds nothing in an empty list', () => {
-    expect(sortChanged('', [])).toEqual({ files: [], notMutated: [] });
+  it('separates the files to mutate from those only other tests cover, in the order of the list, and leaves tests out of both', async () => {
+    await fc.assert(
+      fc.property(anyChanged, fc.nat(), ({ sources, tests, unmutated, others }, turn) => {
+        const all = [...sources, ...tests, ...unmutated, ...others];
+        const listed = [...all.slice(turn % (all.length || 1)), ...all.slice(0, turn % (all.length || 1))];
+        expect(sortChanged(listed.map(file => `${file}\0`).join(''), ['src/**/*.test.ts', 'src/cli/**'])).toEqual({
+          files: listed.filter(file => sources.includes(file)),
+          notMutated: listed.filter(file => unmutated.includes(file) || others.includes(file))
+        });
+      })
+    );
   });
 
-  it('refuses a list that is not separated by NUL, instead of reading it as one file', () => {
-    expect(() => sortChanged('src/lib/a.ts\nsrc/app.css\n', [])).toThrow('The list of files must come from git diff --name-only -z or git ls-files -z');
+  it('refuses a list that is not separated by NUL, instead of reading it as one file', async () => {
+    await fc.assert(fc.property(fc.string({ minLength: 1 }).filter(list => !list.endsWith('\0')), list => {
+      expect(() => sortChanged(list, [])).toThrow('The list of files must come from git diff --name-only -z or git ls-files -z');
+    }));
   });
 });
 
@@ -65,22 +85,43 @@ describe('partOf', () => {
     );
   });
 
-  it.each(['0/4', '5/4', '1/0', '1', '1/4/2', 'a/b', '1.5/4', ''])('refuses the part %j, instead of leaving files out', part => {
-    expect(() => partOf(['a', 'b'], part)).toThrow(`The part must be like 2/4, not ${part}`);
+  it('refuses a part that does not exist or is not written as one, instead of leaving files out', async () => {
+    const count = fc.integer({ min: 1, max: 8 });
+    const noPart = fc.oneof(
+      fc.tuple(count, fc.integer({ min: 1, max: 8 })).map(([all, over]) => `${all + over}/${all}`),
+      count.map(all => `0/${all}`),
+      fc.nat().map(number => `${number}/0`),
+      fc.tuple(count, count, count).map(numbers => numbers.join('/')),
+      fc.tuple(count, count).map(([number, all]) => `${number}.5/${all}`),
+      fc.string().filter(part => !/^\d+\/\d+$/.test(part))
+    );
+    await fc.assert(
+      fc.property(fc.array(fc.string()), noPart, (files, part) => {
+        expect(() => partOf(files, part)).toThrow(`The part must be like 2/4, not ${part}`);
+      })
+    );
   });
 });
 
 describe('checkEveryFileRead', () => {
-  const log = (count: string) => `INFO ProjectReader Found 3 of 90\nINFO Instrumenter Instrumented ${count} source file(s) with 0 mutant(s)\n`;
+  const log = (before: string, read: number) => `${before}\nINFO Instrumenter Instrumented ${read} source file(s) with 0 mutant(s)\n`;
+  const aCount = fc.integer({ min: 0, max: 500 });
+  const noise = fc.string().filter(text => !text.includes('Instrumented'));
 
-  it('accepts a run that read every file, even one with nothing to mutate', () => {
-    expect(() => checkEveryFileRead(log('3'), 3)).not.toThrow();
-    expect(() => checkEveryFileRead(log('12'), 12)).not.toThrow();
+  it('accepts a run that read every file, and refuses one that read another number', async () => {
+    await fc.assert(
+      fc.property(noise, aCount, aCount, (before, expected, read) => {
+        expect(() => checkEveryFileRead(log(before, expected), expected)).not.toThrow();
+        if (read !== expected) expect(() => checkEveryFileRead(log(before, read), expected)).toThrow(`Stryker read ${read} of the ${expected} files`);
+      })
+    );
   });
 
-  it('refuses a run that read fewer files or does not say how many', () => {
-    expect(() => checkEveryFileRead(log('2'), 3)).toThrow('Stryker read 2 of the 3 files');
-    expect(() => checkEveryFileRead(log('0'), 1)).toThrow('Stryker read 0 of the 1 files');
-    expect(() => checkEveryFileRead('', 1)).toThrow('Stryker did not say how many files it read');
+  it('refuses a run that does not say how many files it read', async () => {
+    await fc.assert(
+      fc.property(noise, aCount, (output, expected) => {
+        expect(() => checkEveryFileRead(output, expected)).toThrow('Stryker did not say how many files it read');
+      })
+    );
   });
 });

@@ -18,11 +18,11 @@ export async function inviteLink(email: string): Promise<string> {
 }
 
 /** Opens an invite, chooses the password and ends up signed in on the home page. */
-export async function join(page: Page, email = newEmail()): Promise<string> {
+export async function join(page: Page, email = newEmail(), password = PASSWORD): Promise<string> {
   await page.goto(await inviteLink(email));
-  await page.getByLabel('New password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('New password', { exact: true }).fill(password);
   const again = page.getByLabel('New password again');
-  await again.fill(PASSWORD);
+  await again.fill(password);
   await expect(page.getByRole('button', { name: 'Save and sign in' })).toBeEnabled();
   // A click would leave the pointer resting on whatever link the next page has there, which starts loading it.
   await again.press('Enter');

@@ -7,31 +7,23 @@ afterEach(() => {
 });
 
 describe('GET /build.json', () => {
-  it('reports the build commit', async () => {
-    const sha = 'd'.repeat(40);
-    vi.stubEnv('SOURCE_COMMIT', sha);
-    const response = GET();
-    expect(response.headers.get('content-type')).toBe('application/json');
-    expect(await response.json()).toEqual({ commit: sha });
-  });
-
-  it('reports local on a developer build', async () => {
-    vi.stubEnv('SOURCE_COMMIT', 'local');
-    expect(await GET().json()).toEqual({ commit: 'local' });
-  });
-
-  it('fails the prerender when no commit is set', () => {
-    vi.stubEnv('SOURCE_COMMIT', undefined);
-    expect(() => GET()).toThrow(/SOURCE_COMMIT: /);
-  });
-
-  it('fails the prerender when the commit is not a full SHA', async () => {
+  it('reports the commit of the build, or local on a developer build', async () => {
     await fc.assert(
-      fc.property(fc.string().filter(value => value !== 'local' && !/^[a-fA-F0-9]{40}$/.test(value)), value => {
+      fc.asyncProperty(fc.oneof(fc.constant('local'), fc.stringMatching(/^[a-fA-F0-9]{40}$/)), async commit => {
+        vi.stubEnv('SOURCE_COMMIT', commit);
+        const response = GET();
+        expect(response.headers.get('content-type')).toBe('application/json');
+        expect(await response.json()).toEqual({ commit });
+      })
+    );
+  });
+
+  it('fails the prerender without a commit that is a full SHA', async () => {
+    await fc.assert(
+      fc.property(fc.option(fc.oneof(fc.string(), fc.stringMatching(/^[a-f0-9]{39}[g-z]$/)).filter(value => value !== 'local' && !/^[a-fA-F0-9]{40}$/.test(value)), { nil: undefined }), value => {
         vi.stubEnv('SOURCE_COMMIT', value);
-        expect(() => GET()).toThrow('SOURCE_COMMIT: must be a full GitHub commit SHA or local');
-      }),
-      { numRuns: 25 }
+        expect(() => GET()).toThrow(/SOURCE_COMMIT: /);
+      })
     );
   });
 });

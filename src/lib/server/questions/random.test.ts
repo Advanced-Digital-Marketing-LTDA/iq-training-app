@@ -1,14 +1,26 @@
+import { createHash } from 'node:crypto';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { notWholeFrom } from '../testing/arbitraries.js';
 import { createRandom, redrawUntil } from './random.js';
 
 const key = fc.string();
 
+/** Every order of the items. */
+const orders = <T>(items: T[]): T[][] => (items.length === 0 ? [[]] : items.flatMap((item, i) => orders(items.toSpliced(i, 1)).map(rest => [item, ...rest])));
+
 describe('createRandom', () => {
-  it('draws from the SHA-256 of the key and a block number, so any version of the app repeats a stored seed', () => {
-    // printf 'grid:0' | sha256sum and printf 'grid:1' | sha256sum, read as 32-bit words and scaled to 0-999.
-    const random = createRandom('grid');
-    expect(Array.from({ length: 10 }, () => random.int(0, 999))).toEqual([491, 329, 51, 893, 818, 721, 810, 698, 335, 198]);
+  // Stored questions are redrawn from their seed, so no version of the app may draw otherwise.
+  it('draws the 32-bit words of the SHA-256 of the key and a block number, scaled to the range', async () => {
+    const range = fc.tuple(fc.integer({ min: -1000, max: 1000 }), fc.integer({ min: 0, max: 100_000 }));
+    await fc.assert(
+      fc.property(key, fc.array(range, { minLength: 1, maxLength: 30 }), (name, ranges) => {
+        const blocks = [0, 1, 2, 3].map(block => createHash('sha256').update(`${name}:${block}`).digest('hex'));
+        const words = blocks.join('').match(/.{8}/g)!.map(word => Number.parseInt(word, 16));
+        const random = createRandom(name);
+        expect(ranges.map(([min, span]) => random.int(min, min + span))).toEqual(ranges.map(([min, span], i) => min + Math.floor((words[i]! * (span + 1)) / 2 ** 32)));
+      })
+    );
   });
 
   it('keeps every whole number inside the range and reaches both ends', async () => {
@@ -21,30 +33,44 @@ describe('createRandom', () => {
     );
   });
 
-  it('refuses an empty range or list instead of returning nothing', () => {
-    expect(() => createRandom('a').int(3, 2)).toThrow(RangeError);
-    expect(() => createRandom('a').pick([])).toThrow(new RangeError('Nothing to pick from for a'));
-    for (const [min, max] of [[Number.NaN, 3], [0, Number.NaN], [0.5, 3], [0, 2.5]]) expect(() => createRandom('a').int(min!, max!)).toThrow(RangeError);
+  it('refuses an empty range or list instead of returning nothing', async () => {
+    const whole = fc.integer({ min: -100, max: 100 });
+    const broken = fc.double().filter(value => !Number.isInteger(value));
+    const badRange = fc.oneof(fc.tuple(whole, fc.integer({ min: 1, max: 100 })).map(([max, over]) => [max + over, max]), fc.tuple(broken, whole), fc.tuple(whole, broken));
+    await fc.assert(
+      fc.property(key, badRange, (name, [min, max]) => {
+        expect(() => createRandom(name).int(min!, max!)).toThrow(RangeError);
+        expect(() => createRandom(name).pick([])).toThrow(RangeError);
+      })
+    );
   });
 
-  it('shuffles into every order without losing an item or changing the list it was given', () => {
-    const random = createRandom('orders');
-    const items = [1, 2, 3];
-    const orders = new Set(Array.from({ length: 300 }, () => random.shuffle(items).join('')));
-    expect([...orders].sort()).toEqual(['123', '132', '213', '231', '312', '321']);
-    expect(items).toEqual([1, 2, 3]);
+  it('picks from the list, and shuffles it into every order without changing the list it was given', async () => {
+    await fc.assert(
+      fc.property(key, fc.uniqueArray(fc.integer(), { minLength: 1, maxLength: 3 }), (name, items) => {
+        const random = createRandom(name);
+        const given = [...items];
+        const seen = new Set(Array.from({ length: 200 }, () => random.shuffle(items).join()));
+        const picked = new Set(Array.from({ length: 200 }, () => random.pick(items)));
+        expect([...seen].sort()).toEqual(orders(given).map(order => order.join()).sort());
+        expect(picked).toEqual(new Set(given));
+        expect(items).toEqual(given);
+      })
+    );
   });
 });
 
 describe('redrawUntil', () => {
-  it('returns the first draw that is accepted', () => {
-    let draws = 0;
-    expect(redrawUntil(createRandom('grid:1:1'), 'a grid', () => (++draws === 3 ? draws : null))).toBe(3);
-  });
-
-  it('stops with an error naming the type, level and seed when nothing is ever accepted', () => {
-    let draws = 0;
-    expect(() => redrawUntil(createRandom('grid:4:17'), 'a shape', () => (draws++, null))).toThrow(/a shape for grid:4:17/);
-    expect(draws).toBe(10_000);
+  it('returns the first draw that is accepted, and gives up with an error naming the question when none is', async () => {
+    const accepted = fc.oneof(fc.integer({ min: 1, max: 10_000 }), notWholeFrom(1, 10_000).map(() => Number.POSITIVE_INFINITY));
+    await fc.assert(
+      fc.property(key, key, accepted, (name, what, at) => {
+        let draws = 0;
+        const draw = () => redrawUntil(createRandom(name), what, () => (++draws === at ? draws : null));
+        if (at <= 10_000) expect(draw()).toBe(at);
+        else expect(draw).toThrow(`Could not draw ${what} for ${name} in 10000 tries`);
+      }),
+      { numRuns: 30 }
+    );
   });
 });

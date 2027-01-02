@@ -1,5 +1,6 @@
 import { join } from './account.js';
-import { expect, test } from './fixtures.js';
+import { expect, fitsTheScreen, test } from './fixtures.js';
+import { checkAny } from './inputs.js';
 
 test('a session comes after the first check, leads to practice and back, and goes on after a reload', async ({ page }) => {
   test.setTimeout(180_000);
@@ -9,7 +10,7 @@ test('a session comes after the first check, leads to practice and back, and goe
   await page.getByRole('button', { name: 'Start the check' }).click();
   for (let place = 1; place <= 100; place++) {
     await expect(page.getByText(`Question ${place} of 100`, { exact: true })).toBeVisible();
-    await page.getByRole('radio').first().check();
+    await checkAny(page.getByRole('radio'));
     await page.getByRole('button', { name: place === 100 ? 'Finish the check' : 'Next question' }).click();
   }
   await expect(page).toHaveURL('/checks');
@@ -17,11 +18,11 @@ test('a session comes after the first check, leads to practice and back, and goe
   await page.getByRole('link', { name: 'IQ Training App' }).click();
   const start = page.getByRole('button', { name: 'Start today’s session' });
   await start.click();
-  await expect(page.getByRole('link', { name: 'Start your lesson' })).toHaveAttribute('href', '/lessons/one-feature');
+  const lesson = (await page.getByRole('link', { name: 'Start your lesson' }).getAttribute('href'))!;
   const mixed = page.getByRole('listitem').filter({ hasText: 'Mixed problems' });
   await expect(mixed).toContainText('0 of 15 minutes done');
   await expect(start).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await fitsTheScreen(page)).toBe(true);
 
   const asked: string[] = [];
   page.on('request', request => {
@@ -33,7 +34,7 @@ test('a session comes after the first check, leads to practice and back, and goe
   await page.waitForTimeout(500);
   expect(asked).toEqual([]);
   await practice.click();
-  await page.getByRole('radio').first().check();
+  await checkAny(page.getByRole('radio'));
   await page.getByRole('button', { name: 'Submit answer' }).click();
   await page.getByRole('link', { name: 'Back to today’s session' }).click();
   await expect(page).toHaveURL('/');
@@ -52,7 +53,7 @@ test('a session comes after the first check, leads to practice and back, and goe
   expect(words).toEqual([]);
   await review.click();
   await expect(page).toHaveURL('/words');
-  await page.getByRole('radio', { name: 'I don’t know' }).check();
+  await checkAny(page.getByRole('radio'));
   await page.getByRole('button', { name: 'Submit answer' }).click();
   await expect(page.getByText('Vocabulary: 0 of 5 minutes done')).toBeVisible();
   words.length = 0;
@@ -76,4 +77,8 @@ test('a session comes after the first check, leads to practice and back, and goe
   await exercise.click();
   await expect(page).toHaveURL(isNBack ? '/exercise/n-back' : '/exercise/relational');
   await expect(page.getByRole('button', { name: isNBack ? 'Start the round' : 'Submit answer' })).toBeVisible();
+
+  // The lesson of the session is the one that the lessons page names as the next.
+  await page.goto('/lessons');
+  await expect(page.getByRole('link', { name: /^Next: / })).toHaveAttribute('href', lesson);
 });
