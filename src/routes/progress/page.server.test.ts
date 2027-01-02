@@ -95,10 +95,16 @@ describe('the progress page', () => {
 
   it('refuses a log that is not whole, and says why', async () => {
     const user = await newUser();
-    const broken = fc.oneof(fc.record({ sleep: fc.integer({ min: 25, max: 1000 }).map(String) }), fc.record({ exercise: fc.integer({ min: 1441, max: 10_000 }).map(String) }), fc.record({ day: fc.constant(daysAfter(today(), 1)) }), fc.record({ offset: fc.integer({ min: 841, max: 10_000 }).map(String) }));
-    await forSome(broken, async change => {
+    const wrong = (field: string, value: fc.Arbitrary<string>, about: RegExp) => value.map(text => ({ change: { [field]: text }, about }));
+    const broken = fc.oneof(
+      wrong('sleep', fc.integer({ min: 25, max: 1000 }).map(String), /sleep/),
+      wrong('exercise', fc.integer({ min: 1441, max: 10_000 }).map(String), /exercise/),
+      wrong('day', fc.constant(daysAfter(today(), 1)), /day/),
+      wrong('offset', fc.integer({ min: 841, max: 10_000 }).map(String), /time zone/)
+    );
+    await forSome(broken, async ({ change, about }) => {
       const refused = await submit(user, logFor(change));
-      expect(refused).toEqual({ status: 400, data: { message: expect.any(String) } });
+      expect(refused).toEqual({ status: 400, data: { message: expect.stringMatching(about) } });
       expect(await textOf(user, refused.data)).toContain((refused.data as { message: string }).message);
     }, 10);
     expect(await web.db.$count(dailyLogs, eq(dailyLogs.userId, user.id))).toBe(0);

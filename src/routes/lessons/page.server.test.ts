@@ -86,6 +86,9 @@ describe('the lessons', () => {
       const begun = ({ areas }: List) => areas.flatMap(({ lessons }) => lessons).filter(state => state.inRound + state.timesDone > 0);
       expect(begun(await list(user))).toEqual([{ name: lesson, inRound, timesDone: Math.floor(results.length / 8), lastRight }]);
       expect(next === lesson).toBe(inRound > 0);
+      for (let answered = inRound; answered > 0 && answered < 8; answered++) await answer(user, lesson, true);
+      // Once a lesson's round is over, the next one comes from an area that is further behind.
+      expect(LESSONS[(await list(user)).next as LessonName].area).not.toBe(LESSONS[lesson].area);
       expect(begun(await list(other))).toEqual([]);
       expect((await list(other)).next).toBe(LESSON_NAMES[0]);
     }, 3);

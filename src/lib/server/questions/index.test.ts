@@ -163,15 +163,17 @@ describe.each(kinds)('$type questions', ({ type, ask }) => {
     for (let l = MIN_LEVEL; l <= MAX_LEVEL; l++) {
       // A level can have questions with different numbers of options, so each number is counted by itself.
       const positions = new Map<number, number[]>();
-      for (let s = 0; s < 800; s++) {
+      const drawnIn = (counts: readonly number[]) => counts.reduce((sum, count) => sum + count, 0);
+      // With 100 draws for each position, chance alone doesn't take one 40% from the others.
+      const isShort = (counts: readonly number[]) => drawnIn(counts) < 100 * counts.length;
+      for (let s = 0; s < 800 || (s < 5000 && [...positions.values()].some(isShort)); s++) {
         const { options, answer } = ask(type, l, s);
         const counts = positions.get(options.length) ?? positions.set(options.length, new Array<number>(options.length).fill(0)).get(options.length)!;
         counts[answer]! += 1;
       }
       for (const counts of positions.values()) {
-        const drawn = counts.reduce((sum, count) => sum + count, 0);
-        // Too few questions say nothing about where the answer tends to stand.
-        if (drawn < 40 * counts.length) continue;
+        const drawn = drawnIn(counts);
+        expect(isShort(counts), `level ${l}: ${counts.join()}`).toBe(false);
         for (const count of counts) {
           expect(count, `level ${l}: ${counts.join()}`).toBeGreaterThan((drawn / counts.length) * 0.6);
           expect(count, `level ${l}: ${counts.join()}`).toBeLessThan((drawn / counts.length) * 1.4);

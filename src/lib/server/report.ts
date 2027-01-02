@@ -4,8 +4,8 @@ import { type GainMatch, type LevelMatch, type Match, PEOPLE_NEEDED, type Shown 
 
 const NAMES: Record<Exercise, string> = { 'n-back': 'N-back', relational: 'Relational reasoning' };
 
-/** The number with this many decimals, and never as -0. */
-const inDecimals = (value: number, places: number) => (Math.round(value * 10 ** places) / 10 ** places + 0).toFixed(places);
+/** The number with this many decimals. It is rounded first, so one that rounds to zero is never written as -0. */
+const inDecimals = (value: number, places: number) => (Math.round(value * 10 ** places) / 10 ** places).toFixed(places);
 const oneDecimal = (value: number) => inDecimals(value, 1);
 
 function sayLook({ users, lead, better }: Look): string {

@@ -136,7 +136,7 @@ describe('scrub', () => {
     );
     const error = new Error('outer');
     error.cause = error;
-    expect(scrub(error)).toMatchObject({ cause: '[circular]' });
+    expect(scrub(error)).toMatchObject({ message: 'outer', cause: '[circular]' });
   });
 
   it('writes a value logged twice in full both times', async () => {

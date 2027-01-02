@@ -40,7 +40,8 @@ describe('the exercise of a day', () => {
     await fc.assert(
       fc.property(fc.oneof(fc.tuple(before, anyPlace), fc.tuple(fc.nat(BLOCK), nowhere)), ([at, place]) => {
         expect(() => turnOn(at, place)).toThrow(RangeError);
-        expect(lines().at(-1)).toMatchObject({ level: 50, msg: 'Exercise could not be chosen' });
+        // As the log writes it: a number that JSON has no word for becomes null.
+        expect(lines().at(-1)).toMatchObject(JSON.parse(JSON.stringify({ level: 50, place, msg: 'Exercise could not be chosen' })));
       })
     );
   });

@@ -85,7 +85,7 @@ describe('the plan of a check', () => {
       fc.property(anyKeys, fc.double({ min: 3, max: 9, noNaN: true }), (keys, ability) => {
         const firsts = keys.map(key => planCheck(createRandom(key), { week: 6, isLong: true }, ability)[0]!);
         expect(new Set(firsts.map(({ type }) => type)).size).toBeGreaterThan(5);
-        expect(new Set(firsts.map(({ level }) => level)).size).toBeGreaterThan(1);
+        expect(new Set(firsts.map(({ level }) => level)).size).toBe(3);
       }),
       { numRuns: 10 }
     );
