@@ -58,10 +58,11 @@ describe('the level next to an outside test', { timeout: 60_000 }, () => {
         expect(close.correlation).toBeLessThan(1);
         expect(far.correlation).toBeGreaterThan(0.45);
         expect(far.correlation).toBeLessThan(0.75);
-        // Twelve points to either side of the line, on top of what the check itself is off by.
         expect(close.within).toBeLessThan(1.96 * 6);
-        expect(far.within).toBeGreaterThan(1.96 * 12);
-        expect(far.within).toBeLessThan(1.96 * 14);
+        // Twelve points to either side of the line add to what the check itself is off by as two separate errors do, in squares.
+        const added = Math.sqrt(far.within ** 2 - close.within ** 2) / 1.96;
+        expect(added).toBeGreaterThan(10.5);
+        expect(added).toBeLessThan(13.5);
       }),
       { numRuns: 5, endOnFailure: true }
     );
