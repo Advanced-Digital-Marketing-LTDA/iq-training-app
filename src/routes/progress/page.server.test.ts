@@ -195,6 +195,8 @@ describe('the progress page', () => {
       const weeks = [...Array.from({ length: last + 1 }, (_, week) => week), ...(late === null ? [] : [late])];
       const moved = await reportAfter(weeks, numbersFrom, allFrom);
       const movedLast = moved.reviews.findLast(({ to }) => to !== null);
+      // The first look is at week 4, and it moves what an even share has to give.
+      expect(moved.reviews[0]).toEqual({ week: 4, to: 'numbers', minutes: 4.5 });
       expect(movedLast).toMatchObject({ to: 'numbers' });
       expect(moved.report.review).toEqual(movedLast);
       // The last check can be made up for after the program, and the charts reach as far.

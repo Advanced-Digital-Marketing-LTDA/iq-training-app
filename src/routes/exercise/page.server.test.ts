@@ -55,7 +55,6 @@ const questionFor = async (user: User) => ((await open(user, 'relational')).data
 const textOf = (page: unknown, props: object) =>
   render(page as typeof RoundPage, { props: { form: null, params: {}, ...props } as never }).body.replace(/<!--.*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
-const anyExercise = fc.constantFrom('n-back' as const, 'relational' as const);
 const anyChoice = fc.integer({ min: 0, max: 2 });
 /** A text under which a user has no round or question. */
 const noSuchId = fc.oneof(fc.constantFrom('', '0', '99999999999999999999'), fc.integer({ min: 2 ** 30, max: 2 ** 31 }).map(String), fc.string().filter(text => !/^\d+$/.test(text)));
