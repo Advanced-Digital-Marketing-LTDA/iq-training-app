@@ -170,7 +170,8 @@ describe('the progress page', () => {
     expect(report.areas.reduce((sum, { practiced }) => sum + practiced, 0)).toBe(4 * answered);
     expect(report.areas.reduce((sum, { planned }) => sum + planned, 0)).toBe(30);
     expect(report.areas.find(({ area }) => area === 'numbers')!.planned).toBeGreaterThan(7.5);
-    expect(report.review).toMatchObject({ to: 'numbers' });
+    // A look at week 4 or week 8 moved the time last, and it moved what the other three areas give.
+    expect(report.review).toEqual({ week: expect.toBeOneOf([4, 8]), to: 'numbers', minutes: 4.5 });
 
     const text = await textOf(user);
     expect(text).toContain(`${sayTrend(trend!.gain!)} Trend since your first check: ${signed(trend!.gain!.points)} points , with a range of ${sayRange(trend!.gain!)}`);

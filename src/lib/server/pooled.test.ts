@@ -99,7 +99,7 @@ describe('the users with outside tests', () => {
         expect(ofThisRun).toHaveLength(2);
         expect(ofThisRun.find(user => user.checks.length > 0)).toMatchObject({ results: mine, checks: await finishedChecks(db, log, id) });
         expect(ofThisRun.find(user => user.checks.length === 0)).toMatchObject({ results: [theirs] });
-        expect((await finishedChecks(db, log, id)).length).toBe(checkCount);
+        expect(await finishedChecks(db, log, id)).toHaveLength(checkCount);
         await db.delete(outsideTests).where(eq(outsideTests.userId, id));
         await db.delete(outsideTests).where(eq(outsideTests.userId, unchecked));
       },
