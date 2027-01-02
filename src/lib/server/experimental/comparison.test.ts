@@ -64,7 +64,7 @@ function expectWhole({ lead, better }: Look): void {
 }
 
 // Hundreds of scores take many times longer while mutations are measured.
-describe('the comparison of the exercises', { timeout: 60_000 }, () => {
+describe('the comparison of the exercises', { timeout: 300_000 }, () => {
   it('gives no answer before 300 users', async () => {
     const [user] = program('few', [1], { nBack: 60 });
     await fc.assert(

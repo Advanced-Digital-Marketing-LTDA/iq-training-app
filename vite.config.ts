@@ -16,7 +16,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     // Each test draws many inputs, and some hash a password or fill a database for each one.
-    testTimeout: 30_000,
+    // They take many times longer while mutations are measured.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
     sequence: { sequencer: StoredQuestionsFirst },
     globalSetup: ['src/lib/server/testing/global-setup.ts'],
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
