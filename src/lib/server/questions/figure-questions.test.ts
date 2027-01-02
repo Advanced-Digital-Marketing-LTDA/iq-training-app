@@ -170,7 +170,9 @@ describe('grid-puzzle combining rules', () => {
       if (!rules.some(({ rule }) => rule === 'cancel')) return;
       const marks = prompt.figures.map(figure => figure.marks);
       const lines = [[marks[6]!, marks[7]!], [marks[2]!, marks[5]!]];
-      const mistakes = lines.flatMap(([a, b]) => [a! | b!, a! & b!, a! ^ b!]).filter(value => value !== options[answer]!.marks);
+      // A figure under a marks rule always has a mark, so a way of combining that leaves none is never offered.
+      const mistakes = lines.flatMap(([a, b]) => [a! | b!, a! & b!, a! ^ b!]).filter(value => value !== 0 && value !== options[answer]!.marks);
+      if (mistakes.length === 0) return;
       expect(options.some(option => mistakes.includes(option.marks))).toBe(true);
       seen++;
     });
